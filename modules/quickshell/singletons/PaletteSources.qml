@@ -13,12 +13,6 @@ Singleton {
     id: root
 
     property int rev: 0
-    property var clip: []
-    property bool clipLoaded: false
-    property var clipReady: []
-    property var saved: []
-    property var books: []
-    property var topics: ({})
     property var dirs: ({})
     property var calcLog: []
     property var deadlines: []
@@ -29,12 +23,12 @@ Singleton {
     property string calcLiveFor: ""
 
     readonly property string home: Quickshell.env("HOME")
-    readonly property var levels: ["windows", "clip", "clipdel", "timer", "audio", "audiolevel", "displays", "display", "displayopt", "displaymode",
-        "seek", "players", "send", "peers", "trusted", "browse", "input", "shelf", "shelfitem", "notes", "topics",
-        "calc", "saved", "device", "deadlines", "deadline", "dlcourse", "dltimeline", "monitor", "music", "musicqueue"]
+    readonly property var levels: ["audio", "audiolevel", "displays", "display", "displayopt", "displaymode",
+        "seek", "players", "send", "peers", "trusted", "browse", "input", "shelf", "shelfitem",
+        "calc", "device", "deadlines", "deadline", "dlcourse", "dltimeline", "monitor", "music", "musicqueue"]
     readonly property var imageExts: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif"]
 
-    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, recordMenu, reposMenu]
+    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, recordMenu, reposMenu, timerMenu, clipboardMenu, notesMenu, savedNetworksMenu, windowsMenu]
 
     M.WeatherMenu {
         id: weatherMenu
@@ -54,6 +48,21 @@ Singleton {
     M.ReposMenu {
         id: reposMenu
     }
+    M.TimerMenu {
+        id: timerMenu
+    }
+    M.ClipboardMenu {
+        id: clipboardMenu
+    }
+    M.NotesMenu {
+        id: notesMenu
+    }
+    M.SavedNetworksMenu {
+        id: savedNetworksMenu
+    }
+    M.WindowsMenu {
+        id: windowsMenu
+    }
 
     function of(key) {
         return root.groups.find(g => g.levels.includes(key)) ?? null;
@@ -67,29 +76,12 @@ Singleton {
         return [{ key: "info", label: label, info: true }];
     }
 
-    function dur(text) {
-        const s = String(text).replace(/\s/g, "");
-        let m;
-        if (/^\d+$/.test(s))
-            return parseInt(s) * 60;
-        if ((m = /^(\d+)h(\d+)$/.exec(s)))
-            return parseInt(m[1]) * 3600 + parseInt(m[2]) * 60;
-        if (s && (m = /^(?:(\d+)h)?(?:(\d+)(?:m|min))?(?:(\d+)s)?$/.exec(s)))
-            return parseInt(m[1] || 0) * 3600 + parseInt(m[2] || 0) * 60 + parseInt(m[3] || 0);
-        return 0;
-    }
-
     function rows(lv) {
         root.rev;
         const g = root.of(lv.key);
         if (g)
             return g.rows(lv);
         switch (lv.key) {
-        case "windows": return root.windowRows();
-        case "clip": return !root.clipLoaded ? root.info("Reading the clipboard.") : root.clip.map(c => root.clipRow(c))
-            .concat([{ key: "delete", label: "delete an entry", menu: "clipdel", action: true }, { key: "wipe", label: "wipe the history", ask: true, action: true }]);
-        case "clipdel": return !root.clipLoaded ? root.info("Reading the clipboard.") : root.clip.map(c => root.clipRow(c));
-        case "timer": return root.timerRows();
         case "audio": return root.audioRows();
         case "audiolevel": {
             const n = Menu.audioNode(lv.node);
@@ -119,8 +111,6 @@ Singleton {
         case "shelf": return root.shelfRows();
         case "shelfitem": return [["open", "open"], ["reveal", "reveal"], ["copy", "copy the file"], ["copyPath", "copy the path"], ["send", "send"], ["remove", "remove"]]
             .map(r => ({ key: r[0], label: r[1] }));
-        case "notes": return root.books.map(b => ({ key: b, label: b, menu: "topics", title: b + " topic", args: { book: b } }));
-        case "topics": return (root.topics[lv.book] ?? []).map(t => ({ key: t, label: t }));
         case "deadlines": return [{ key: "new", label: "add a deadline", menu: "dlcourse", title: "course" }, { key: "timeline", label: "see the timeline", menu: "dltimeline", title: "timeline" }]
             .concat(root.deadlineRows());
         case "dltimeline": return root.deadlineRows();
@@ -129,9 +119,6 @@ Singleton {
         case "calc": return root.calcLog.map((c, i) => ({ key: "log:" + i, label: c.text }));
         case "music": return root.musicRows();
         case "musicqueue": return Music.queue.map((t, i) => ({ key: "q:" + i, label: Menu.line(t.title), right: Menu.line(t.artist) + (i === Music.pos ? " ▸" : ""), icon: t.thumb }));
-        case "saved": return root.saved.length
-            ? root.saved.map(n => ({ key: n, label: Menu.line(n), ask: true, askLabel: "forget " + Menu.name(n) }))
-            : root.info("No saved networks.");
         case "device": return Menu.btActions(lv.addr)
             .filter(r => r.key.startsWith("noise-") || r.key === "forget")
             .map(r => r.key === "forget" ? Object.assign(r, { ask: true }) : Object.assign(r, { box: "radio" }));
@@ -147,20 +134,10 @@ Singleton {
         if (g)
             return g.typed ? g.typed(lv, q) : [];
         switch (lv.key) {
-        case "timer": {
-            const secs = root.dur(text);
-            if (!secs)
-                return [];
-            return Countdown.active ? [{ key: "add:" + secs, label: "add " + text }] : [{ key: "start:" + secs, label: "start a " + text + " timer" }];
-        }
         case "audiolevel":
             return /^\d+%?$/.test(text) ? [{ key: "lvl:" + parseInt(text), label: "set to " + parseInt(text) + "%" }] : [];
         case "seek":
             return [{ key: text, label: "seek to " + text }];
-        case "notes":
-            return [{ key: "new", label: "new notebook " + Menu.name(text), menu: "topics", title: text + " topic", args: { book: text } }];
-        case "topics":
-            return [{ key: "new:" + text, label: "new topic " + Menu.name(text) }];
         case "calc":
             return [{ key: "eval", label: root.calcLiveFor === text && root.calcLive ? text + " = " + root.calcLive : text + " = ?", pin: true }];
         case "music": {
@@ -181,7 +158,6 @@ Singleton {
         if (g)
             return g.header ? g.header(lv) : [];
         switch (lv.key) {
-        case "timer": return [{ type: "text", label: Countdown.active ? `${Countdown.title.toLowerCase()} ${Countdown.label}${Countdown.paused ? " (paused)" : ""}` : "no timer running, type a length (12m, 1h30, 90s)" }];
         case "audiolevel": return [{ type: "text", label: Menu.level(Menu.audioNode(lv.node)) }];
         case "seek": return [{ type: "text", label: "or type a position (1:30, 50%, -5s)" }];
         case "send": {
@@ -208,20 +184,9 @@ Singleton {
         const g = root.of(lv.key);
         if (g)
             return g.emptyText ? g.emptyText(lv) : "";
-        if (lv.key === "notes" || lv.key === "topics")
-            return "type a name to start a new one";
         if (lv.key === "calc")
             return "type an expression";
         return "";
-    }
-
-    readonly property string clipDir: (Quickshell.env("XDG_CACHE_HOME") || root.home + "/.cache") + "/palette/clip"
-
-    function clipRow(c) {
-        const m = /^\[\[ binary data (.+) (\w+) (\d+)x(\d+) \]\]$/.exec(c.text);
-        if (!m)
-            return { key: c.id, label: c.text };
-        return { key: c.id, label: `image ${m[3]}×${m[4]}`, right: `${m[2]} - ${m[1]}`, thumb: root.clipReady.includes(c.id) ? root.clipDir + "/" + c.id : "" };
     }
 
     function musicRow(it, prefix) {
@@ -297,25 +262,6 @@ Singleton {
         dlProc.running = true;
     }
 
-
-    function windowRows() {
-        return Hyprland.toplevels.values
-            .map(t => t.lastIpcObject)
-            .filter(o => o?.address && (o.workspace?.id ?? 0) > 0)
-            .sort((a, b) => (a.focusHistoryID === 0) - (b.focusHistoryID === 0) || (a.focusHistoryID < 0) - (b.focusHistoryID < 0) || a.focusHistoryID - b.focusHistoryID)
-            .map(o => {
-                const cls = Menu.short(o.class || "?");
-                const icon = DesktopEntries.heuristicLookup(o.class ?? "")?.icon || (o.class ?? "").toLowerCase();
-                return { key: o.address, label: Menu.line(o.title ?? ""), right: cls + " - " + o.workspace.name, icon: icon ? Quickshell.iconPath(icon, true) : "" };
-            });
-    }
-
-    function timerRows() {
-        if (!Countdown.active)
-            return [{ key: "pomodoro", label: "pomodoro" }].concat(["1m", "5m", "10m", "15m", "25m", "45m"].map(s => ({ key: "start:" + root.dur(s), label: s })));
-        return [{ key: "toggle", label: Countdown.paused ? "resume" : "pause" }, { key: "add:60", label: "+1m" }, { key: "add:300", label: "+5m" }, { key: "stop", label: "stop" }];
-    }
-
     function audioRows() {
         const level = (key, label, n, section) => ({ key: key, label: label, cat: "", section: section, menu: "audiolevel", title: label, args: { node: key }, adjust: true,
             hint: "[Left/Right] 5% steps", meter: n?.audio?.volume ?? 0, muted: !!n?.audio?.muted,
@@ -348,7 +294,6 @@ Singleton {
             return k >= 3 ? w.slice(k).join(" ") : w.join(" ");
         });
     }
-
 
     function displayRows(name) {
         return Menu.displayActions(name).map(r => r.sub
@@ -424,22 +369,8 @@ Singleton {
             return;
         }
         switch (lv.key) {
-        case "clip":
-        case "clipdel":
-            clipProc.running = true;
-            break;
         case "browse":
             root.list(lv.dir);
-            break;
-        case "notes":
-            booksProc.running = true;
-            break;
-        case "topics":
-            topicsProc.book = lv.book;
-            topicsProc.running = true;
-            break;
-        case "saved":
-            savedProc.running = true;
             break;
         case "deadlines":
         case "dltimeline":
@@ -515,32 +446,6 @@ Singleton {
             return;
         }
         switch (lv.key) {
-        case "windows":
-            S.close();
-            return Menu.focus(k);
-        case "clip":
-            if (k === "wipe") {
-                Quickshell.execDetached(["cliphist", "wipe"]);
-                return S.close();
-            }
-            S.close();
-            return Quickshell.execDetached(["sh", "-c", 'printf "%s" "$1" | cliphist decode | wl-copy', "sh", k]);
-        case "clipdel":
-            Quickshell.execDetached(["sh", "-c", 'printf "%s\\n" "$1" | cliphist delete', "sh", k]);
-            root.clip = root.clip.filter(c => c.id !== k);
-            return;
-        case "timer":
-            if (k === "pomodoro")
-                Countdown.start(Countdown.focusSecs, "focus");
-            else if (k === "toggle")
-                Countdown.toggle();
-            else if (k === "stop")
-                Countdown.stop();
-            else if (k.startsWith("start:"))
-                Countdown.start(parseInt(k.slice(6)), "timer");
-            else if (k.startsWith("add:"))
-                Countdown.extend(parseInt(k.slice(4)));
-            return S.close();
         case "audio":
             return Menu.audioDefault(k);
         case "audiolevel":
@@ -623,9 +528,6 @@ Singleton {
             }
             S.close();
             return Quickshell.execDetached(["system-manager", "deadline", "open", lv.file]);
-        case "topics":
-            S.close();
-            return Quickshell.execDetached(["system-manager", "note", lv.book, k.startsWith("new:") ? k.slice(4) : k]);
         case "music":
             if (k === ":radio") {
                 Music.radio();
@@ -649,10 +551,6 @@ Singleton {
                 return root.keep(S.query.trim());
             S.close();
             return Quickshell.execDetached(["wl-copy", root.calcLog[parseInt(k.slice(4))]?.result ?? ""]);
-        case "saved":
-            Quickshell.execDetached(["nmcli", "connection", "delete", "id", k]);
-            root.saved = root.saved.filter(n => n !== k);
-            return;
         case "device":
             if (k === "forget") {
                 Menu.btAct(lv.addr, "forget");
@@ -811,30 +709,6 @@ Singleton {
     }
 
     Process {
-        id: clipProc
-        command: ["cliphist", "list"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                root.clip = text.split("\n").filter(l => l.indexOf("\t") > 0).slice(0, 300)
-                    .map(l => ({ id: l.slice(0, l.indexOf("\t")), text: l.slice(l.indexOf("\t") + 1) }));
-                root.clipLoaded = true;
-                clipThumbs.command = ["sh", "-c", 'mkdir -p "$1"; d=$1; shift; '
-                    + 'for f in "$d"/*; do [ -e "$f" ] || continue; case " $* " in *" ${f##*/} "*) ;; *) rm -f -- "$f" ;; esac; done; '
-                    + 'for id; do [ -s "$d/$id" ] || { cliphist decode "$id" >"$d/.$id" 2>/dev/null && mv -f "$d/.$id" "$d/$id"; } && echo "$id"; done', "sh", root.clipDir]
-                    .concat(root.clip.filter(c => c.text.startsWith("[[ binary data ")).map(c => c.id));
-                clipThumbs.running = true;
-            }
-        }
-    }
-
-    Process {
-        id: clipThumbs
-        stdout: StdioCollector {
-            onStreamFinished: root.clipReady = text.split("\n").filter(l => l)
-        }
-    }
-
-    Process {
         id: dlProc
         command: ["system-manager", "deadline", "list"]
         stdout: StdioCollector {
@@ -869,32 +743,4 @@ Singleton {
         }
     }
 
-    Process {
-        id: savedProc
-        command: ["sh", "-c", 'nmcli -t -f TYPE,NAME connection show 2>/dev/null | sed -n "s/^802-11-wireless://p" | sed "s/\\\\\\\\:/:/g" | sort -u']
-        stdout: StdioCollector {
-            onStreamFinished: root.saved = text.split("\n").filter(l => l)
-        }
-    }
-
-    Process {
-        id: booksProc
-        command: ["system-manager", "note", "--books"]
-        stdout: StdioCollector {
-            onStreamFinished: root.books = text.split("\n").filter(l => l)
-        }
-    }
-
-    Process {
-        id: topicsProc
-        property string book
-        command: ["system-manager", "note", "--topics", topicsProc.book]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const next = Object.assign({}, root.topics);
-                next[topicsProc.book] = text.split("\n").filter(l => l);
-                root.topics = next;
-            }
-        }
-    }
 }
