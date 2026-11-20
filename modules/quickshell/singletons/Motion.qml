@@ -15,6 +15,6 @@ Singleton {
     readonly property string portalShader: "file://" + (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/quickshell/portal.frag.qsb"
 
     function delay(i) {
-        return Math.min(i, staggerCap) * stagger;
+        return Math.max(0, Math.min(i, staggerCap)) * stagger;
     }
 }

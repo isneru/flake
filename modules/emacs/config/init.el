@@ -1,6 +1,8 @@
 ;;; -*- lexical-binding: t -*-
 
 (add-to-list 'load-path (expand-file-name "lisp" (file-name-directory load-file-name)))
+(require 'compile)
+(require 'treesit)
 (package-activate-all)
 
 (require 'neru-core)

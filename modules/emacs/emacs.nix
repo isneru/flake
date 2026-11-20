@@ -127,9 +127,10 @@
       xdg.configFile."emacs".source = utils.create_symlink "${utils.dotfiles}/emacs/config";
 
       xdg.configFile."emacs-nix.el".text = ''
+        ;;; -*- lexical-binding: t -*-
         (setq neru-nix-grammars "${grammars}/lib")
         (setq neru-nix-tools "${tools}/bin")
-        (setq neru-nix-tsdk "${pkgs.typescript}/lib/node_modules/typescript/lib")
+        (setq neru-nix-tsdk "${pkgs.typescript_5}/lib/node_modules/typescript/lib")
         (setq neru-nix-nixd
               '(:nixpkgs (:expr "${flakeExpr}.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}")
                 :formatting (:command ["nixfmt"])

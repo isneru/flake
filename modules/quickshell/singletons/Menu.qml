@@ -116,15 +116,6 @@ Singleton {
         return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
     }
 
-    function mediaState() {
-        const p = BareState.mediaPlayer;
-        if (!p)
-            return "nothing is playing";
-        const what = p.trackTitle ? root.name(BareState.bareTitle(p.trackTitle, p.trackArtist ?? "")) + (p.trackArtist ? " - " + root.line(p.trackArtist) : "") : "no track";
-        const at = p.length > 0 ? `, ${root.clock(p.position)}/${root.clock(p.length)}` : "";
-        return `${root.short(p.identity)}: ${p.isPlaying ? "playing" : "paused"} ${what}${at}`;
-    }
-
     function screens() {
         const names = Hyprland.monitors.values.map(m => m.name);
         for (const n of Object.keys(Display.rules))

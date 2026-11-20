@@ -1,8 +1,6 @@
 ;;; -*- lexical-binding: t -*-
 
 (require 'treesit)
-(when (bound-and-true-p neru-nix-grammars)
-  (add-to-list 'treesit-extra-load-path neru-nix-grammars))
 (setopt treesit-enabled-modes t
         treesit-font-lock-level 4)
 
