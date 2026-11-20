@@ -70,7 +70,6 @@ PanelWindow {
         anchors.bottomMargin: 108
         width: 300
         height: 44
-        radius: Mode.radius
         color: Mode.alpha(Theme.bgDim, 0.94)
         border.width: 1
         border.color: Theme.border

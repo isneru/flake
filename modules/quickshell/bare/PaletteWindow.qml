@@ -102,7 +102,6 @@ PanelWindow {
             width: Math.min(PaletteState.cardWidth, root.width - 48)
             height: body.implicitHeight
             clip: true
-            radius: Mode.radius
 
             Behavior on height {
                 enabled: reveal.settled

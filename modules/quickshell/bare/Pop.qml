@@ -62,7 +62,6 @@ PanelWindow {
             implicitHeight: col.implicitHeight + box.pad
             width: implicitWidth
             height: implicitHeight
-            radius: Mode.radius
             color: Mode.alpha(Theme.bgDim, 0.94)
             border.width: 1
             border.color: Theme.border

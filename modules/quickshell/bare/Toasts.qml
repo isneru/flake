@@ -109,7 +109,6 @@ PanelWindow {
 
                         width: col.width
                         height: body.implicitHeight + 16
-                        radius: Mode.radius
                         color: modelData.urgent ? Theme.error : Theme.accent
 
                         MouseArea {

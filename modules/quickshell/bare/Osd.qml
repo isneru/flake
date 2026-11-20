@@ -53,7 +53,6 @@ PanelWindow {
 
             width: 340
             height: col.implicitHeight + 16
-            radius: Mode.radius
             color: root.spec.color
             border.width: 1
             border.color: root.spec.color

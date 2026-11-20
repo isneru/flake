@@ -38,26 +38,6 @@ Singleton {
         return root.levels.indexOf(key) >= 0;
     }
 
-    function parse(text) {
-        return String(text || "").split("\n").filter(l => l.indexOf("\t") > 0).map(l => {
-            const t = l.indexOf("\t");
-            let label = l.slice(t + 1);
-            const r = { key: l.slice(0, t), cat: "" };
-            const m = /^\[( |x)\] /.exec(label);
-            if (m) {
-                r.box = "check";
-                r.on = m[1] === "x";
-                label = label.slice(4);
-            }
-            if (/ >$/.test(label)) {
-                r.sub = true;
-                label = label.slice(0, -2);
-            }
-            r.label = label;
-            return r;
-        });
-    }
-
     function info(label) {
         return [{ key: "info", label: label, info: true }];
     }
@@ -90,16 +70,16 @@ Singleton {
         }
         case "repos": return root.repos.map(r => ({ key: r, label: r.split("/").pop() }));
         case "displays": {
-            const all = root.parse(Menu.displays());
+            const all = Menu.displays();
             if (all.length === 1)
                 return root.displayRows(all[0].key);
             return all.map(r => r.key === "mode" ? Object.assign(r, { menu: "displaymode", title: "displays mode" })
                 : Object.assign(r, { menu: "display", title: r.key, args: { name: r.key } }));
         }
         case "display": return root.displayRows(lv.name);
-        case "displayopt": return root.parse(Menu.displayOptions(lv.name, lv.opt)).map(r => Object.assign(r, { box: "radio" }));
-        case "displaymode": return root.parse(Menu.displayModes()).map(r => Object.assign(r, { box: "radio" }));
-        case "net": return root.parse(Menu.net()).map(r => r.key.startsWith("dns:") ? Object.assign(r, { box: "radio" })
+        case "displayopt": return Menu.displayOptions(lv.name, lv.opt).map(r => Object.assign(r, { box: "radio" }));
+        case "displaymode": return Menu.displayModes().map(r => Object.assign(r, { box: "radio" }));
+        case "net": return Menu.net().map(r => r.key.startsWith("dns:") ? Object.assign(r, { box: "radio" })
             : r.key === "qr" ? Object.assign(r, { menu: "wifiqr", title: "wifi qr code" }) : r);
         case "wifiqr": return [];
         case "monitor": return [];
@@ -119,20 +99,20 @@ Singleton {
             .map(r => ({ key: r[0], label: r[1] }));
         case "calendar": return [{ key: "add", label: "add an event", menu: "input", title: "new event (gym tomorrow 7pm)", args: { target: "cal" } }, { key: "sync", label: "sync now" }]
             .concat(root.calRows());
-        case "event": return root.parse(Menu.calActions(lv.id)).map(r => r.key === "delete" ? Object.assign(r, { label: "delete the event", ask: true }) : r);
+        case "event": return Menu.calActions(lv.id).map(r => r.key === "delete" ? Object.assign(r, { label: "delete the event", ask: true }) : r);
         case "notes": return root.books.map(b => ({ key: b, label: b, menu: "topics", title: b + " topic", args: { book: b } }));
         case "topics": return (root.topics[lv.book] ?? []).map(t => ({ key: t, label: t }));
-        case "weather": return root.parse(Menu.weather()).map(r => r.key === "place" ? Object.assign(r, { menu: "input", title: "city", args: { target: "weather" } })
+        case "weather": return Menu.weather().map(r => r.key === "place" ? Object.assign(r, { menu: "input", title: "city", args: { target: "weather" } })
             : r);
         case "places":
             if (Weather.searching)
                 return root.info(`Looking for ${Menu.name(lv.q)}.`);
-            return Weather.places.length ? root.parse(Menu.weatherPlaces()) : root.info(`Found no place called ${Menu.name(lv.q)}.`);
+            return Weather.places.length ? Menu.weatherPlaces() : root.info(`Found no place called ${Menu.name(lv.q)}.`);
         case "tray": {
-            const all = root.parse(Menu.tray());
+            const all = Menu.tray();
             return all.length ? all : root.info("Nothing is in the tray.");
         }
-        case "traymenu": return root.parse(Menu.trayRows()).map(r => r.sub ? Object.assign(r, { menu: "traymenu", title: r.label, args: { sub: parseInt(r.key.slice(4)) } }) : r);
+        case "traymenu": return Menu.trayRows().map(r => r.sub ? Object.assign(r, { menu: "traymenu", title: r.label, args: { sub: parseInt(r.key.slice(4)) } }) : r);
         case "deadlines": return [{ key: "new", label: "add a deadline", menu: "dlcourse", title: "course" }, { key: "timeline", label: "see the timeline", menu: "dltimeline", title: "timeline" }]
             .concat(root.deadlineRows());
         case "dltimeline": return root.deadlineRows();
@@ -144,7 +124,7 @@ Singleton {
         case "saved": return root.saved.length
             ? root.saved.map(n => ({ key: n, label: Menu.line(n), ask: true, askLabel: "forget " + Menu.name(n) }))
             : root.info("No saved networks.");
-        case "device": return root.parse(Menu.btActions(lv.addr))
+        case "device": return Menu.btActions(lv.addr)
             .filter(r => r.key.startsWith("noise-") || r.key === "forget")
             .map(r => r.key === "forget" ? Object.assign(r, { ask: true }) : Object.assign(r, { box: "radio" }));
         }
@@ -364,7 +344,7 @@ Singleton {
 
 
     function displayRows(name) {
-        return root.parse(Menu.displayActions(name)).map(r => r.sub
+        return Menu.displayActions(name).map(r => r.sub
             ? Object.assign(r, { menu: "displayopt", title: name + " " + r.label, args: { name: name, opt: r.key } })
             : Object.assign(r, { name: name }));
     }

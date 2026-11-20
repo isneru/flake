@@ -210,7 +210,6 @@ Item {
             mono: Theme.themeMono
             size: Theme.themeSize
             small: Mode.barFont
-            cornerRadius: Mode.radius
             solid: Mode.solid
             backdrop: Mode.solid
 

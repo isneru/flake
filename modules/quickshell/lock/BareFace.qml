@@ -46,7 +46,6 @@ Rectangle {
     property string mono: "monospace"
     property int size: 18
     property int small: 16
-    property int cornerRadius: 0
     property bool solid: false
     property real drift: 0
     property bool backdrop: true
@@ -385,7 +384,6 @@ Rectangle {
             Behavior on width {
                 NumberAnimation { duration: 140; easing.type: Easing.OutQuint }
             }
-            radius: root.cornerRadius
             color: root.alpha(root.bgDim, 0.94)
             border.width: 1
             border.color: root.status && field.text === "" ? root.red : field.activeFocus ? root.accent : root.borderColor

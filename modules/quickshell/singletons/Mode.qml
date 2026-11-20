@@ -12,7 +12,6 @@ Singleton {
     readonly property int barIcon: Math.round(barFont * 0.8)
 
     property bool solid: false
-    readonly property int radius: 0
 
     function alpha(c, a) {
         return Theme.alpha(c, solid ? 1 : a);

@@ -10,8 +10,6 @@ import "root:/singletons"
 Singleton {
     id: root
 
-    readonly property string sep: "\t"
-
     Component.onCompleted: {
         DesktopEntries.applications;
         Usage.loaded;
@@ -50,9 +48,7 @@ Singleton {
     }
 
     function tray() {
-        return Tray.items.values
-            .map(i => i.id + root.sep + (i.title || i.id))
-            .join("\n");
+        return root.rows(Tray.items.values.map(i => [i.id, i.title || i.id]));
     }
 
     function trayActivate(id) {
@@ -95,30 +91,31 @@ Singleton {
         return "menu";
     }
 
-    function trayLabel(e) {
+    function trayRow(e, n) {
+        const key = e.hasChildren ? "sub:" + n : String(n);
         const text = (e.text || "").replace(/_(?!_)/g, "").replace(/&(?!&)/g, "");
         if (e.buttonType === QsMenuButtonType.CheckBox || e.buttonType === QsMenuButtonType.RadioButton)
-            return (e.checkState === Qt.Checked ? "[x] " : "[ ] ") + text;
-        return e.hasChildren ? text + " >" : text;
+            return [key, text, root.check(e.checkState === Qt.Checked)];
+        return e.hasChildren ? [key, text, { sub: true }] : [key, text];
     }
 
     function trayRows() {
         const top = levels[levels.length - 1];
         if (!top)
-            return "";
+            return [];
         const entries = top.children.values;
         const rows = [];
         if (levels.length === 1) {
             const item = Tray.items.values.find(x => x.id === root.trayId);
             if (item && !item.onlyMenu)
-                rows.push("activate" + root.sep + "activate");
+                rows.push(["activate", "activate"]);
         }
         entries.forEach((e, n) => {
             if (e.isSeparator || !e.enabled || !e.text)
                 return;
-            rows.push((e.hasChildren ? "sub:" + n : String(n)) + root.sep + trayLabel(e));
+            rows.push(root.trayRow(e, n));
         });
-        return entries.length ? rows.join("\n") : "";
+        return entries.length ? root.rows(rows) : [];
     }
 
     function trayTrigger(index) {
@@ -234,11 +231,11 @@ Singleton {
     function name(s) {
         return "\u2068" + root.line(s) + "\u2069";
     }
-    function box(on) {
-        return on ? "[x] " : "[ ] ";
+    function check(on) {
+        return { box: "check", on: !!on };
     }
     function rows(list) {
-        return list.map(r => r[0] + root.sep + r[1]).join("\n");
+        return list.map(r => Object.assign({ key: r[0], label: r[1], cat: "" }, r[2]));
     }
 
     function btName(d) {
@@ -257,16 +254,16 @@ Singleton {
     function btActions(addr) {
         const d = Bluetooth.devices.values.find(x => x.address === addr);
         if (!d)
-            return "";
+            return [];
         if (!(d.paired || d.bonded))
             return root.rows([[d.pairing ? "cancel" : "pair", d.pairing ? "cancel pairing" : "pair"]]);
         const noise = Bt.buds?.address === d.address && Bt.ear
-            ? Bt.noiseModes.map(m => ["noise-" + m[0], root.box(Bt.ear.mode === m[0]) + "noise control " + m[1]])
+            ? Bt.noiseModes.map(m => ["noise-" + m[0], "noise control " + m[1], root.check(Bt.ear.mode === m[0])])
             : [];
         return root.rows([
             [d.connected ? "disconnect" : "connect", d.connected ? "disconnect" : "connect"],
             ...noise,
-            ["trust", root.box(d.trusted) + "trusted"],
+            ["trust", "trusted", root.check(d.trusted)],
             ["forget", "forget this device"]
         ]);
     }
@@ -321,17 +318,6 @@ Singleton {
         return Math.round((n?.audio?.volume ?? 0) * 100) + "%" + (n?.audio?.muted ? " muted" : "");
     }
 
-    function audio() {
-        const list = [["volume", "volume " + root.level(Audio.sink)], ["mic", "microphone " + root.level(Audio.micNode)]];
-        const devs = root.audioNodes.filter(n => !n.isStream);
-        for (const n of devs.filter(n => n.isSink))
-            list.push(["dev:" + n.id, root.box(Pipewire.defaultAudioSink === n) + "output: " + root.nodeName(n)]);
-        for (const n of devs.filter(n => !n.isSink))
-            list.push(["dev:" + n.id, root.box(Pipewire.defaultAudioSource === n) + "input: " + root.nodeName(n)]);
-        for (const n of root.audioNodes.filter(n => n.isStream && n.isSink))
-            list.push(["stream:" + n.id, `[${root.line(Apps.nameFor(n))}]: ` + root.level(n)]);
-        return root.rows(list);
-    }
 
     function audioNode(key) {
         if (key === "volume")
@@ -455,13 +441,13 @@ Singleton {
         const names = root.screens();
         const list = names.map(n => [n, `${n}: ${root.displayLabel(n)}`]);
         if (names.length > 1)
-            list.unshift(["mode", `mode: ${root.mirrored() ? "mirror" : "extend"} >`]);
+            list.unshift(["mode", `mode: ${root.mirrored() ? "mirror" : "extend"}`, { sub: true }]);
         return root.rows(list);
     }
 
     function displayModes() {
         const on = root.mirrored();
-        return root.rows([["extend", root.box(!on) + "extend"], ["mirror", root.box(on) + "mirror eDP-1"]]);
+        return root.rows([["extend", "extend", root.check(!on)], ["mirror", "mirror eDP-1", root.check(on)]]);
     }
 
     function displayMode(mode) {
@@ -476,12 +462,12 @@ Singleton {
         const on = (Display.ruleFor(name).disabled ?? "") !== "1";
         const list = [];
         if (on && root.monitor(name)) {
-            list.push(["mode", "resolution and refresh >"], ["scale", "scale >"], ["transform", "rotation >"],
-                ["vrr", "variable refresh >"]);
+            list.push(["mode", "resolution and refresh", { sub: true }], ["scale", "scale", { sub: true }],
+                ["transform", "rotation", { sub: true }], ["vrr", "variable refresh", { sub: true }]);
             if (Hyprland.monitors.values.length > 1)
-                list.push(["mirror", "mirror >"]);
+                list.push(["mirror", "mirror", { sub: true }]);
         }
-        list.push(["disabled", root.box(on) + "enabled"], ["reset", "reset to defaults"]);
+        list.push(["disabled", "enabled", root.check(on)], ["reset", "reset to defaults"]);
         return root.rows(list);
     }
 
@@ -507,7 +493,7 @@ Singleton {
             opts = [["", "none"]].concat(Hyprland.monitors.values.filter(m => m.name !== name).map(m => [m.name, m.name]))
                 .map(o => [o[0] || "none", o[1], o[0] === now]);
         }
-        return root.rows(opts.map(o => [o[0], root.box(o[2]) + o[1]]));
+        return root.rows(opts.map(o => [o[0], o[1], root.check(o[2])]));
     }
 
     function displaySet(name, key, value) {
@@ -535,7 +521,7 @@ Singleton {
     function calActions(id) {
         const e = root.calEvent(id);
         if (!e)
-            return "";
+            return [];
         const list = [];
         if (e.meetLink)
             list.push(["join", "join the call"]);
@@ -574,8 +560,8 @@ Singleton {
         const list = [["ping", "run a ping"], ["speed", "run a speed test"]];
         const current = Net.dnsPresets.find(p => p.servers !== "" && p.servers === Net.dns) ?? Net.dnsPresets[0];
         for (const p of Net.dnsPresets)
-            list.push(["dns:" + p.label, root.box(p === current) + "dns " + p.label.toLowerCase()
-                + (p.servers ? ` (${p.servers.split(",")[0]})` : "")]);
+            list.push(["dns:" + p.label, "dns " + p.label.toLowerCase()
+                + (p.servers ? ` (${p.servers.split(",")[0]})` : ""), root.check(p === current)]);
         if (BareState.ssid)
             list.push(["qr", `share ${root.name(BareState.ssid)} as a qr code`]);
         return root.rows(list);
@@ -617,9 +603,7 @@ Singleton {
     }
 
     function weatherPlaces() {
-        return Weather.places
-            .map((p, i) => i + root.sep + root.line(p.name + (p.detail ? ", " + p.detail : "")))
-            .join("\n");
+        return root.rows(Weather.places.map((p, i) => [String(i), root.line(p.name + (p.detail ? ", " + p.detail : ""))]));
     }
 
     function weatherPick(i) {
