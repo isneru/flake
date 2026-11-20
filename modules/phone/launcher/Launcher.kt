@@ -4,16 +4,21 @@ import android.Manifest
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.StateListAnimator
+import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.database.Cursor
+import android.database.MatrixCursor
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -42,6 +47,7 @@ import android.os.Looper
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.AlarmClock
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
@@ -61,9 +67,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowInsetsController
-import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
@@ -80,15 +86,18 @@ import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedDispatcher
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.URL
 import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 const val PREFS = "theme"
+val THEME: Uri = Uri.parse("content://dev.neru.bare.theme")
 private const val STATE = "state"
 private const val GRID = 48
 const val TERMUX = "com.termux"
@@ -99,6 +108,14 @@ private const val FORECAST =
         "&hourly=temperature_2m,weather_code,precipitation_probability,is_day" +
         "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
 const val GB = 1073741824.0
+const val ENTER = 190L
+const val EXIT = 120L
+const val MORPH = 220L
+const val GLIDE = 110L
+const val SHIFT = 14
+private const val STAGGER = 14L
+private const val CAP = 8
+private const val PICK = 7
 val SWATCHES = listOf("red", "green", "yellow", "blue", "magenta", "cyan")
 private val COLORS = listOf("bgDim", "bgAlt", "border", "fg", "fgDim", "fgMuted", "accent", "error", "success") + SWATCHES
 private val HEX = Regex("#[0-9a-fA-F]{6}")
@@ -116,8 +133,25 @@ class ThemeReceiver : BroadcastReceiver() {
         }
         clean.put("font", theme.optString("font").filter(Char::isLetterOrDigit))
         clean.put("name", theme.optString("name").filter { it.isLetterOrDigit() || it == '-' })
+        clean.put("look", if (theme.optString("look") == "solid") "solid" else "flat")
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PREFS, clean.toString()).apply()
+        context.contentResolver.notifyChange(THEME, null)
     }
+}
+
+class ThemeProvider : ContentProvider() {
+    override fun onCreate() = true
+
+    override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): Cursor =
+        MatrixCursor(arrayOf(PREFS)).apply { addRow(arrayOf(requireContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREFS, "{}"))) }
+
+    override fun getType(uri: Uri) = "vnd.android.cursor.item/vnd.dev.neru.bare.theme"
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = throw UnsupportedOperationException()
+
+    override fun delete(uri: Uri, selection: String?, args: Array<String>?): Int = throw UnsupportedOperationException()
+
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?): Int = throw UnsupportedOperationException()
 }
 
 class WallReceiver : BroadcastReceiver() {
@@ -192,6 +226,12 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     private lateinit var picture: ImageView
     private lateinit var scheme: TextView
     private lateinit var chips: LinearLayout
+    private lateinit var beam: Beam
+    private lateinit var well: FrameLayout
+    private lateinit var vortex: Vortex
+    private lateinit var gate: TextView
+    private lateinit var flow: FrameLayout
+    private var inking: ValueAnimator? = null
     val stack = mutableListOf<Screen>()
     private var bars = Insets.NONE
     var controller: MediaController? = null
@@ -210,12 +250,13 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         stack.lastOrNull()?.takeIf { it.key == "appearance" }?.update?.invoke()
     }
     private val handler = Handler(Looper.getMainLooper())
-    private val ease = DecelerateInterpolator(2f)
+    private val ease = TimeInterpolator { 1f - (1f - it).pow(5) }
     private var apps = listOf<App>()
     private var shown = listOf<App>()
     private var colors = mapOf<String, Int>()
     var name = ""
         private set
+    private var solid = false
     var face: Typeface = Typeface.MONOSPACE
         private set
     private val symbols by lazy { Typeface.createFromAsset(assets, "icons.ttf") }
@@ -306,7 +347,10 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         )
         prefs.registerOnSharedPreferenceChangeListener(this)
         walls.registerOnSharedPreferenceChangeListener(shelved)
+        beam = Beam(this, runCatching { JSONObject(assets.open("localsend.json").bufferedReader().use { it.readText() }) }.getOrDefault(JSONObject()))
+        beam.changed = ::portalTile
         build()
+        if (saved == null) shared(intent)
     }
 
     override fun onStart() {
@@ -315,7 +359,8 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         handler.post(minute)
         reload()
         serve()
-        if (stack.isEmpty()) rise(home)
+        beam.listen()
+        if (stack.isEmpty()) rise(home, -1)
     }
 
     private fun reload() {
@@ -343,6 +388,14 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         land()
+        shared(intent)
+    }
+
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        super.onActivityResult(code, result, data)
+        if (code != PICK || result != RESULT_OK || data == null) return
+        val clip = data.clipData
+        offer(if (clip != null) List(clip.itemCount) { clip.getItemAt(it).uri } else listOfNotNull(data.data), "")
     }
 
     override fun onStop() {
@@ -350,6 +403,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         Listener.changed = null
         handler.removeCallbacks(minute)
         handler.removeCallbacks(second)
+        beam.quiet()
         close(false)
         hide(false)
     }
@@ -403,7 +457,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     }
 
     fun frame() = GradientDrawable().apply {
-        setColor(fill("bgDim", 0xe0))
+        setColor(veil(0xe0))
         setStroke(dp(2), color("border"))
     }
 
@@ -470,7 +524,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         return true
     }
 
-    fun glide(view: View, time: Long = 260) = view.animate().setStartDelay(0).setDuration(time).setInterpolator(ease)
+    fun glide(view: View, time: Long = ENTER) = view.animate().setStartDelay(0).setDuration(time).setInterpolator(ease)
 
     private fun scale(to: Float, time: Long) = AnimatorSet().apply {
         playTogether(ObjectAnimator.ofFloat(null, View.SCALE_X, to), ObjectAnimator.ofFloat(null, View.SCALE_Y, to))
@@ -479,8 +533,8 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     }
 
     fun bounce(amount: Float) = StateListAnimator().apply {
-        addState(intArrayOf(android.R.attr.state_pressed), scale(amount, 90))
-        addState(intArrayOf(), scale(1f, 200))
+        addState(intArrayOf(android.R.attr.state_pressed), scale(amount, GLIDE))
+        addState(intArrayOf(), scale(1f, ENTER))
     }
 
     fun <T : View> press(view: T, amount: Float = 0.96f, act: () -> Unit): T = view.apply {
@@ -509,7 +563,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     fun level(meter: FrameLayout, fraction: Float, key: String = "accent") {
         val bar = meter.getChildAt(0)
         bar.setBackgroundColor(color(key))
-        glide(bar, 600).scaleX(fraction.coerceIn(0f, 1f)).start()
+        glide(bar, MORPH).scaleX(fraction.coerceIn(0f, 1f)).start()
     }
 
     fun busy(view: View, on: Boolean) {
@@ -532,17 +586,24 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     private fun bump(view: View) {
         view.scaleX = 0.6f
         view.scaleY = 0.6f
-        glide(view, 220).scaleX(1f).scaleY(1f).start()
+        glide(view, MORPH).scaleX(1f).scaleY(1f).start()
     }
 
-    private fun rise(group: ViewGroup) {
+    fun rise(group: ViewGroup, from: Int) {
         for (i in 0 until group.childCount) {
             val child = group.getChildAt(i)
             child.alpha = 0f
-            child.translationY = dp(20).toFloat()
-            glide(child, 360).setStartDelay(i * 40L).alpha(1f).translationY(0f).start()
+            child.translationX = from * dp(SHIFT).toFloat()
+            glide(child).setStartDelay(minOf(i, CAP) * STAGGER).alpha(1f).translationX(0f).start()
         }
     }
+
+    private fun rows(view: View): ViewGroup? {
+        val body = (view as? ViewGroup)?.getChildAt(1) ?: return null
+        return if (body is ScrollView) body.getChildAt(0) as? ViewGroup else body as? ViewGroup
+    }
+
+    fun veil(alpha: Int) = fill("bgDim", if (solid) 0xff else alpha)
 
     fun empty(icon: String, label: String) = column(
         glyph(icon, "fgMuted", 48).apply { alpha = 0.6f },
@@ -596,6 +657,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             runCatching { Color.parseColor(theme.getString(it)) }.getOrDefault(fallback)
         }
         name = theme.optString("name")
+        solid = theme.optString("look") == "solid"
         if (name == switching) switching = null
         face = font(theme.optString("font"))
         val open = stack.map { it.key }
@@ -694,6 +756,21 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             0.96f,
         ) { look(0) }
 
+        vortex = Vortex(this).apply { cell = 3 * resources.displayMetrics.density }
+        gate = line(13f, "fg").apply {
+            maxWidth = resources.displayMetrics.widthPixels - dp(72)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+        flow = meter()
+        well = FrameLayout(this).apply {
+            background = frame()
+            minimumHeight = dp(76)
+            addView(vortex, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+            put(gate)
+            addView(flow, FrameLayout.LayoutParams(MATCH_PARENT, dp(2), Gravity.BOTTOM).apply { setMargins(dp(2), 0, dp(2), dp(2)) })
+        }
+        val portal = press(well, 0.97f) { portal() }
+
         pins = FrameLayout(this)
         val bar = press(tile(strip(glyph("search", "fgMuted", 16), text(15f, "fgMuted", "search").after(10))), 0.98f) { open() }
         home = LinearLayout(this).apply {
@@ -702,6 +779,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             addView(row(system to 1f))
             addView(row(plans to 1f))
             addView(row(playing to 1f))
+            addView(row(portal to 1f))
             addView(row(pc to 1f, look to 1f))
             addView(pins, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(bar)
@@ -756,7 +834,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             isClickable = true
-            setBackgroundColor(fill("bgDim", 0xf0))
+            setBackgroundColor(veil(0xf0))
             addView(
                 strip(glyph("search", "fgMuted", 16), query.apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }, clear).apply {
                     background = frame()
@@ -768,12 +846,13 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             addView(grid, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
 
-        options = tile().apply { isClickable = true }
+        val margin = (minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels) * 0.08f).roundToInt() - dp(12)
+        options = column().apply { setPadding(margin, margin * 3 / 4, margin, margin * 3 / 5) }
         sheet = FrameLayout(this).apply {
             visibility = View.GONE
-            setBackgroundColor(fill("bgDim", 0x99))
+            setBackgroundColor(veil(0xd6))
             setOnClickListener { hide() }
-            addView(options, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+            addView(options, MATCH_PARENT, MATCH_PARENT)
         }
 
         root = FrameLayout(this).apply {
@@ -821,28 +900,20 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             below.visibility = View.INVISIBLE
             return
         }
-        val width = root.width.toFloat()
-        if (screen.key == "week") {
-            screen.view.alpha = 0f
-            glide(screen.view).alpha(1f).start()
-        } else {
-            screen.view.translationX = width
-            glide(screen.view, 300).translationX(0f).start()
-        }
-        glide(below, 300).translationX(-width / 4).alpha(0f).withEndAction { below.visibility = View.INVISIBLE }.start()
+        screen.view.alpha = 0f
+        glide(screen.view).alpha(1f).start()
+        if (screen.key != "week") rows(screen.view)?.let { rise(it, 1) }
+        glide(below, MORPH).scaleX(0.96f).scaleY(0.96f).alpha(0f).withEndAction { below.visibility = View.INVISIBLE }.start()
     }
 
     fun pop() {
         val top = stack.removeLastOrNull() ?: return
         val below = stack.lastOrNull()?.view ?: home
         below.visibility = View.VISIBLE
-        glide(below, 300).translationX(0f).alpha(1f).start()
-        if (top.key == "week") {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            glide(top.view, 180).alpha(0f).withEndAction { root.removeView(top.view) }.start()
-        } else {
-            glide(top.view, 260).translationX(root.width.toFloat()).withEndAction { root.removeView(top.view) }.start()
-        }
+        glide(below, MORPH).scaleX(1f).scaleY(1f).alpha(1f).start()
+        (if (below === home) home else rows(below))?.let { rise(it, -1) }
+        if (top.key == "week") requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        glide(top.view, EXIT).alpha(0f).translationX(top.view.translationX + dp(SHIFT)).withEndAction { root.removeView(top.view) }.start()
         if (stack.isEmpty()) refresh() else stack.last().update()
     }
 
@@ -862,8 +933,8 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             else -> return
         }
         when {
-            settle -> glide(view, 180).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).start()
-            view === stack.lastOrNull()?.view -> {
+            settle -> glide(view).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).start()
+            view !== drawer -> {
                 view.translationX = progress * dp(56)
                 view.scaleX = 1 - progress * 0.05f
                 view.scaleY = view.scaleX
@@ -912,6 +983,8 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         scheme.setTextColor(color(if (waiting == null) "fg" else "fgMuted"))
         busy(chips, waiting != null)
         wallTile()
+        portalTile()
+        beam.look()
         live()
         stack.lastOrNull()?.update?.invoke()
         Thread {
@@ -927,6 +1000,133 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             }
         }.start()
         weather(false)
+    }
+
+    private fun portalTile() {
+        if (!::vortex.isInitialized) return
+        val hot = beam.live
+        val dead = !beam.visible && !hot
+        val ink = color(if (dead) "fgMuted" else "accent") and 0xffffff or ((if (hot) 0.9f else 0.25f) * 255).roundToInt().shl(24)
+        if (vortex.tag != ink) {
+            vortex.tag = ink
+            inking?.cancel()
+            inking = ValueAnimator.ofArgb(vortex.ink, ink).apply {
+                duration = MORPH
+                interpolator = ease
+                addUpdateListener { vortex.ink = it.animatedValue as Int }
+                start()
+            }
+        }
+        vortex.fast = hot
+        (well.background as GradientDrawable).setStroke(dp(2), color(if (hot) "accent" else "border"))
+        gate.text = beam.line()
+        gate.setTextColor(color(if (hot) "bgDim" else if (beam.phase == "failed") "error" else if (dead) "fgMuted" else "fg"))
+        gate.setBackgroundColor(color(if (hot) "accent" else "bgDim"))
+        busy(gate, beam.phase == "waiting" || beam.phase == "looking")
+        val sending = beam.phase == "sending"
+        flow.visibility = if (sending) View.VISIBLE else View.INVISIBLE
+        if (sending) level(flow, beam.fraction())
+    }
+
+    private fun portal() {
+        when {
+            beam.phase == "sending" -> beam.cancel()
+            beam.live -> {}
+            !beam.visible -> beam.look(true)
+            else -> startActivityForResult(
+                Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true),
+                PICK,
+            )
+        }
+    }
+
+    private fun shared(intent: Intent?) {
+        val uris = when (intent?.action) {
+            Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> return
+        }
+        offer(uris, intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty())
+    }
+
+    private fun offer(uris: List<Uri>, text: String) {
+        Thread {
+            val files = uris.mapNotNull(::item)
+            val items = files.ifEmpty { if (text.isBlank()) emptyList() else listOf(message(text)) }
+            runOnUiThread {
+                if (items.isEmpty()) return@runOnUiThread
+                val what = when {
+                    files.isEmpty() -> "\"${text.trim().take(40)}\""
+                    items.size > 1 -> "${items.size} files"
+                    else -> items[0].name
+                }
+                if (beam.send(items, what)) swallow(what)
+            }
+        }.start()
+    }
+
+    private fun item(uri: Uri): Item? {
+        var name: String? = null
+        var size = -1L
+        runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+                if (it.moveToFirst()) {
+                    name = it.getString(0)
+                    if (!it.isNull(1)) size = it.getLong(1)
+                }
+            }
+        }
+        if (size < 0) size = runCatching { contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1
+        if (size < 0) return null
+        return Item(name ?: uri.lastPathSegment ?: "file", size, contentResolver.getType(uri) ?: "application/octet-stream", null) {
+            contentResolver.openInputStream(uri) ?: throw java.io.FileNotFoundException(uri.toString())
+        }
+    }
+
+    private fun message(text: String): Item {
+        val bytes = text.toByteArray()
+        return Item("message.txt", bytes.size.toLong(), "text/plain", text.take(4096)) { ByteArrayInputStream(bytes) }
+    }
+
+    private fun swallow(what: String) {
+        val chip = line(12f, "fg", what).apply {
+            maxWidth = dp(220)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = GradientDrawable().apply {
+                setColor(color("bgDim"))
+                setStroke(dp(1), color("accent"))
+            }
+            alpha = 0f
+        }
+        root.addView(chip, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        chip.post {
+            val at = IntArray(2).also(well::getLocationInWindow)
+            val base = IntArray(2).also(root::getLocationInWindow)
+            val fromX = root.width / 2f - chip.width / 2f
+            val fromY = root.height - bars.bottom - dp(96).toFloat()
+            val toX = at[0] - base[0] + well.width / 2f - chip.width / 2f
+            val toY = at[1] - base[1] + well.height / 2f - chip.height / 2f
+            ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 380
+                addUpdateListener {
+                    val p = it.animatedValue as Float
+                    val glide = if (p < 0.5f) 4 * p * p * p else 1 - (-2 * p + 2).pow(3) / 2
+                    chip.translationX = fromX + (toX - fromX) * glide
+                    chip.translationY = fromY + (toY - fromY) * glide
+                    chip.scaleX = 1 - 0.85f * p * p
+                    chip.scaleY = chip.scaleX
+                    chip.alpha = 1 - p * p
+                    if (p >= 1f) chip.post { root.removeView(chip) }
+                }
+                start()
+            }
+        }
+        ValueAnimator.ofFloat(0f, 2f).apply {
+            duration = 420
+            interpolator = TimeInterpolator { it * it }
+            addUpdateListener { vortex.surge = it.animatedValue as Float }
+            start()
+        }
     }
 
     fun stats(): Stats {
@@ -1116,8 +1316,6 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             ).toSet()
         val choices = apps.filter { it.component.packageName in found && it.component.packageName != packageName }.distinctBy { it.component.packageName }
         val current = music()
-        options.removeAllViews()
-        options.addView(strip(glyph("music", "accent", 22), line(16f, "fg", "default music app").after(14)).apply { setPadding(0, 0, 0, dp(10)) })
         val rows = column()
         for (app in choices) {
             val box = icon().apply {
@@ -1131,7 +1329,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
                         box,
                         line(15f, "fg", app.label).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(14) } },
                         glyph("check", "accent", 18).apply { if (app.component.packageName != current) visibility = View.INVISIBLE },
-                    ).apply { setPadding(0, dp(8), 0, dp(8)) },
+                    ).apply { setPadding(0, dp(10), 0, dp(10)) },
                     0.98f,
                 ) {
                     state.edit().putString("music", app.component.packageName).apply()
@@ -1142,9 +1340,8 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
                 WRAP_CONTENT,
             )
         }
-        if (choices.isEmpty()) rows.addView(text(14f, "fgMuted", "no music apps found"))
-        options.addView(scroll(rows), MATCH_PARENT, WRAP_CONTENT)
-        show()
+        if (choices.isEmpty()) rows.addView(text(15f, "fgMuted", "no music apps found"))
+        show(line(28f, "fg", "default music app"), rows)
     }
 
     fun playing() = controller?.playbackState?.state == PlaybackState.STATE_PLAYING
@@ -1254,7 +1451,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         var far = false
         val lift = Runnable {
             carrying = true
-            glide(box, 160).scaleX(1.15f).scaleY(1.15f).alpha(0.85f).start()
+            glide(box, GLIDE).scaleX(1.15f).scaleY(1.15f).alpha(0.85f).start()
             box.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
         box.setOnTouchListener { view, event ->
@@ -1265,7 +1462,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
                     fromX = event.rawX
                     fromY = event.rawY
                     far = false
-                    glide(view, 90).scaleX(0.9f).scaleY(0.9f).start()
+                    glide(view, GLIDE).scaleX(0.9f).scaleY(0.9f).start()
                     handler.postDelayed(lift, 350)
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -1322,13 +1519,12 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             Triple("info", "app info") { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, target)) },
             Triple("trash-2", "uninstall") { startActivity(Intent(Intent.ACTION_DELETE, target)) },
         )
-        options.removeAllViews()
         val box = icon().apply { layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)) }
         draw(box, app)
-        options.addView(strip(box, line(16f, "fg", app.label).after(14)).apply { setPadding(0, 0, 0, dp(6)) })
+        val rows = column()
         for ((glyph, label, act) in items) {
-            options.addView(
-                press(strip(glyph(glyph, "accent", 18), text(16f, "fg", label).after(16)).apply { setPadding(dp(13), dp(14), 0, dp(14)) }, 0.98f) {
+            rows.addView(
+                press(strip(glyph(glyph, "accent", 20), text(17f, "fg", label).after(16)).apply { setPadding(0, dp(14), 0, dp(14)) }, 0.98f) {
                     hide()
                     act()
                 },
@@ -1336,15 +1532,22 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
                 WRAP_CONTENT,
             )
         }
-        show()
+        show(strip(box, line(28f, "fg", app.label).after(16)), rows)
     }
 
-    private fun show() {
+    private fun show(title: View, rows: LinearLayout) {
+        options.removeAllViews()
+        options.addView(title)
+        options.addView(scroll(rows).below(20), MATCH_PARENT, WRAP_CONTENT)
+        options.translationX = 0f
+        options.translationY = 0f
+        options.scaleX = 1f
+        options.scaleY = 1f
+        options.alpha = 1f
         sheet.visibility = View.VISIBLE
         sheet.alpha = 0f
-        glide(sheet, 200).alpha(1f).start()
-        options.translationY = dp(320).toFloat()
-        glide(options, 320).translationY(0f).start()
+        glide(sheet).alpha(1f).start()
+        rise(rows, -1)
     }
 
     private fun hide(animate: Boolean = true) {
@@ -1354,8 +1557,8 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             sheet.visibility = View.GONE
             return
         }
-        glide(sheet, 200).alpha(0f).withEndAction { sheet.visibility = View.GONE }.start()
-        glide(options, 200).translationY(options.height.toFloat()).start()
+        glide(sheet, EXIT).alpha(0f).withEndAction { sheet.visibility = View.GONE }.start()
+        glide(options, EXIT).translationX(options.translationX + dp(SHIFT)).start()
     }
 
     private fun switch(theme: String) {
@@ -1422,9 +1625,18 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         if (drawer.visibility == View.VISIBLE) return
         drawer.visibility = View.VISIBLE
         drawer.alpha = 0f
-        drawer.translationY = dp(64).toFloat()
-        glide(drawer, 300).alpha(1f).translationY(0f).start()
-        glide(home, 200).alpha(0f).withEndAction { home.visibility = View.INVISIBLE }.start()
+        drawer.translationY = dp(SHIFT).toFloat()
+        glide(drawer).alpha(1f).translationY(0f).start()
+        glide(home, EXIT).alpha(0f).withEndAction { home.visibility = View.INVISIBLE }.start()
+        grid.viewTreeObserver.addOnPreDrawListener(
+            object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    grid.viewTreeObserver.removeOnPreDrawListener(this)
+                    rise(grid, -1)
+                    return true
+                }
+            },
+        )
         query.requestFocus()
         query.post { getSystemService(InputMethodManager::class.java).showSoftInput(query, 0) }
     }
@@ -1444,7 +1656,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             return
         }
         glide(home).alpha(1f).start()
-        glide(drawer, 220).alpha(0f).translationY(dp(64).toFloat()).withEndAction {
+        glide(drawer, EXIT).alpha(0f).translationY(dp(SHIFT).toFloat()).withEndAction {
             drawer.visibility = View.GONE
             grid.setSelection(0)
         }.start()

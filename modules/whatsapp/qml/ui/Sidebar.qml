@@ -78,6 +78,11 @@ Rectangle {
                     color: Theme.accent
                 }
             }
+
+            IconButton {
+                glyph: "left_panel_close"
+                onActivated: Chats.sidebar = false
+            }
         }
 
         Rectangle {

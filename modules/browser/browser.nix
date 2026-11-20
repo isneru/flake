@@ -126,7 +126,7 @@ in
     {
       home.packages = [ pkgs.qutebrowser ];
 
-      neru.commands = {
+      system-manager.commands = {
         "isep login" = {
           package = isep-login;
           desc = "store the ISEP login in the keyring";

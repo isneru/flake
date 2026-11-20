@@ -34,21 +34,6 @@ Item {
             }
         }
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            visible: Moodle.ready && Moodle.nextClass !== null
-            spacing: 8
-
-            Heading {
-                text: Moodle.nextClass && Moodle.nextClass.start <= Moodle.now ? "NOW" : "NEXT CLASS"
-            }
-
-            ClassRow {
-                Layout.fillWidth: true
-                lecture: Moodle.nextClass
-            }
-        }
-
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -58,7 +43,7 @@ Item {
                 anchors.centerIn: parent
                 glyph: "cloud_off"
                 title: "Nothing synced yet"
-                detail: "Run neru moodle login in a terminal, then press the refresh button."
+                detail: "Run system-manager moodle login in a terminal, then press the refresh button."
             }
         }
 

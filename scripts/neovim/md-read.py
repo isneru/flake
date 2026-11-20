@@ -2,6 +2,7 @@ import base64
 import fcntl
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -13,6 +14,8 @@ import subprocess
 import sys
 import termios
 import tty
+import urllib.parse
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -30,6 +33,8 @@ from pylatexenc.latex2text import LatexNodes2Text
 from wcwidth import wcswidth
 
 MAX_WIDTH = 100
+MAX_FACTOR = 4
+WIDE = "\x1b[m"
 PLACEHOLDER = "\U0010eeee"
 DIACRITIC_RANGES = (
     "305 30D-30E 310 312 33D-33F 346 34A-34C 350-352 357 35B 363-36F 483-487 592-595 "
@@ -55,6 +60,18 @@ VISUAL = {
     "uml": "plantuml",
     "math": "math",
 }
+DIAGRAM_FILES = {
+    ".mmd": "mermaid",
+    ".mermaid": "mermaid",
+    ".puml": "plantuml",
+    ".plantuml": "plantuml",
+    ".pu": "plantuml",
+    ".uml": "plantuml",
+    ".iuml": "plantuml",
+    ".wsd": "plantuml",
+}
+MARKDOWN_FILES = {"", ".md", ".markdown", ".mkd", ".mdown", ".mdx"}
+VECTOR = {".svg", ".svgz"}
 
 
 def load_palette():
@@ -91,6 +108,7 @@ def style(fg=None, bg=None, bold=False, italic=False, underline=False, strike=Fa
 
 RULE = style("border")
 MUTED = style("fgMuted")
+BLOCK = style(bg="bgDim")
 
 SYNTAX = [
     (Comment, style("fgMuted", italic=True)),
@@ -132,70 +150,92 @@ def width_of(text):
 
 
 class Renders:
-    """Renders mermaid, PlantUML and display math to PNGs through neru render."""
+    """Renders diagrams and math through system-manager render, and images through magick."""
 
     def __init__(self, wake):
         self.dir = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "md-read"
         self.dir.mkdir(parents=True, exist_ok=True)
-        renderer = shutil.which("neru") or ""
+        renderer = shutil.which("system-manager") or ""
         self.version = os.path.realpath(renderer) if renderer else ""
+        self.salt = f"{self.version}\0{__file__}"
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.pending = set()
         self.wake = wake
 
-    def key(self, kind, src, color):
+    def key(self, kind, src, color, stamp, factor):
         return hashlib.sha1(
-            f"{self.version}\0{kind}\0{color}\0{src}".encode()
+            f"{self.salt}\0{kind}\0{color}\0{stamp}\0{factor}\0{src}".encode()
         ).hexdigest()
 
-    def get(self, kind, src, color):
-        """Return ("ok", png, w, h), ("error", message) or ("pending",)."""
-        key = self.key(kind, src, color)
+    def get(self, kind, src, color="", stamp="", factor=1):
+        """Return ("ok", png, w, h, scale, gaps), ("error", message) or ("pending",)."""
+        key = self.key(kind, src, color, stamp, factor)
         meta, err = self.dir / f"{key}.json", self.dir / f"{key}.err"
         if meta.exists():
-            w, h = json.loads(meta.read_text())
-            return ("ok", self.dir / f"{key}.png", w, h)
+            w, h, scale, gaps = json.loads(meta.read_text())
+            return ("ok", self.dir / f"{key}.png", w, h, scale, gaps)
         if err.exists():
             return (
                 "error",
                 (err.read_text().strip() or "render failed").splitlines()[0],
             )
-        if not self.version:
-            return ("error", "neru is not on PATH")
+        if not self.version and kind != "image":
+            return ("error", "system-manager is not on PATH")
         if key not in self.pending:
             self.pending.add(key)
-            self.pool.submit(self.run, key, kind, src, color)
+            self.pool.submit(self.run, key, kind, src, color, factor)
         return ("pending",)
 
-    def run(self, key, kind, src, color):
-        source = self.dir / f"{key}.src"
-        source.write_text(src)
+    def run(self, key, kind, src, color, factor):
+        out = self.dir / f"{key}.png"
         try:
-            done = subprocess.run(
-                [
-                    "neru",
-                    "render",
-                    kind,
-                    str(source),
-                    str(self.dir / f"{key}.png"),
-                    color,
-                ],
-                capture_output=True,
-                check=False,
-                text=True,
-                timeout=60,
-            )
-            if done.returncode == 0:
-                w, h = map(int, done.stdout.split())
-                (self.dir / f"{key}.json").write_text(json.dumps([w, h]))
+            if kind == "image":
+                w, h, scale, gaps = self.convert(key, src, out, factor)
             else:
-                (self.dir / f"{key}.err").write_text(
-                    done.stderr or f"render failed ({done.returncode})"
-                )
-        except (subprocess.TimeoutExpired, ValueError) as error:
+                source = self.dir / f"{key}.src"
+                source.write_text(src)
+                command = ["system-manager", "render", kind, str(source), str(out)]
+                w, h = map(int, self.sh([*command, color, str(factor)]).split())
+                scale, gaps = (1 if kind == "plantuml" else 2) * factor, []
+            (self.dir / f"{key}.json").write_text(json.dumps([w, h, scale, gaps]))
+        except (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError) as error:
             (self.dir / f"{key}.err").write_text(str(error))
         self.pending.discard(key)
         os.write(self.wake, b"x")
+
+    def convert(self, key, ref, out, factor):
+        source = ref
+        vector = Path(urllib.parse.urlparse(ref).path).suffix.lower() in VECTOR
+        if re.match(r"https?://", ref):
+            source = str(self.dir / f"{key}.download")
+            request = urllib.request.Request(ref, headers={"User-Agent": "md-read/1.0"})
+            with urllib.request.urlopen(request, timeout=20) as response:
+                vector = vector or "svg" in response.headers.get("Content-Type", "")
+                Path(source).write_bytes(response.read())
+        frames = self.sh(["magick", "identify", "-format", "%m %T\n", source]).split()
+        gaps = []
+        if len(frames) > 2 and frames[0] in ("GIF", "WEBP"):
+            self.sh(["magick", source, "-coalesce", f"png:{self.dir}/{key}-%d.png"])
+            os.replace(self.dir / f"{key}-0.png", out)
+            gaps = [int(t) * 10 if int(t) > 1 else 100 for t in frames[1::2]]
+        else:
+            density = ["-density", str(192 * factor), "-background", "none"]
+            density = density if vector else []
+            self.sh(["magick", *density, f"{source}[0]", "-auto-orient", f"png:{out}"])
+        w, h = map(
+            int, self.sh(["magick", "identify", "-format", "%w %h", str(out)]).split()
+        )
+        return w, h, 2 * factor if vector else 1, gaps
+
+    def sh(self, command):
+        done = subprocess.run(
+            command, capture_output=True, check=False, text=True, timeout=60
+        )
+        if done.returncode != 0:
+            raise RuntimeError(
+                done.stderr or f"{command[0]} failed ({done.returncode})"
+            )
+        return done.stdout
 
 
 class Images:
@@ -204,7 +244,7 @@ class Images:
     def __init__(self):
         self.placed = {}
 
-    def rows(self, png, cols, rows):
+    def rows(self, png, cols, rows, gaps=(), start=0, shown=0):
         prev = self.placed.get(png)
         if prev and prev[1:] == (cols, rows):
             image_id = prev[0]
@@ -215,12 +255,23 @@ class Images:
             sys.stdout.write(
                 f"\x1b_Ga=T,U=1,f=100,t=f,i={image_id},c={cols},r={rows},q=2;{payload}\x1b\\"
             )
+            for n, gap in enumerate(gaps[1:], 1):
+                frame = base64.b64encode(
+                    str(png.with_name(f"{png.stem}-{n}.png")).encode()
+                ).decode()
+                sys.stdout.write(
+                    f"\x1b_Ga=f,f=100,t=f,i={image_id},z={gap},q=2;{frame}\x1b\\"
+                )
+            if gaps:
+                sys.stdout.write(f"\x1b_Ga=a,i={image_id},r=1,z={gaps[0]},q=2\x1b\\")
+                sys.stdout.write(f"\x1b_Ga=a,i={image_id},s=3,v=1,q=2\x1b\\")
             self.placed[png] = (image_id, cols, rows)
         colour = (
             f"\x1b[38;2;{image_id >> 16 & 255};{image_id >> 8 & 255};{image_id & 255}m"
         )
+        cells = PLACEHOLDER * ((shown or cols) - 1)
         return [
-            [(PLACEHOLDER + DIACRITICS[r] + PLACEHOLDER * (cols - 1), colour)]
+            [(PLACEHOLDER + DIACRITICS[r] + DIACRITICS[start] + cells, colour)]
             for r in range(rows)
         ]
 
@@ -231,8 +282,11 @@ class Images:
 
 
 class Document:
-    def __init__(self, renders, images, cell):
+    def __init__(self, renders, images, cell, base, wide, zoom=1, pan=0):
         self.renders = renders
+        self.base = base
+        self.wide, self.zoom, self.pan = wide, zoom, pan
+        self.depth, self.max_pan = 0, 0
         self.images = images
         self.cell = cell
         self.md = (
@@ -250,6 +304,7 @@ class Document:
         return self.blocks(SyntaxTreeNode(self.md.parse(source)).children, width)
 
     def blocks(self, nodes, width, gap=True):
+        self.depth += 1
         out = []
         for node in nodes:
             lines = self.block(node, width)
@@ -258,6 +313,7 @@ class Document:
             if out and gap:
                 out.append([])
             out.extend(lines)
+        self.depth -= 1
         return out
 
     def block(self, node, width):
@@ -277,6 +333,13 @@ class Document:
                 [("#" * level + " ", style("accent", bold=True)), *spans], width
             )
         if kind == "paragraph":
+            kids = [
+                c
+                for c in node.children[0].children
+                if c.type != "softbreak" and (c.type != "text" or c.content.strip())
+            ]
+            if len(kids) == 1 and kids[0].type == "image":
+                return self.picture(kids[0], width)
             return wrap(self.inline(node.children[0]), width)
         if kind in ("fence", "code_block"):
             lang = node.info.strip().split(" ")[0].lower() if kind == "fence" else ""
@@ -306,14 +369,19 @@ class Document:
         marker_width = len(f"{start + len(node.children) - 1}.") + 1 if ordered else 2
         out = []
         for k, item in enumerate(node.children):
-            marker = f"{start + k}." if ordered else "•"
+            task = not ordered and item.attrs.get("class") == "task-list-item"
+            marker = f"{start + k}." if ordered else "" if task else "•"
             body = self.blocks(
                 item.children,
                 width - marker_width,
                 gap=not node.meta.get("tight", True),
             ) or [[]]
             for n, line in enumerate(body):
-                head = marker.ljust(marker_width) if n == 0 else " " * marker_width
+                head = (
+                    ("" if task else marker.ljust(marker_width))
+                    if n == 0
+                    else " " * marker_width
+                )
                 out.append([(head, style("accent")), *line])
         return out
 
@@ -343,13 +411,15 @@ class Document:
             return [[(line, "")] for line in self.raw(node)]
         floor = [
             max(
-                3,
-                *(
-                    width_of(word)
-                    for r in cells
-                    if k < len(r)
-                    for word in "".join(t for t, _ in r[k]).split()
-                ),
+                [
+                    3,
+                    *(
+                        width_of(word)
+                        for r in cells
+                        if k < len(r)
+                        for word in "".join(t for t, _ in r[k]).split()
+                    ),
+                ]
             )
             for k in range(len(widths))
         ]
@@ -392,17 +462,66 @@ class Document:
         start, end = node.map or (0, 0)
         return self.source[start:end]
 
-    def visual(self, kind, src, width):
+    def place(self, state, width, height, sharper=None):
+        _, png, w, h, scale, gaps = state
+        cols, rows = w / scale / self.cell[0], h / scale / self.cell[1]
+        fit = min(1, width / cols, height / rows) * self.zoom
+        fit = min(fit, len(DIACRITICS) / cols, len(DIACRITICS) / rows)
+        cols, rows = max(1, round(cols * fit)), max(1, round(rows * fit))
+        density = cols * self.cell[0] * scale / w
+        if sharper and density > scale:
+            better = sharper(density)
+            if better[0] == "ok":
+                _, png, w, h, scale, gaps = better
+        wide = self.depth <= 1
+        room = self.wide if wide else width
+        shown = min(cols, room)
+        start = min(self.pan, cols - shown)
+        self.max_pan = max(self.max_pan, cols - shown)
+        pad = (" " * ((room - shown) // 2), WIDE if wide else "")
+        return [
+            [pad, *line]
+            for line in self.images.rows(png, cols, rows, gaps, start, shown)
+        ]
+
+    def sharper(self, kind, src, base, color="", stamp=""):
+        return lambda density: self.renders.get(
+            kind, src, color, stamp, min(MAX_FACTOR, math.ceil(density / base))
+        )
+
+    def image(self, ref, width, height=255, alt=""):
+        try:
+            stamp = "" if re.match(r"https?://", ref) else Path(ref).stat().st_mtime_ns
+            state = self.renders.get("image", ref, stamp=stamp)
+        except OSError as error:
+            state = ("error", error.strerror)
+        if state[0] == "ok":
+            vector = state[4] == 2
+            sharper = self.sharper("image", ref, 2, stamp=stamp) if vector else None
+            return self.place(state, width, height, sharper)
+        note = f"⚠ {state[1]}" if state[0] == "error" else "loading…"
+        label = [(f"▣ {alt}  ", style("accent"))] if alt else []
+        return wrap([*label, (note, MUTED)], width)
+
+    def picture(self, node, width):
+        src = node.attrs.get("src", "")
+        alt = node.content or src
+        if re.match(r"https?://", src):
+            return self.image(src, width, alt=alt)
+        parsed = urllib.parse.urlparse(src)
+        if parsed.scheme not in ("", "file"):
+            return wrap([(f"▣ {alt}", style("accent"))], width)
+        local = self.base / Path(urllib.parse.unquote(parsed.path)).expanduser()
+        return self.image(str(local), width, alt=alt)
+
+    def visual(self, kind, src, width, height=255):
         color = self.math_color if kind == "math" else ""
         state = self.renders.get(kind, src, color)
         if state[0] == "ok":
-            _, png, w, h = state
-            scale = 1 if kind == "plantuml" else 2
-            cols, rows = w / scale / self.cell[0], h / scale / self.cell[1]
-            fit = min(1, width / cols, 255 / rows)
-            cols, rows = max(1, round(cols * fit)), max(1, round(rows * fit))
-            pad = (" " * ((width - cols) // 2), "")
-            return [[pad, *line] for line in self.images.rows(png, cols, rows)]
+            base = 1 if kind == "plantuml" else 2
+            return self.place(
+                state, width, height, self.sharper(kind, src, base, color)
+            )
         note = f"⚠ {state[1]}" if state[0] == "error" else "rendering…"
         return [
             *code_block(src, "latex" if kind == "math" else kind, width),
@@ -423,7 +542,7 @@ class Document:
             elif t == "hardbreak":
                 out.append(("\n", current))
             elif t == "code_inline":
-                out.append((n.content, current + style("red", "bgAlt")))
+                out.append((n.content, current + style("green")))
             elif t in ("math_inline", "math_inline_double"):
                 out.append(
                     (inline_math(n.content), current + style("magenta", italic=True))
@@ -431,10 +550,9 @@ class Document:
             elif t == "html_inline":
                 if "task-list-item-checkbox" in n.content:
                     out.append(
-                        (
-                            "☑ " if "checked" in n.content else "☐ ",
-                            current + style("accent"),
-                        )
+                        ("\U000f0132 ", current + style("green"))
+                        if "checked" in n.content
+                        else ("\U000f0131 ", current + MUTED)
                     )
                 else:
                     out.append((n.content, current + MUTED))
@@ -506,28 +624,21 @@ def wrap(spans, width):
 
 
 def code_block(src, lang, width):
-    label = lang if lang and len(lang) + 6 <= width else ""
-    top = (
-        [
-            ("─ ", RULE),
-            (label, style("accent")),
-            (" " + "─" * (width - len(label) - 3), RULE),
-        ]
-        if label
-        else [("─" * width, RULE)]
-    )
     try:
         tokens = list(lex(src, get_lexer_by_name(lang))) if lang else [(None, src)]
     except ClassNotFound:
         tokens = [(None, src)]
+    inner = max(1, width - 4)
     lines, line, used = [], [], 0
     for token, value in tokens:
-        sgr = next((s for t, s in SYNTAX if token is not None and token in t), "")
+        sgr = BLOCK + next(
+            (s for t, s in SYNTAX if token is not None and token in t), ""
+        )
         for n, piece in enumerate(value.replace("\t", "    ").split("\n")):
             if n:
                 lines.append(line)
                 line, used = [], 0
-            room = width - used
+            room = inner - used
             if piece and room > 0:
                 line.append((piece[:room], sgr))
                 used += min(len(piece), room)
@@ -535,7 +646,19 @@ def code_block(src, lang, width):
         lines.append(line)
     while lines and not lines[-1]:
         lines.pop()
-    return [top, *lines, [("─" * width, RULE)]]
+    pad = [(" " * width, BLOCK)]
+    return [
+        pad,
+        *(
+            [
+                ("  ", BLOCK),
+                *line,
+                (" " * (width - 2 - sum(len(t) for t, _ in line)), BLOCK),
+            ]
+            for line in lines
+        ),
+        pad,
+    ]
 
 
 def cell_size():
@@ -575,13 +698,25 @@ KEYS = {
     "\x1b[H": "top",
     "G": "bottom",
     "\x1b[F": "bottom",
+    "+": "zoom",
+    "=": "zoom",
+    "-": "-zoom",
+    "0": "reset",
+    "l": "pan",
+    "\x1b[C": "pan",
+    "h": "-pan",
+    "\x1b[D": "-pan",
 }
 
 
 def main():
     if len(sys.argv) != 2:
-        sys.exit("usage: md-read <file.md>")
+        sys.exit("usage: md-read <file.md|diagram|image>")
     path = Path(sys.argv[1])
+    suffix = path.suffix.lower()
+    kind = DIAGRAM_FILES.get(suffix) or (
+        "markdown" if suffix in MARKDOWN_FILES else "image"
+    )
     if not sys.stdout.isatty():
         sys.exit("md-read: stdout is not a terminal")
 
@@ -595,18 +730,30 @@ def main():
     tty.setraw(fd)
     sys.stdout.write("\x1b[?1049h\x1b[?25l")
     top, lines, mtime = 0, [], None
+    level, pan, max_pan = 0, 0, 0
 
     def layout():
-        nonlocal lines
+        nonlocal lines, pan, max_pan
         cols, rows, cw, ch = cell_size()
-        width = min(MAX_WIDTH, cols - 4)
-        doc = Document(renders, images, (cw, ch))
+        wide = cols - 4
+        width = min(MAX_WIDTH, wide) if kind == "markdown" else wide
+        doc = Document(renders, images, (cw, ch), path.parent, wide, 1.25**level, pan)
         try:
-            body = doc.render(path.read_text(), width)
+            if kind == "markdown":
+                body = doc.render(path.read_text(), width)
+            elif kind == "image":
+                body = doc.image(str(path), width, rows - 3)
+            else:
+                body = doc.visual(kind, path.read_text().rstrip("\n"), width, rows - 3)
         except OSError as error:
             body = [[(f"⚠ {error}", style("error"))]]
-        margin = (" " * ((cols - width) // 2), "")
-        lines = [[margin, *line] for line in [[], *body, []]]
+        margin, gutter = " " * ((cols - width) // 2), " " * ((cols - wide) // 2)
+        lines = [
+            [(gutter if line and line[0][1] == WIDE else margin, ""), *line]
+            for line in [[], *body, []]
+        ]
+        max_pan = doc.max_pan
+        pan = min(pan, max_pan)
         return rows
 
     def draw(rows):
@@ -619,7 +766,9 @@ def main():
         out.append("\x1b[J")
         end = min(len(lines), top + view)
         pct = 100 if len(lines) <= view else round(100 * end / len(lines))
-        status = f" {path.name}  {pct}%  q quit"
+        zoom = f"  zoom {round(100 * 1.25**level)}%" if level else ""
+        hint = "  h/l pan" if max_pan else ""
+        status = f" {path.name}  {pct}%{zoom}{hint}  q quit"
         out.append(f"\x1b[{rows};1H{MUTED}{status}\x1b[0m\x1b[K")
         sys.stdout.write("".join(out))
         sys.stdout.flush()
@@ -656,6 +805,19 @@ def main():
                         top = 0
                     elif action == "bottom":
                         top = len(lines)
+                    elif action in ("zoom", "-zoom", "reset"):
+                        step = {"zoom": 1, "-zoom": -1}.get(action, -level)
+                        level = max(-6, min(10, level + step))
+                        pan = 0 if action == "reset" else pan
+                        anchor = top / max(1, len(lines))
+                        rows = layout()
+                        top = round(anchor * len(lines))
+                    elif action in ("pan", "-pan"):
+                        step = max(4, cell_size()[0] // 8)
+                        pan = max(
+                            0, min(max_pan, pan + (step if action == "pan" else -step))
+                        )
+                        relayout = True
             current = path.stat().st_mtime if path.exists() else None
             if current != mtime:
                 mtime, relayout = current, True

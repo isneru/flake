@@ -30,8 +30,18 @@
         ];
         text = ''exec python3 ${../../scripts/bluetooth/bt_agent.py} "$@"'';
       };
+      ear = pkgs.writeShellApplication {
+        name = "nothing-ear";
+        runtimeInputs = [ pkgs.python3 ];
+        text = ''exec python3 ${../../scripts/bluetooth/ear.py} "$@"'';
+      };
     in
     {
+      system-manager.commands.ear = {
+        package = ear;
+        desc = "Nothing earbuds battery and noise control";
+      };
+
       systemd.user.services.bare-bt-agent = {
         Unit = {
           Description = "BlueZ pairing agent rendered by the bare shell";

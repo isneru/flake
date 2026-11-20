@@ -5,47 +5,67 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import "root:/singletons"
 
-PanelWindow {
+Sheet {
     id: root
 
     property var rows: []
+    property var lanes: []
     property string sel: ""
+    property string dragged: ""
+    property bool dropped: false
+    property bool grab: true
+    property var pending: []
+    property point dragAt: Qt.point(0, 0)
+    property point grabAt: Qt.point(0, 0)
+    property var aim: null
+    property string home: ""
     property string special: ""
+    property bool fresh: false
+    readonly property bool open: Mode.overview && rows.length > 0
 
-    readonly property real left: rows.reduce((a, r) => Math.max(a, -r.left), 0)
-    readonly property real view: rows.reduce((a, r) => Math.max(a, r.vw), 0)
-    readonly property real right: rows.reduce((a, r) => Math.max(a, r.right - r.vw), 0)
-    readonly property real tall: rows.reduce((a, r) => a + r.vh, 0)
-    readonly property real s: {
-        const w = (root.screen?.width ?? 1920) - 160 - labelWidth.advanceWidth - 16;
-        const h = (root.screen?.height ?? 1080) - 200 - rows.length * 12;
-        return Math.min(0.12, w / Math.max(1, left + view + right), h / Math.max(1, tall));
-    }
+    readonly property int widest: rows.reduce((a, r) => Math.max(a, root.groups(r).length), 0) + 1
+    readonly property int cell: Math.max(28, Math.min(Theme.themeSize * 5, Math.floor(root.area.height / (rows.length + 1) / 1.2), Math.floor((root.area.width - labelWidth.advanceWidth - 40) / root.widest / 1.2)))
+    readonly property int gap: Math.round(cell * 0.2)
+    readonly property int pitch: cell + gap
+    readonly property int nextId: rows.reduce((a, r) => Math.max(a, r.id), 0) + 1
+    readonly property var chosen: rows.reduce((a, r) => a.concat(r.wins), []).find(w => w.addr === root.sel) ?? null
 
-    visible: Mode.overview && rows.length > 0
-    color: Theme.alpha(Theme.bgDim, 0.55)
-
-    anchors.top: true
-    anchors.bottom: true
-    anchors.left: true
-    anchors.right: true
-
-    exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.layer: WlrLayer.Overlay
+    shown: root.open
+    dismissable: true
+    title: "Overview"
+    sub: root.chosen ? Menu.short(root.chosen.cls) + (root.chosen.title ? ": " + Menu.line(root.chosen.title) : "") : ""
     WlrLayershell.namespace: "quickshell-bare-overview"
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+    WlrLayershell.keyboardFocus: root.grab && Mode.overview ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-    onVisibleChanged: if (visible)
+    onDismissed: Mode.overview = false
+    onOpenChanged: if (open)
         card.forceActiveFocus()
+    onRowsChanged: if (fresh && rows.length)
+        freshEnd.restart()
 
     Connections {
         target: Mode
         function onOverviewChanged() {
-            if (Mode.overview)
+            root.home = "";
+            if (Mode.overview) {
+                clearRows.stop();
+                root.fresh = true;
                 reader.running = true;
-            else
-                root.rows = [];
+            } else
+                clearRows.restart();
         }
+    }
+
+    Timer {
+        id: clearRows
+        interval: Motion.exit + 30
+        onTriggered: root.rows = []
+    }
+
+    Timer {
+        id: freshEnd
+        interval: Motion.enter
+        onTriggered: root.fresh = false
     }
 
     Process {
@@ -72,13 +92,18 @@ PanelWindow {
             }
         }
         let focused = "";
+        const first = root.home === "";
         for (const c of clients) {
             const m = mons[c.monitor];
             if (!m || !c.mapped || c.hidden || c.workspace.id < 0)
                 continue;
             add(c.workspace.id, c.workspace.name, m).wins.push({
                 addr: c.address,
-                label: Menu.short(c.class) + (c.grouped.length > 1 ? ` +${c.grouped.length - 1}` : ""),
+                label: Menu.short(c.class),
+                cls: c.class,
+                title: c.title,
+                icon: Quickshell.iconPath(DesktopEntries.heuristicLookup(c.class)?.icon || c.class.toLowerCase(), true),
+                tabs: c.grouped.length,
                 x: c.at[0] - m.x,
                 y: c.at[1] - m.y,
                 w: c.size[0],
@@ -94,19 +119,21 @@ PanelWindow {
             const vh = r.m.height / r.m.scale;
             r.wins.sort((a, b) => a.x - b.x || a.y - b.y);
             return {
-                label: r.id === here ? `[${r.name}]` : ` ${r.name} `,
+                label: r.name,
                 current: r.id === here,
                 vw,
                 vh,
-                left: r.wins.reduce((a, w) => Math.min(a, w.x), 0),
-                right: r.wins.reduce((a, w) => Math.max(a, w.x + w.w), vw),
                 wins: r.wins,
                 id: r.id
             };
         });
         rows.sort((a, b) => a.id - b.id);
+        if (first)
+            root.home = focused || "none";
+        root.lanes = [];
         const cur = rows.find(r => r.current);
-        root.sel = focused || (cur?.wins[0] ?? rows.find(r => r.wins.length)?.wins[0])?.addr || "";
+        if (!rows.some(r => r.wins.some(w => w.addr === root.sel)))
+            root.sel = focused || (cur?.wins[0] ?? rows.find(r => r.wins.length)?.wins[0])?.addr || "";
         root.rows = rows;
     }
 
@@ -146,6 +173,179 @@ PanelWindow {
         }
     }
 
+    function columns(row) {
+        return [...new Set(row.wins.filter(w => !w.floating).map(w => w.x))].sort((a, b) => a - b);
+    }
+
+    function shift(addr, steps) {
+        if (!steps)
+            return;
+        root.run([`hl.dsp.focus{ window = "address:${addr}" }`]
+            .concat(Array(Math.abs(steps)).fill(`hl.dsp.layout("swapcol ${steps < 0 ? "l" : "r"}")`)));
+    }
+
+    function run(dispatches) {
+        root.pending = dispatches.concat(root.home !== "none" ? [`hl.dsp.focus{ window = "address:${root.home}" }`] : []);
+        root.grab = false;
+        released.restart();
+    }
+
+    Timer {
+        id: released
+        interval: 40
+        onTriggered: {
+            for (const d of root.pending)
+                Hyprland.dispatch(d);
+            root.pending = [];
+            root.grab = true;
+            card.forceActiveFocus();
+            reread.restart();
+        }
+    }
+
+    function send(addr, ws) {
+        root.sel = addr;
+        root.run([`hl.dsp.window.move{ workspace = ${ws}, window = "address:${addr}" }`]);
+    }
+
+    function nudge(dx, dy) {
+        const r = rows.findIndex(row => row.wins.some(w => w.addr === sel));
+        if (r < 0)
+            return;
+        if (dx) {
+            const w = rows[r].wins.find(o => o.addr === sel);
+            const cols = root.columns(rows[r]);
+            const slot = cols.indexOf(w.x) + dx;
+            if (w.floating || slot < 0 || slot >= cols.length)
+                return;
+            root.reorder(r, sel, slot);
+            return root.shift(sel, dx);
+        }
+        const target = rows[r + dy]?.id ?? rows[r].id + dy;
+        if (target <= 0)
+            return;
+        if (rows[r + dy])
+            root.carry(r, r + dy, sel);
+        root.send(sel, target);
+    }
+
+    function groups(row) {
+        const out = [];
+        for (const w of row.wins) {
+            const g = !w.floating && out.find(o => !o[0].floating && o[0].x === w.x);
+            if (g)
+                g.push(w);
+            else
+                out.push([w]);
+        }
+        return out;
+    }
+
+    function where(addr) {
+        for (let r = 0; r < rows.length; r++) {
+            const gs = root.groups(rows[r]);
+            const g = gs.findIndex(o => o.some(w => w.addr === addr));
+            if (g >= 0)
+                return { r, g, solo: gs[g].length === 1, win: gs[g].find(w => w.addr === addr) };
+        }
+        return null;
+    }
+
+    function slotOf(r, gi) {
+        if (!root.dragged)
+            return gi;
+        const src = root.where(root.dragged);
+        let i = gi;
+        if (src && src.r === r && src.solo && gi > src.g)
+            i--;
+        if (root.aim && root.aim.lane === r && i >= root.aim.slot)
+            i++;
+        return i;
+    }
+
+    function aimAt(addr, sx, sy) {
+        const src = root.where(addr);
+        if (!src)
+            return null;
+        const lane = root.lanes.findIndex(l => {
+            const p = l?.mapFromItem(null, sx, sy);
+            return p && p.y >= -root.gap / 2 && p.y < l.height + root.gap / 2;
+        });
+        if (lane < 0)
+            return null;
+        if (lane === rows.length)
+            return { lane, from: src.r, cross: true, ws: root.nextId, slot: 0 };
+        if (lane !== src.r)
+            return { lane, from: src.r, cross: true, ws: rows[lane].id, slot: root.groups(rows[lane]).length };
+        if (src.win.floating || !src.solo)
+            return null;
+        const gs = root.groups(rows[lane]);
+        const others = gs.filter((g, i) => i !== src.g);
+        const x = root.lanes[lane].mapFromItem(null, sx, sy).x;
+        const slot = Math.max(0, Math.min(others.length, Math.floor((x + root.gap / 2) / root.pitch)));
+        const col = others.slice(0, slot).filter(g => !g[0].floating).length;
+        return { lane, from: src.r, cross: false, slot, col, steps: col - root.columns(rows[lane]).indexOf(src.win.x) };
+    }
+
+    function width(row, x) {
+        return row.wins.filter(w => !w.floating && w.x === x).reduce((a, w) => Math.max(a, w.w), 0);
+    }
+
+    function drop(addr, sx, sy) {
+        const t = root.aimAt(addr, sx, sy);
+        if (!t)
+            return;
+        if (t.cross) {
+            if (t.lane < rows.length)
+                root.carry(t.from, t.lane, addr);
+            return root.send(addr, t.ws);
+        }
+        if (!t.steps)
+            return;
+        root.reorder(t.from, addr, t.col);
+        root.shift(addr, t.steps);
+    }
+
+    function reorder(r, addr, slot) {
+        const row = rows[r];
+        const xs = root.columns(row);
+        const gap = xs.length > 1 ? xs[1] - xs[0] - root.width(row, xs[0]) : 0;
+        const mine = row.wins.find(w => w.addr === addr).x;
+        const order = xs.filter(x => x !== mine);
+        order.splice(slot, 0, mine);
+        const moved = {};
+        let at = xs[0];
+        for (const x of order) {
+            moved[x] = at;
+            at += root.width(row, x) + gap;
+        }
+        const wins = row.wins.map(w => w.floating ? w : Object.assign({}, w, { x: moved[w.x] }));
+        root.patch(r, Object.assign({}, row, { wins }));
+    }
+
+    function carry(from, to, addr) {
+        const w = rows[from].wins.find(o => o.addr === addr);
+        const dest = rows[to];
+        const xs = root.columns(dest);
+        const end = xs.length ? xs[xs.length - 1] + root.width(dest, xs[xs.length - 1]) + 16 : 0;
+        root.patch(from, Object.assign({}, rows[from], { wins: rows[from].wins.filter(o => o.addr !== addr) }));
+        root.patch(to, Object.assign({}, dest, { wins: dest.wins.concat([Object.assign({}, w, { x: end, y: 0, floating: false })]) }));
+    }
+
+    function patch(r, row) {
+        const next = rows.slice();
+        next[r] = row;
+        root.lanes = [];
+        root.rows = next;
+    }
+
+    Timer {
+        id: reread
+        interval: 150
+        onTriggered: if (Mode.overview)
+            reader.running = true
+    }
+
     function pick(addr) {
         const row = rows.find(r => r.wins.some(w => w.addr === addr));
         Mode.overview = false;
@@ -160,31 +360,33 @@ PanelWindow {
         id: labelWidth
         font.family: Theme.themeMono
         font.pixelSize: Mode.barFont
-        text: "[10]"
+        text: "000"
     }
 
-    MouseArea {
-        anchors.fill: parent
-        onClicked: Mode.overview = false
-    }
-
-    Rectangle {
+    Item {
         id: card
-        anchors.centerIn: parent
-        width: body.implicitWidth + 40
-        height: body.implicitHeight + 32
-        radius: Mode.radius
-        color: Mode.alpha(Theme.bgDim, 0.94)
-        border.width: 1
-        border.color: Theme.border
+        width: body.implicitWidth
+        height: body.implicitHeight
         focus: true
 
         Keys.onPressed: event => {
             const k = event.key;
-            if (k === Qt.Key_Escape)
+            if (k === Qt.Key_Escape && root.dragged) {
+                root.dragged = "";
+                root.dropped = true;
+                root.aim = null;
+            } else if (k === Qt.Key_Escape)
                 Mode.overview = false;
             else if (k === Qt.Key_Return || k === Qt.Key_Enter)
                 root.pick(root.sel);
+            else if (event.modifiers & Qt.ShiftModifier && (k === Qt.Key_Left || k === Qt.Key_H))
+                root.nudge(-1, 0);
+            else if (event.modifiers & Qt.ShiftModifier && (k === Qt.Key_Right || k === Qt.Key_L))
+                root.nudge(1, 0);
+            else if (event.modifiers & Qt.ShiftModifier && (k === Qt.Key_Up || k === Qt.Key_K))
+                root.nudge(0, -1);
+            else if (event.modifiers & Qt.ShiftModifier && (k === Qt.Key_Down || k === Qt.Key_J))
+                root.nudge(0, 1);
             else if (k === Qt.Key_Left || k === Qt.Key_H)
                 root.move(-1, 0);
             else if (k === Qt.Key_Right || k === Qt.Key_L)
@@ -204,97 +406,286 @@ PanelWindow {
 
         Column {
             id: body
-            anchors.centerIn: parent
-            spacing: 12
-
-            Text {
-                text: "OVERVIEW"
-                color: Theme.accent
-                font.family: Theme.themeMono
-                font.pixelSize: Mode.barFont
-                renderType: Text.NativeRendering
-            }
+            spacing: root.gap
 
             Repeater {
-                model: root.rows
+                model: root.rows.concat([{ id: root.nextId, label: String(root.nextId), extra: true, wins: [], vw: 0 }])
 
                 Row {
                     id: line
                     required property var modelData
-                    spacing: 16
+                    required property int index
+                    readonly property var groups: root.groups(line.modelData)
+                    readonly property bool extra: !!line.modelData.extra
+                    readonly property bool target: !!root.aim && root.aim.lane === line.index
+                    readonly property int count: line.groups.length
+                        - (root.dragged && root.where(root.dragged)?.r === line.index && root.where(root.dragged)?.solo ? 1 : 0)
+                        + (line.target ? 1 : 0)
+                    property real rise: 1
+                    spacing: 24
+                    opacity: rise
+                    transform: Translate { x: (1 - line.rise) * -Motion.shift }
 
-                    Text {
-                        width: labelWidth.advanceWidth
+                    Component.onCompleted: if (root.fresh) {
+                        rise = 0;
+                        lineIn.start();
+                    }
+
+                    SequentialAnimation {
+                        id: lineIn
+                        PauseAnimation { duration: Motion.delay(line.index + 1) }
+                        NumberAnimation { target: line; property: "rise"; to: 1; duration: Motion.enter; easing.type: Motion.curve }
+                    }
+
+                    Rectangle {
+                        id: tab
+                        width: labelWidth.advanceWidth + 16
+                        height: Math.round(root.cell * 0.5)
                         anchors.verticalCenter: parent.verticalCenter
-                        text: line.modelData.label
-                        color: line.modelData.current ? Theme.accent : Theme.fgMuted
-                        font.family: Theme.themeMono
-                        font.pixelSize: Mode.barFont
-                        renderType: Text.NativeRendering
+                        color: line.modelData.current ? Theme.accent : line.target ? Theme.bgAlt : "transparent"
+                        border.width: line.target && !line.modelData.current ? 1 : 0
+                        border.color: Theme.accent
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: line.modelData.label
+                            color: line.modelData.current ? Theme.bg : line.extra && !line.target ? Theme.border : Theme.fgMuted
+                            font.family: Theme.themeMono
+                            font.pixelSize: Mode.barFont
+                            renderType: Text.NativeRendering
+                        }
                     }
 
                     Item {
-                        width: (root.left + root.view + root.right) * root.s
-                        height: line.modelData.vh * root.s
+                        id: strip
+                        width: (line.count + 1) * root.pitch
+                        height: root.cell
+                        Component.onCompleted: {
+                            const l = root.lanes.slice();
+                            l[line.index] = strip;
+                            root.lanes = l;
+                        }
 
                         Repeater {
-                            model: line.modelData.wins
+                            model: line.groups
 
-                            Rectangle {
-                                id: tile
+                            Item {
+                                id: group
                                 required property var modelData
-                                readonly property bool chosen: tile.modelData.addr === root.sel
-                                readonly property real mid: tile.modelData.x + tile.modelData.w / 2
-                                x: (root.left + tile.modelData.x) * root.s
-                                y: tile.modelData.y * root.s
-                                z: tile.modelData.floating ? 2 : 1
-                                width: tile.modelData.w * root.s
-                                height: tile.modelData.h * root.s
-                                opacity: tile.chosen || (tile.mid > 0 && tile.mid < line.modelData.vw) ? 1 : 0.45
-                                color: tile.modelData.focused ? Theme.bgAlt : Theme.bg
-                                border.width: 1
-                                border.color: tile.chosen ? Theme.accent : Theme.border
+                                required property int index
+                                readonly property bool lifted: root.dragged !== "" && group.modelData.length === 1 && group.modelData[0].addr === root.dragged
+                                readonly property real mid: group.modelData[0].x + group.modelData[0].w / 2
+                                x: root.slotOf(line.index, group.index) * root.pitch
+                                width: root.cell
+                                height: root.cell
+                                opacity: group.lifted ? 0 : 1
 
-                                Text {
-                                    anchors.fill: parent
-                                    anchors.margins: 4
-                                    text: tile.modelData.label
-                                    elide: Text.ElideRight
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    color: tile.chosen ? Theme.accent : tile.modelData.focused ? Theme.fg : Theme.fgDim
-                                    font.family: Theme.themeMono
-                                    font.pixelSize: Mode.barFont
-                                    renderType: Text.NativeRendering
+                                Behavior on x {
+                                    enabled: !root.fresh
+                                    NumberAnimation { duration: Motion.morph; easing.type: Motion.curve }
                                 }
 
-                                MouseArea {
-                                    anchors.fill: parent
-                                    onClicked: root.pick(tile.modelData.addr)
+                                Column {
+                                    spacing: 2
+
+                                    Repeater {
+                                        model: group.modelData
+
+                                        Rectangle {
+                                            id: tile
+                                            required property var modelData
+                                            readonly property var win: modelData
+                                            readonly property real onscreen: group.mid > 0 && group.mid < line.modelData.vw ? 1 : 0.45
+                                            width: root.cell
+                                            height: Math.floor((root.cell - 2 * (group.modelData.length - 1)) / group.modelData.length)
+                                            readonly property bool chosen: tile.win.addr === root.sel
+                                            color: tile.win.focused ? Theme.bgAlt : Theme.bg
+                                            border.width: tile.chosen ? 2 : 1
+                                            border.color: tile.chosen ? Theme.accent : Theme.border
+                                            opacity: root.dragged === tile.win.addr ? 0.3 : tile.chosen ? 1 : tile.onscreen
+
+                                            Behavior on border.color {
+                                                ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
+                                            }
+
+                                            Image {
+                                                id: glyph
+                                                anchors.centerIn: parent
+                                                width: Math.round(Math.min(parent.width, parent.height) * 0.56)
+                                                height: width
+                                                visible: status === Image.Ready
+                                                source: tile.win.icon
+                                                sourceSize: Qt.size(width * 2, height * 2)
+                                                smooth: true
+                                            }
+
+                                            Text {
+                                                anchors.fill: parent
+                                                anchors.margins: 4
+                                                visible: !glyph.visible
+                                                text: tile.win.label
+                                                elide: Text.ElideRight
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                                color: tile.chosen ? Theme.accent : Theme.fgDim
+                                                font.family: Theme.themeMono
+                                                font.pixelSize: Math.round(Mode.barFont * 0.85)
+                                                renderType: Text.NativeRendering
+                                            }
+
+                                            Text {
+                                                anchors.right: parent.right
+                                                anchors.bottom: parent.bottom
+                                                anchors.margins: 4
+                                                visible: tile.win.tabs > 1
+                                                text: tile.win.tabs
+                                                color: Theme.fgMuted
+                                                font.family: Theme.themeMono
+                                                font.pixelSize: Math.round(Mode.barFont * 0.75)
+                                                renderType: Text.NativeRendering
+                                            }
+
+                                            MouseArea {
+                                                property point from: Qt.point(0, 0)
+                                                property bool armed: false
+                                                anchors.fill: parent
+                                                cursorShape: root.dragged ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                                onPressed: mouse => {
+                                                    from = Qt.point(mouse.x, mouse.y);
+                                                    armed = true;
+                                                    root.dropped = false;
+                                                }
+                                                onPositionChanged: mouse => {
+                                                    if (armed && !root.dragged && !root.dropped && Math.hypot(mouse.x - from.x, mouse.y - from.y) > 6) {
+                                                        root.dragged = tile.win.addr;
+                                                        root.grabAt = Qt.point(root.cell / 2, root.cell / 2);
+                                                    }
+                                                    if (root.dragged !== tile.win.addr)
+                                                        return;
+                                                    root.dragAt = mapToItem(null, mouse.x, mouse.y);
+                                                    root.aim = root.aimAt(root.dragged, root.dragAt.x, root.dragAt.y);
+                                                }
+                                                onReleased: mouse => {
+                                                    const was = armed;
+                                                    armed = false;
+                                                    if (!was)
+                                                        return;
+                                                    if (!root.dragged) {
+                                                        if (!root.dropped && Math.hypot(mouse.x - from.x, mouse.y - from.y) <= 6)
+                                                            root.pick(tile.win.addr);
+                                                        return;
+                                                    }
+                                                    const p = mapToItem(null, mouse.x, mouse.y);
+                                                    const addr = root.dragged;
+                                                    root.dragged = "";
+                                                    root.aim = null;
+                                                    root.drop(addr, p.x, p.y);
+                                                }
+                                                onCanceled: {
+                                                    armed = false;
+                                                    root.dragged = "";
+                                                    root.aim = null;
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
 
                         Rectangle {
-                            x: root.left * root.s
-                            z: 3
-                            width: line.modelData.vw * root.s
-                            height: parent.height
-                            color: "transparent"
+                            visible: line.target
+                            x: (root.aim?.slot ?? 0) * root.pitch
+                            width: root.cell
+                            height: root.cell
+                            color: Theme.alpha(Theme.accent, 0.08)
                             border.width: 1
-                            border.color: line.modelData.current ? Theme.accent : Theme.fgMuted
+                            border.color: Theme.accent
+                        }
+
+                        Rectangle {
+                            readonly property int at: line.count
+                            x: at * root.pitch + (root.cell - width) / 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(4, Math.round(root.cell * 0.08))
+                            height: width
+                            color: Theme.border
+
+                            Behavior on x {
+                                enabled: !root.fresh
+                                NumberAnimation { duration: Motion.morph; easing.type: Motion.curve }
+                            }
                         }
                     }
                 }
             }
+        }
+    }
 
-            Text {
-                text: "[←↑↓→ / HJKL] move    [Enter] focus    [Esc] close"
-                color: Theme.fgMuted
-                font.family: Theme.themeMono
-                font.pixelSize: Mode.barFont
-                renderType: Text.NativeRendering
-            }
+    footer: [
+        Hint {
+            key: "←↑↓→"
+            label: "select"
+        },
+        Hint {
+            key: "Shift+←→"
+            label: "move the column"
+        },
+        Hint {
+            key: "Shift+↑↓"
+            label: "send to a workspace"
+        },
+        Hint {
+            key: "Enter"
+            label: "focus"
+            primary: true
+            interactive: true
+            onClicked: root.pick(root.sel)
+        },
+        Hint {
+            key: "Esc"
+            label: "close"
+            interactive: true
+            onClicked: Mode.overview = false
+        }
+    ]
+
+    Rectangle {
+        parent: root.stage
+        readonly property var win: root.rows.reduce((a, r) => a.concat(r.wins), []).find(w => w.addr === root.dragged) ?? null
+        visible: root.dragged !== ""
+        x: root.dragAt.x - root.grabAt.x
+        y: root.dragAt.y - root.grabAt.y
+        width: root.cell
+        height: root.cell
+        scale: 1.08
+        color: Theme.bgAlt
+        border.width: 2
+        border.color: Theme.accent
+
+        Image {
+            id: ghostGlyph
+            anchors.centerIn: parent
+            width: Math.round(parent.width * 0.56)
+            height: width
+            visible: status === Image.Ready
+            source: parent.win?.icon ?? ""
+            sourceSize: Qt.size(width * 2, height * 2)
+            smooth: true
+        }
+
+        Text {
+            anchors.fill: parent
+            anchors.margins: 4
+            visible: !ghostGlyph.visible
+            text: parent.win?.label ?? ""
+            elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            color: Theme.accent
+            font.family: Theme.themeMono
+            font.pixelSize: Math.round(Mode.barFont * 0.85)
+            renderType: Text.NativeRendering
         }
     }
 }

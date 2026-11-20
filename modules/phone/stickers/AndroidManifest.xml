@@ -1,17 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.neru.stickers">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+  <uses-permission android:name="dev.neru.bare.permission.THEME" />
   <queries>
+    <package android:name="com.termux" />
     <package android:name="com.whatsapp" />
+    <package android:name="dev.neru.bare" />
   </queries>
   <application
       android:label="Stickers"
-      android:theme="@android:style/Theme.DeviceDefault">
+      android:icon="@drawable/icon"
+      android:theme="@android:style/Theme.DeviceDefault.Wallpaper.NoTitleBar">
     <activity
         android:name=".Main"
         android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+    <activity
+        android:name=".Browse"
+        android:exported="false" />
+    <activity
+        android:name=".Share"
+        android:exported="true"
+        android:label="Make sticker">
+      <intent-filter>
+        <action android:name="android.intent.action.SEND" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="text/plain" />
       </intent-filter>
     </activity>
     <provider

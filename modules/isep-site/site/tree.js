@@ -11,8 +11,9 @@ addEventListener("keydown", (e) => {
   side.open = true
   filter.focus()
 })
+const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
 filter.addEventListener("input", () => {
-  const q = filter.value.trim().toLowerCase()
+  const q = fold(filter.value.trim())
   for (const li of items) li.hidden = false
   if (!q) {
     folders.forEach((d, i) => (d.open = initial[i]))
@@ -20,7 +21,7 @@ filter.addEventListener("input", () => {
   }
   for (const li of items) {
     const label = li.querySelector(":scope > a, :scope > details > summary")
-    const own = label.textContent.toLowerCase().includes(q)
+    const own = fold(label.textContent).includes(q)
     const folder = li.querySelector(":scope > details")
     const inner = folder?.querySelector(":scope > ul > li:not([hidden])")
     if (folder) folder.open = Boolean(inner)

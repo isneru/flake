@@ -35,12 +35,12 @@ class Event(val id: Long, val begin: Long, val end: Long, val title: String, val
 
     fun label(): String {
         val (kind, code) = LECTURE.find(title)?.destructured ?: return title
-        return "$code · $kind"
+        return "$code - $kind"
     }
 
     fun where(): String {
         val lecture = LECTURE.find(title) ?: return place
-        return listOf(place.ifBlank { lecture.groupValues[3] }, note.lineSequence().first().trim()).filter(String::isNotBlank).joinToString(" · ")
+        return listOf(place.ifBlank { lecture.groupValues[3] }, note.lineSequence().first().trim()).filter(String::isNotBlank).joinToString(" - ")
     }
 
     fun on(day: LocalDate) =
@@ -241,7 +241,7 @@ fun Home.weekScreen(): Screen {
         title.text = "${monday.format(SHORT)} – ${monday.plusDays(planner.count - 1L).format(SHORT)}".lowercase()
         mark(today, "locate-fixed", if (shift == 0) "fgMuted" else "accent")
         if (direction == 0) return
-        planner.translationX = direction * dp(64).toFloat()
+        planner.translationX = direction * dp(SHIFT).toFloat()
         planner.alpha = 0f
         glide(planner).translationX(0f).alpha(1f).start()
     }

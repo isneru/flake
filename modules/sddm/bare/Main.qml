@@ -5,8 +5,9 @@ BareFace {
 
     user: userModel.lastUser
     wallpaper: "/var/lib/sddm-theme/wallpaper.png"
-    tag: "[login]"
+    tag: "login"
     verb: "log in"
+    capsLock: keyboard.capsLock
 
     showPower: true
     canSuspend: sddm.canSuspend

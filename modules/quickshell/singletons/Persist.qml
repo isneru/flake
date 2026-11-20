@@ -12,6 +12,7 @@ Singleton {
     property int nightTemp: 4200
     property bool bt: true
     property string mediaPin: ""
+    property var trusted: []
     property bool loaded: false
 
     function setDnd(v) { dnd = v; save(); }
@@ -20,6 +21,7 @@ Singleton {
     function setNightTemp(v) { nightTemp = v; save(); }
     function setBt(v) { bt = v; save(); }
     function setMediaPin(v) { mediaPin = v; save(); }
+    function setTrusted(v) { trusted = v; save(); }
 
     FileView {
         id: file
@@ -39,6 +41,7 @@ Singleton {
             nightTemp = j.nightTemp ?? 4200;
             bt = j.bt ?? true;
             mediaPin = j.mediaPin ?? "";
+            trusted = j.trusted ?? (j.phonePin ? [j.phonePin] : []);
         } catch (e) {
             dnd = false;
             idleInhibit = false;
@@ -46,6 +49,7 @@ Singleton {
             nightTemp = 4200;
             bt = true;
             mediaPin = "";
+            trusted = [];
         }
     }
 
@@ -60,7 +64,8 @@ Singleton {
             night: night,
             nightTemp: nightTemp,
             bt: bt,
-            mediaPin: mediaPin
+            mediaPin: mediaPin,
+            trusted: trusted
         }, null, 2));
     }
 }

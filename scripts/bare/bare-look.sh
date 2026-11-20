@@ -1,5 +1,5 @@
 look=${1:-flat}
-[ "$look" = soft ] || look=flat
+[ "$look" = solid ] || look=flat
 state="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell"
 conf="${XDG_CONFIG_HOME:-$HOME/.config}/kitty"
 
@@ -20,9 +20,9 @@ fi
 
 hyprctl reload >/dev/null
 
-neru qute reload >/dev/null 2>&1 || true
+system-manager qute reload >/dev/null 2>&1 || true
 
-neru zathura reload >/dev/null 2>&1 || true
+system-manager zathura reload >/dev/null 2>&1 || true
 
 for sock in /tmp/kitty-*; do
   [ -S "$sock" ] || continue

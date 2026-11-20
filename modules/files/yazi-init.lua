@@ -51,3 +51,59 @@ function Status:redraw()
 	})
 	return {}
 end
+
+local function drag_icon(paths)
+	local args = { "system-manager", "drag-icon", tostring(#paths) }
+	for i = 1, math.min(3, #paths) do
+		args[#args + 1] = ya.quote(paths[i])
+	end
+	local p = io.popen(table.concat(args, " ") .. " 2>/dev/null")
+	if not p then
+		return
+	end
+	local png = p:read("a")
+	p:close()
+	if #png < 24 or png:sub(2, 4) ~= "PNG" then
+		return
+	end
+	local w, h = string.unpack(">I4I4", png, 17)
+	return png, w, h
+end
+
+local function offer()
+	local paths = {}
+	for _, f in pairs(cx.active.selected) do
+		paths[#paths + 1] = tostring(f.path)
+	end
+	if #paths == 0 and cx.active.current.hovered then
+		paths[1] = tostring(cx.active.current.hovered.path)
+	end
+	if #paths == 0 then
+		return false
+	end
+	local uris = {}
+	for i, path in ipairs(paths) do
+		uris[i] = "file://" .. ya.percent_encode(path)
+	end
+	rt.tty:queue("AgreeDrag", { type = "either", mimes = { "text/uri-list" } })
+	rt.tty:queue("PresentDrag", { idx = 0, data = table.concat(uris, "\r\n") })
+	local png, w, h = drag_icon(paths)
+	if png then
+		rt.tty:queue("PresentDragIcon", { format = 100, opacity = 0, width = w, height = h, data = png })
+	else
+		local name = paths[1]:match("([^/]+)/*$") or paths[1]
+		local label = #paths > 1 and string.format("%s +%d", name, #paths - 1) or name
+		rt.tty:queue("PresentDragIcon", { format = 0, opacity = 0, width = 1, height = 1, data = label })
+	end
+	rt.tty:queue("StartDrag", {})
+	rt.tty:flush()
+	return true
+end
+
+function Dnd.drag(event)
+	if event.type == "offer" then
+		Dnd._dragging = offer()
+	elseif event.type == "end" or event.type == "error" then
+		Dnd._dragging = false
+	end
+end

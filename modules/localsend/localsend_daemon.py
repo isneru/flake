@@ -141,6 +141,7 @@ class Session:
         self.name = files[0]["name"] if files else ""
         self.index = 1
         self.finished = 0
+        self.saved = []
 
     def request(self):
         return {
@@ -175,6 +176,9 @@ class Session:
             "total": self.total,
             "state": self.state,
             "error": self.error,
+            "files": list(self.saved),
+            "fingerprint": self.peer["fingerprint"],
+            "deviceType": self.peer["deviceType"],
         }
 
 
@@ -923,6 +927,16 @@ class Handler(BaseHTTPRequestHandler):
 
         os.replace(part, final)
         s.done.add(fid)
+        s.saved.append(
+            {
+                "id": fid,
+                "path": str(final),
+                "name": final.name,
+                "size": got,
+                "type": entry["type"],
+                "preview": entry["preview"],
+            }
+        )
         log("received", final)
         if len(s.done) == len(s.files):
             STORE.end(s, "done")

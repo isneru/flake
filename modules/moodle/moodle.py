@@ -102,7 +102,7 @@ def post(url, data, timeout=60):
 def token():
     saved = read_json(TOKEN_FILE, {})
     if not saved.get("token"):
-        die("not logged in - run: neru moodle login")
+        die("not logged in - run: system-manager moodle login")
     return saved["token"]
 
 
@@ -276,7 +276,7 @@ def term_of(course):
     moment = time.localtime(when)
     year = academic_year(when)
     half = "1S" if moment.tm_mon >= 8 or moment.tm_mon < 2 else "2S"
-    return f"{year}/{str(year + 1)[2:]} · {half}"
+    return f"{year}/{str(year + 1)[2:]} - {half}"
 
 
 def collect_courses(tok, userid):
@@ -740,7 +740,7 @@ def announce(seen, first_run, index, details, changes):
                 if minutes <= mark and mark not in fired:
                     fired.add(mark)
                     notify(
-                        f"{event['course']} · {event['name']}",
+                        f"{event['course']} - {event['name']}",
                         f"due {due_label(event['when'])}",
                         "critical" if mark <= 120 else "normal",
                     )
@@ -748,9 +748,9 @@ def announce(seen, first_run, index, details, changes):
 
     if not first_run:
         for shortname, name in fresh_posts[:6]:
-            notify(f"{shortname} · announcement", name)
+            notify(f"{shortname} - announcement", name)
         for shortname, name, value in fresh_grades[:6]:
-            notify(f"{shortname} · grade", f"{name}: {value}")
+            notify(f"{shortname} - grade", f"{name}: {value}")
         for word, group in (("new", added), ("updated", revised)):
             if group:
                 head = ", ".join(f"{c} {n}" for c, n in group[:3])
@@ -1099,17 +1099,17 @@ def fetch_downloads(items, mirror):
 
 def cmd_course(course_id):
     if not course_id:
-        die("usage: neru moodle course <courseId>")
+        die("usage: system-manager moodle course <courseId>")
     wanted = int(course_id)
     userid = read_json(TOKEN_FILE, {}).get("userid")
     index = read_json(INDEX_FILE, {})
     record = next((c for c in index.get("courses", []) if c["id"] == wanted), None)
     if not record:
-        die(f"course {wanted} is not in the index - run: neru moodle sync")
+        die(f"course {wanted} is not in the index - run: system-manager moodle sync")
     if record.get("hidden"):
-        die(f"course {wanted} is hidden - run: neru moodle unhide {wanted}")
+        die(f"course {wanted} is hidden - run: system-manager moodle unhide {wanted}")
     if not record.get("dir"):
-        die(f"course {wanted} has no folder yet - run: neru moodle sync")
+        die(f"course {wanted} has no folder yet - run: system-manager moodle sync")
     course_dir = Path(record["dir"])
     media = []
     sections = build_sections({"id": wanted}, course_dir, media)
@@ -1146,7 +1146,7 @@ def cmd_browser(target):
     private = saved.get("privatetoken")
     if not private:
         print(
-            "no private token stored - run: neru moodle login (opening without a session)",
+            "no private token stored - run: system-manager moodle login (opening without a session)",
             file=sys.stderr,
         )
     else:
@@ -1160,7 +1160,7 @@ def cmd_browser(target):
                 }
             )
     subprocess.Popen(
-        ["qutebrowser", url],
+        ["vela", url],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
@@ -1169,7 +1169,7 @@ def cmd_browser(target):
 
 def cmd_prefs(action, course_id):
     if not course_id:
-        die(f"usage: neru moodle {action} <courseId>")
+        die(f"usage: system-manager moodle {action} <courseId>")
     wanted = int(course_id)
     prefs = read_json(PREFS_FILE, {"hidden": [], "pinned": []})
     key = "hidden" if action in ("hide", "unhide") else "pinned"
@@ -1196,7 +1196,7 @@ def cmd_prefs(action, course_id):
             print(f"removed {removed} files ({freed / 1048576:.1f} MB) from disk")
         print("it will be skipped by every sync until you unhide it")
     if action == "unhide":
-        print("run: neru moodle sync --full   to mirror it again")
+        print("run: system-manager moodle sync --full   to mirror it again")
     if courses:
         courses.sort(key=course_order)
         write_json(INDEX_FILE, index)
@@ -1231,7 +1231,7 @@ def main():
         cmd_status()
     else:
         die(
-            "usage: neru moodle [login|sync [--full]|course <id>|browser [url]"
+            "usage: system-manager moodle [login|sync [--full]|course <id>|browser [url]"
             "|hide|unhide|pin|unpin <id>|status]"
         )
 

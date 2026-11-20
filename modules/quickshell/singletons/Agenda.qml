@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "root:/singletons"
 
 Singleton {
     id: root
@@ -34,7 +35,7 @@ Singleton {
 
     Process {
         id: sync
-        command: ["neru", "cal", "sync"]
+        command: ["system-manager", "cal", "sync"]
     }
 
     Process {
@@ -62,14 +63,14 @@ Singleton {
     function add(text) {
         if (writer.running || !text.trim())
             return;
-        writer.command = ["neru", "cal", "add", text.trim()];
+        writer.command = ["system-manager", "cal", "add", text.trim()];
         writer.running = true;
     }
 
     function remove(e) {
         if (writer.running || !e)
             return;
-        writer.command = ["neru", "cal", "rm", e.calendarId, e.id];
+        writer.command = ["system-manager", "cal", "rm", e.calendarId, e.id];
         writer.running = true;
     }
 
@@ -128,6 +129,14 @@ Singleton {
         root.flashed = root.flashed.concat(due);
         root.flash = true;
         flashTimer.restart();
+        if (due.some(m => m <= 15))
+            Notifs.note({
+                key: "agenda:" + key,
+                app: "calendar",
+                title: e.title,
+                body: `${root.hhmm(e.start)}, in ${mins} min` + (e.location ? ` @ ${e.location}` : ""),
+                dwell: new Date(e.start).getTime() - root.now + 600000
+            });
     }
 
     function headline(e) {

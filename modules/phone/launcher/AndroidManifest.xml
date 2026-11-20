@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.neru.bare">
+  <permission android:name="dev.neru.bare.permission.THEME" android:protectionLevel="signature" />
   <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
   <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <uses-permission android:name="android.permission.INTERNET" />
@@ -35,8 +37,19 @@
         <category android:name="android.intent.category.HOME" />
         <category android:name="android.intent.category.DEFAULT" />
       </intent-filter>
+      <intent-filter android:label="portal" android:icon="@drawable/portal">
+        <action android:name="android.intent.action.SEND" />
+        <action android:name="android.intent.action.SEND_MULTIPLE" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="*/*" />
+      </intent-filter>
     </activity>
     <receiver android:name=".ThemeReceiver" android:exported="true" />
+    <provider
+        android:name=".ThemeProvider"
+        android:authorities="dev.neru.bare.theme"
+        android:exported="true"
+        android:readPermission="dev.neru.bare.permission.THEME" />
     <receiver android:name=".SessionReceiver" android:exported="true" />
     <receiver android:name=".WallReceiver" android:exported="true" />
     <service

@@ -8,6 +8,7 @@ Singleton {
     id: root
 
     property bool watching: false
+    property var history: []
 
     property string iface: ""
     property real rxRate: 0
@@ -72,6 +73,7 @@ Singleton {
                     root.txRate = 0;
                 }
 
+                root.history = root.history.slice(-59).concat([{ rx: root.rxRate, tx: root.txRate }]);
                 root.iface = parts[0];
                 root.lastRx = rx;
                 root.lastTx = tx;
@@ -90,6 +92,7 @@ Singleton {
 
     onWatchingChanged: {
         if (!watching) {
+            history = [];
             lastAt = 0;
             rxRate = 0;
             txRate = 0;

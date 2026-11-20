@@ -21,8 +21,21 @@
         ];
         text = builtins.readFile ../../scripts/files/imgview.sh;
       };
+      drag-icon = pkgs.writeShellApplication {
+        name = "drag-icon";
+        runtimeInputs = [
+          (pkgs.python3.withPackages (ps: [ ps.pillow ]))
+          pkgs.fontconfig
+        ];
+        text = ''exec python3 ${../../scripts/files/drag-icon.py} "$@"'';
+      };
     in
     {
+      system-manager.commands.drag-icon = {
+        package = drag-icon;
+        desc = "render yazi's drag image: drag-icon <count> <path>...";
+      };
+
       xdg.userDirs = {
         enable = true;
         createDirectories = true;
@@ -33,9 +46,9 @@
         templates = null;
         documents = "${config.home.homeDirectory}/documents";
         download = "${config.home.homeDirectory}/downloads";
-        music = "${config.home.homeDirectory}/music";
-        pictures = "${config.home.homeDirectory}/pictures";
-        videos = "${config.home.homeDirectory}/videos";
+        music = "${config.home.homeDirectory}/media/music";
+        pictures = "${config.home.homeDirectory}/media/images";
+        videos = "${config.home.homeDirectory}/media/videos";
       };
 
       home.packages = [
@@ -146,7 +159,7 @@
             "text/html"
             "x-scheme-handler/http"
             "x-scheme-handler/https"
-          ] (_: "org.qutebrowser.qutebrowser.desktop")
+          ] (_: "vela.desktop")
           // lib.genAttrs [
             "application/gzip"
             "application/vnd.rar"

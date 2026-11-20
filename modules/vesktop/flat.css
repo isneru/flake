@@ -13,12 +13,6 @@
   --elevation-high: none;
 }
 
-#app-mount *,
-#app-mount *::before,
-#app-mount *::after {
-  transition: none !important;
-}
-
 #app-mount *:not([class*="avatar" i], [class*="avatar" i] *),
 #app-mount *:not([class*="avatar" i], [class*="avatar" i] *)::before,
 #app-mount *:not([class*="avatar" i], [class*="avatar" i] *)::after {

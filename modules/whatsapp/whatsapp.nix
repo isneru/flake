@@ -18,6 +18,7 @@
           # keep-sorted start
           pkgs.ffmpeg-headless
           pkgs.libnotify
+          pkgs.xdg-user-dirs
           # keep-sorted end
         ];
         text = ''exec ${daemon}/bin/whatsapp "$@"'';
@@ -48,7 +49,7 @@
       };
     in
     {
-      neru.commands.whatsapp = {
+      system-manager.commands.whatsapp = {
         package = cli;
         desc = "WhatsApp login, send and daemon";
       };

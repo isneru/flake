@@ -393,7 +393,7 @@ Item {
                     spacing: 4
 
                     Text {
-                        text: (root.edited ? "edited · " : "") + Qt.formatDateTime(new Date(root.ts), "HH:mm")
+                        text: (root.edited ? "edited - " : "") + Qt.formatDateTime(new Date(root.ts), "HH:mm")
                         font.family: Style.family
                         font.pixelSize: Style.tiny
                         color: Style.muted

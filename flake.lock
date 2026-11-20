@@ -297,11 +297,11 @@
     "vesktop-plugins": {
       "flake": false,
       "locked": {
-        "lastModified": 1792416087,
-        "narHash": "sha256-C1H+IK3FkXN87CmpnECj0WOPdTxOgZwNujGOvBlsC4Y=",
+        "lastModified": 1793748038,
+        "narHash": "sha256-1QvnHO8KbacQOpQfmFZ8jrZrPqdJUxs/SD9qmsrh5sc=",
         "owner": "isneru",
         "repo": "vesktop-custom-plugins",
-        "rev": "fb8cbec7667b10f93ce271570c10223cbb62aae8",
+        "rev": "166e9085f8182bd7a029e0bda1fbb9d131e04a2a",
         "type": "github"
       },
       "original": {

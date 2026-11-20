@@ -1,0 +1,7 @@
+{
+  "name": "usage-line",
+  "version": "0.1.0",
+  "description": "Adds the 5h and weekly usage bars, the context window and the session's tokens in/out to the hint line under the prompt",
+  "author": { "name": "Diogo" },
+  "types": "./types/index.d.ts"
+}

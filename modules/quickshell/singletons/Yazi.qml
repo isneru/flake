@@ -24,9 +24,9 @@ Singleton {
 
     readonly property string percentLabel: {
         if (root.files === 0 || root.cursor === 0)
-            return "[top]";
+            return "top";
         const p = Math.floor((root.cursor + 1) * 100 / root.files);
-        return p >= 100 ? "[bot]" : `[${String(p).padStart(2, "0")}%]`;
+        return p >= 100 ? "bot" : `${String(p).padStart(2, "0")}%`;
     }
 
     readonly property string permRich: {

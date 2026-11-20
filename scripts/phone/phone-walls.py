@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 HOME = Path.home()
-WALLS = HOME / "pictures" / "wallpapers"
+WALLS = HOME / "media" / "images" / "wallpapers"
 DATA = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local" / "share"))
 PLATES = DATA / "theme-engine" / "plates"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "phone-walls"
@@ -77,7 +77,9 @@ def pick(key: str) -> None:
         name, _, value = line.partition("=")
         if name in SESSION:
             env[name] = value
-    os.execvpe("neru", ["neru", "theme", "wallpaper", str(path)], env)
+    os.execvpe(
+        "system-manager", ["system-manager", "theme", "wallpaper", str(path)], env
+    )
 
 
 def main() -> None:
@@ -87,7 +89,7 @@ def main() -> None:
     elif len(args) == 2 and args[0] == "set":
         pick(args[1])
     else:
-        sys.exit("usage: neru phone walls list [<id>...]|set <id>")
+        sys.exit("usage: system-manager phone walls list [<id>...]|set <id>")
 
 
 if __name__ == "__main__":

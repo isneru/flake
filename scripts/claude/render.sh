@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-kind=$1 src=$2 out=$3 color=$4
+kind=$1 src=$2 out=$3 color=$4 factor=${5:-1}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -27,11 +27,11 @@ TEX
     exit 1
   fi
   printf '#set page(width: auto, height: auto, margin: 0pt, fill: none)\n#image("m.pdf")\n' >"$tmp/w.typ"
-  typst compile --ppi 288 "$tmp/w.typ" "$tmp/m.png" >&2
+  typst compile --ppi $((288 * factor)) "$tmp/w.typ" "$tmp/m.png" >&2
   magick "$tmp/m.png" -fill "$color" -colorize 100 "$out"
   ;;
 plantuml)
-  plantuml -pipe -tpng -darkmode <"$src" >"$tmp/d.png" 2>"$tmp/err" || {
+  plantuml -pipe -tpng -darkmode -SbackgroundColor=transparent -Sdpi=$((96 * factor)) <"$src" >"$tmp/d.png" 2>"$tmp/err" || {
     head -3 "$tmp/err" >&2
     exit 1
   }
@@ -71,7 +71,7 @@ mermaid)
   }
 }
 JSON
-  mmdc -q -i "$src" -o "$tmp/d.png" -t dark -b transparent -s 2 -c "$tmp/c.json" >&2
+  mmdc -q -i "$src" -o "$tmp/d.png" -t dark -b transparent -s $((2 * factor)) -c "$tmp/c.json" >&2
   mv "$tmp/d.png" "$out"
   ;;
 esac

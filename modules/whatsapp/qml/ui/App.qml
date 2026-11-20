@@ -45,7 +45,11 @@ Item {
         }
         switch (prefix + event.text) {
         case "/":
+            Chats.sidebar = true;
             sidebar.focusSearch();
+            return true;
+        case "b":
+            Chats.sidebar = !Chats.sidebar;
             return true;
         case "i":
         case "a":
@@ -167,6 +171,7 @@ Item {
 
         Sidebar {
             id: sidebar
+            visible: Chats.sidebar
             Layout.preferredWidth: 300
             Layout.fillHeight: true
             onDone: root.forceActiveFocus()
@@ -174,19 +179,40 @@ Item {
         }
 
         Rectangle {
+            visible: Chats.sidebar
             Layout.preferredWidth: 1
             Layout.fillHeight: true
             color: Theme.border
         }
 
         Rectangle {
+            id: pane
+            readonly property string key: Chats.jid
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: Theme.bg
+            clip: true
+
+            property real rise: 1
+            property int dir: 1
+
+            NumberAnimation {
+                id: paneIn
+                target: pane
+                property: "rise"
+                from: 0
+                to: 1
+                duration: 190
+                easing.type: Easing.OutQuint
+            }
+
+            onKeyChanged: paneIn.restart()
 
             ChatView {
                 id: chat
                 anchors.fill: parent
+                opacity: pane.rise
+                transform: Translate { x: (1 - pane.rise) * 14 * pane.dir }
                 onLeave: root.forceActiveFocus()
             }
         }

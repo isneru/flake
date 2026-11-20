@@ -81,7 +81,7 @@ class Session : Service(), SharedPreferences.OnSharedPreferenceChangeListener {
     private fun note(): Notification {
         val theme = JSONObject(prefs.getString(PREFS, null) ?: "{}")
         fun color(key: String, fallback: Int) = runCatching { Color.parseColor(theme.getString(key)) }.getOrDefault(fallback)
-        val title = SpannableString("pc · ${if (closing) "disconnecting" else ROUTES[route]}").apply {
+        val title = SpannableString("pc - ${if (closing) "disconnecting" else ROUTES[route]}").apply {
             setSpan(ForegroundColorSpan(color("accent", Color.WHITE)), 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         val open = Intent().setClassName(TERMUX, "$TERMUX.app.TermuxActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

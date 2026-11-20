@@ -81,6 +81,6 @@ Singleton {
         text = "";
         error = "";
         BareState.close();
-        Quickshell.execDetached(["neru", "qr"]);
+        Quickshell.execDetached(["system-manager", "qr"]);
     }
 }

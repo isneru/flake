@@ -1,0 +1,39 @@
+[colors]
+bg = "#121417"
+bgDim = "#0b0d0f"
+bgAlt = "#1c1f23"
+border = "#2f343a"
+fg = "#e4e2dc"
+fgDim = "#a8aaa6"
+fgMuted = "#6c7177"
+
+accent = "#d2d77c"
+error = "#e8786a"
+warning = "#e3b469"
+success = "#9cc98a"
+info = "#86b4c9"
+
+black = "#1c1f23"
+brightBlack = "#6c7177"
+red = "#e8786a"
+brightRed = "#f09a8e"
+green = "#9cc98a"
+brightGreen = "#b6d9a7"
+yellow = "#d2d77c"
+brightYellow = "#e2e6a0"
+blue = "#86a7d9"
+brightBlue = "#a6c0e6"
+magenta = "#c497c9"
+brightMagenta = "#d5b2d9"
+cyan = "#86c4c0"
+brightCyan = "#a5d5d2"
+white = "#cfcdc7"
+brightWhite = "#f4f2ec"
+
+[fonts]
+mono = "ObelMono Nerd Font Mono"
+size = 18
+sizeUi = 11
+
+[ui]
+radius = 0

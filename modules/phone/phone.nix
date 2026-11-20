@@ -1,4 +1,7 @@
-{ ... }:
+{ config, ... }:
+let
+  inherit (config.flake.lib) obel-mono;
+in
 {
   flake.modules.nixos.phone =
     { config, pkgs, ... }:
@@ -55,7 +58,7 @@
               theme.colors
               // {
                 name = lib.removeSuffix ".toml" (baseNameOf file);
-                font = lib.replaceStrings [ " " ] [ "" ] (theme.fonts.chrome or theme.fonts.mono);
+                font = lib.replaceStrings [ " " ] [ "" ] theme.fonts.mono;
               }
             ) (lib.filesystem.listFilesRecursive ../theme-engine/themes)
           )
@@ -71,9 +74,9 @@
             ];
             src = ./launcher;
             fonts = [
-              pkgs.nerd-fonts.departure-mono
               pkgs.nerd-fonts.geist-mono
               pkgs.nerd-fonts.go-mono
+              (obel-mono pkgs)
             ];
             families = lib.unique (
               map (
@@ -81,7 +84,7 @@
                 let
                   fonts = (lib.importTOML file).fonts;
                 in
-                fonts.chrome or fonts.mono
+                fonts.mono
               ) (lib.filesystem.listFilesRecursive ../theme-engine/themes)
             );
           }
@@ -92,6 +95,7 @@
             cp ${./termux/bin/pc} assets/pc
             cp ${./termux/bin/serve} assets/serve
             cp ${palettes} assets/themes.json
+            cp ${./localsend.json} assets/localsend.json
             cp ${pkgs.lucide}/share/fonts/truetype/Lucide.ttf assets/icons.ttf
             for family in "''${families[@]}"; do
               name=''${family// /}
@@ -99,7 +103,8 @@
             done
             kotlinc -no-reflect -include-runtime -cp $platform/android.jar -d classes.jar $src/*.kt
             $tools/d8 --lib $platform/android.jar --min-api 34 --output dex classes.jar
-            $tools/aapt2 link -o base.apk -I $platform/android.jar --manifest $src/AndroidManifest.xml \
+            $tools/aapt2 compile --dir $src/res -o res.zip
+            $tools/aapt2 link -o base.apk -I $platform/android.jar --manifest $src/AndroidManifest.xml res.zip \
               -A assets --min-sdk-version 34 --target-sdk-version 36 --version-code 1 --version-name 1
             touch -d 1980-01-01 dex/classes.dex
             zip -X -j base.apk dex/classes.dex
@@ -108,9 +113,12 @@
       stickersDex = pkgs.runCommand "stickers-dex" { nativeBuildInputs = [ pkgs.kotlin ]; } ''
         tools=$(echo ${sdk}/build-tools/*)
         platform=${sdk}/platforms/android-36
-        kotlinc -no-reflect -include-runtime -cp $platform/android.jar -d classes.jar ${./stickers}/*.kt
+        kotlinc -no-reflect -include-runtime -cp $platform/android.jar -d classes.jar ${./stickers}/*.kt ${./launcher/Icons.kt}
         mkdir $out
         $tools/d8 --lib $platform/android.jar --min-api 34 --output $out classes.jar
+      '';
+      stickersRes = pkgs.runCommand "stickers-res.zip" { } ''
+        $(echo ${sdk}/build-tools/*)/aapt2 compile --dir ${./stickers/res} -o $out
       '';
       stickers = pkgs.writeShellApplication {
         name = "phone-stickers";
@@ -125,6 +133,7 @@
           pkgs.openssh
           pkgs.python3
           pkgs.tailscale
+          pkgs.unzip
           pkgs.zip
           # keep-sorted end
         ];
@@ -133,6 +142,8 @@
           platform=${sdk}/platforms/android-36
           manifest=${./stickers/AndroidManifest.xml}
           dex=${stickersDex}/classes.dex
+          res=${stickersRes}
+          link=${../../scripts/phone/sticker-link.sh}
           known_hosts=${./known_hosts}
         ''
         + builtins.readFile ../../scripts/phone/phone-ssh.sh
@@ -203,7 +214,7 @@
     {
       home.packages = [ pkgs.tmux ];
 
-      neru.commands = {
+      system-manager.commands = {
         "phone install" = {
           package = install;
           desc = "install the launcher on the phone";
@@ -246,6 +257,7 @@
       systemd.user.paths.phone-sync = {
         Unit.Description = "Watch the wallpaper and theme for the phone";
         Path.PathChanged = [
+          "%h/.local/state/quickshell/look"
           "%h/.local/state/quickshell/wallpaper"
           "%h/.local/share/theme-engine/phone.json"
           "%h/.local/share/theme-engine/phone-termux.properties"

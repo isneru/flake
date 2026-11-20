@@ -1,48 +1,44 @@
-{{- /* partilha/ is <curso>/<turma>/aulaNN/<files>. Any folder may hold an info.md whose
-       front matter `nome:` is its display name; a course's info.md body is the help box
-       on its lesson pages. So a new course or class is a new folder, no rebuild. */}}
+{{- /* The root is <turma>/site.md plus <turma>/aulaNN/<files> for the lesson that is on
+       now (sc-aulas opens and closes them from the calendar). site.md's front matter
+       `nome:` is the class's display name and `curso:` its course; its body is the help box
+       on its lesson pages. */}}
 {{- define "label"}}
 {{- $n := base .}}
 {{- $depth := len (splitList "/" .)}}
 {{- $l := $n}}
-{{- if le $depth 3}}{{$l = title (replace "-" " " $n)}}{{end}}
-{{- if and (eq $depth 4) (hasPrefix "aula" $n)}}{{$l = print "Aula " (trimPrefix "aula" $n)}}{{end}}
-{{- $md := print . "/info.md"}}
+{{- if eq $depth 2}}{{$l = title (replace "-" " " $n)}}{{end}}
+{{- if and (eq $depth 3) (hasPrefix "aula" $n)}}{{$l = print "Aula " (trimPrefix "aula" $n)}}{{end}}
+{{- $md := print . "/site.md"}}
 {{- if fileExists $md}}{{$l = default $l (index (splitFrontMatter (readFile $md)).Meta "nome")}}{{end}}
 {{- html $l}}
 {{- end}}
-{{- define "href"}}{{range rest (splitList "/" .)}}/{{html (pathEscape .)}}{{end}}/{{end}}
-{{- define "turmas"}}
-{{- $c := .}}
-<ul class="grid">
-        {{- range sortAlpha (listFiles $c)}}
-        {{- if hasPrefix "." .}}{{continue}}{{end}}
-        {{- $t := print $c "/" .}}
-        {{- if not (fileStat $t).IsDir}}{{continue}}{{end}}
-        {{- $n := 0}}
-        {{- range listFiles $t}}{{if not (hasPrefix "." .)}}{{if (fileStat (print $t "/" .)).IsDir}}{{$n = add $n 1}}{{end}}{{end}}{{end}}
-        <li>
-          <a href="{{template "href" $t}}">
-            <strong>{{template "label" $t}}</strong>
-            <span class="count">{{$n}} {{if eq $n 1}}aula{{else}}aulas{{end}}</span>
-          </a>
-        </li>
-        {{- end}}
-      </ul>
+{{- define "curso"}}
+{{- $md := print . "/site.md"}}
+{{- if fileExists $md}}{{html (default "" (index (splitFrontMatter (readFile $md)).Meta "curso"))}}{{end}}
 {{- end}}
+{{- define "href"}}{{range rest (splitList "/" .)}}/{{html (pathEscape .)}}{{end}}/{{end}}
 {{- $cur := trimSuffix "/" (ph "http.request.orig_uri.path")}}
-{{- if not (fileExists $cur)}}{{httpError 404}}{{end}}
+{{- $missing := ph "http.vars.missing"}}
+{{- if and (not $missing) (not (fileExists $cur))}}{{httpError 404}}{{end}}
+{{- $open := list}}
+{{- if and (not $missing) (not $cur)}}
+{{- range listFiles "/"}}
+{{- if hasPrefix "." .}}{{continue}}{{end}}
+{{- $t := print "/" .}}
+{{- if not (fileStat $t).IsDir}}{{continue}}{{end}}
+{{- range listFiles $t}}{{if not (hasPrefix "." .)}}{{if (fileStat (print $t "/" .)).IsDir}}{{$open = append $open (print $t "/" .)}}{{end}}{{end}}{{end}}
+{{- end}}
+{{- if eq (len $open) 1}}{{$cur = index $open 0}}{{end}}
+{{- end}}
 {{- $parts := rest (splitList "/" $cur)}}
 {{- $depth := len $parts}}
 {{- $here := ""}}
 {{- $parent := ""}}
 {{- range $parts}}{{$parent = $here}}{{$here = print $here "/" (pathEscape .)}}{{end}}
-{{- $curso := ""}}
 {{- $turma := ""}}
-{{- if $depth}}{{$curso = print "/" (index $parts 0)}}{{end}}
-{{- if gt $depth 1}}{{$turma = print $curso "/" (index $parts 1)}}{{end}}
+{{- if $depth}}{{$turma = print "/" (index $parts 0)}}{{end}}
 {{- $help := ""}}
-{{- if gt $depth 2}}{{$md := print $curso "/info.md"}}{{if fileExists $md}}{{$help = (splitFrontMatter (readFile $md)).Body}}{{end}}{{end}}
+{{- if gt $depth 1}}{{$md := print $turma "/site.md"}}{{if fileExists $md}}{{$help = (splitFrontMatter (readFile $md)).Body}}{{end}}{{end}}
 <!doctype html>
 <html lang="pt">
   <head>
@@ -50,7 +46,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
     <meta name="color-scheme" content="light dark">
-    <title>{{if $depth}}{{template "label" $cur}}{{else}}Aulas{{end}}</title>
+    <title>{{if $missing}}Página não encontrada{{else if $depth}}{{template "label" $cur}}{{else}}Aulas{{end}}</title>
     <style>
       :root {
         --bg: #f4f7fb;
@@ -58,10 +54,12 @@
         --ink: #14213d;
         --muted: #5b6b85;
         --line: #dbe3ee;
-        --accent: #0b7fd6;
+        --accent: #0868b8;
+        --accent-hover: #075a9f;
         --accent-ink: #ffffff;
-        --ok: #1f9d55;
+        --ok: #177a43;
         --code-bg: #f1f5fa;
+        --tint: #e3eef9;
         --shadow: 0 1px 2px rgb(20 33 61 / 6%), 0 4px 14px rgb(20 33 61 / 6%);
       }
       @media (prefers-color-scheme: dark) {
@@ -72,9 +70,11 @@
           --muted: #9fb0c8;
           --line: #263449;
           --accent: #3aa0f0;
+          --accent-hover: #62b4f2;
           --accent-ink: #06121f;
           --ok: #39c47a;
           --code-bg: #0c1420;
+          --tint: #142a42;
           --shadow: none;
         }
       }
@@ -132,9 +132,7 @@
       .help {
         margin: 0 0 24px;
         padding: 18px 22px;
-        background: var(--card);
-        border: 1px solid var(--line);
-        border-left: 5px solid var(--accent);
+        background: var(--tint);
         border-radius: 14px;
       }
       .help h2 { margin: 0 0 8px; font-size: 1.1rem; }
@@ -155,6 +153,7 @@
       }
       .files { display: grid; gap: 16px; padding: 0; margin: 0; list-style: none; }
       .file {
+        min-width: 0;
         padding: 20px 22px;
         background: var(--card);
         border: 1px solid var(--line);
@@ -163,8 +162,8 @@
       }
       .row { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; justify-content: space-between; }
       .file h2 { margin: 0; font-size: 1.35rem; word-break: break-all; }
+      .file h2 code { font: 700 1.5rem/1.25 ui-monospace, "Cascadia Mono", Consolas, monospace; }
       .class { margin: 2px 0 0; color: var(--muted); font-size: 0.95rem; }
-      .class code { color: var(--ink); font-weight: 700; font-size: 1.05rem; }
       .btn {
         display: inline-flex;
         align-items: center;
@@ -179,8 +178,12 @@
         text-decoration: none;
         cursor: pointer;
       }
-      .btn:hover { filter: brightness(1.08); }
+      .btn:hover { background: var(--accent-hover); }
+      .btn.copy { justify-content: center; min-width: 11em; }
       .btn.done { background: var(--ok); }
+      .next { margin: 0; }
+      .next:not(:empty) { margin-top: 14px; padding: 12px 16px; border-radius: 10px; background: var(--code-bg); }
+      .next code { font: 700 1.05em ui-monospace, "Cascadia Mono", Consolas, monospace; }
       details { margin-top: 14px; }
       summary { color: var(--accent); font-weight: 600; cursor: pointer; }
       pre {
@@ -194,31 +197,44 @@
         tab-size: 4;
       }
       .empty { color: var(--muted); }
-      .curso + .curso { margin-top: 32px; }
-      .curso > h2 { margin: 0 0 12px; font-size: 1.5rem; }
     </style>
   </head>
   <body>
     <main>
-      {{- if not $depth}}
+      {{- if $missing}}
+      <header>
+        <h1>Esta página não existe</h1>
+        <p class="sub">A aula pode já ter acabado, ou o endereço tem um erro. Volta ao início e escolhe a tua turma.</p>
+      </header>
+      <a class="btn" href="/">Ver todas as turmas</a>
+      {{- else if and (not $depth) (not $open)}}
+      <header>
+        <h1>Não há aulas a decorrer</h1>
+        <p class="sub">A aula aparece aqui meia hora antes de começar.</p>
+      </header>
+      {{- else if not $depth}}
       <header>
         <h1>Aulas</h1>
         <p class="sub">Escolhe a tua turma.</p>
       </header>
       {{- $shown := 0}}
-      {{- range sortAlpha (listFiles "/")}}
-      {{- if hasPrefix "." .}}{{continue}}{{end}}
-      {{- $c := print "/" .}}
-      {{- if not (fileStat $c).IsDir}}{{continue}}{{end}}
-      {{- $n := 0}}
-      {{- range listFiles $c}}{{if not (hasPrefix "." .)}}{{if (fileStat (print $c "/" .)).IsDir}}{{$n = add $n 1}}{{end}}{{end}}{{end}}
-      {{- if not $n}}{{continue}}{{end}}
-      {{- $shown = add $shown 1}}
-      <section class="curso">
-        <h2>{{template "label" $c}}</h2>
-        {{template "turmas" $c}}
-      </section>
-      {{- end}}
+      <ul class="grid">
+        {{- range sortAlpha (listFiles "/")}}
+        {{- if hasPrefix "." .}}{{continue}}{{end}}
+        {{- $t := print "/" .}}
+        {{- if not (fileStat $t).IsDir}}{{continue}}{{end}}
+        {{- $shown = add $shown 1}}
+        {{- $n := 0}}
+        {{- range listFiles $t}}{{if not (hasPrefix "." .)}}{{if (fileStat (print $t "/" .)).IsDir}}{{$n = add $n 1}}{{end}}{{end}}{{end}}
+        <li{{if $n}} class="latest"{{end}}>
+          <a href="{{template "href" $t}}">
+            {{- if $n}}<span class="tag">Agora</span>{{end}}
+            <strong>{{template "label" $t}}</strong>
+            <span class="count">{{template "curso" $t}}{{if $n}} - aula a decorrer{{end}}</span>
+          </a>
+        </li>
+        {{- end}}
+      </ul>
       {{- if not $shown}}
       <p class="empty">Ainda não há turmas aqui.</p>
       {{- end}}
@@ -227,24 +243,18 @@
         {{- if eq $depth 1}}
         <a class="back" href="/">← Todas as turmas</a>
         {{- else if eq $depth 2}}
-        <a class="back" href="{{html $parent}}/">← {{template "label" $curso}}</a>
-        {{- else if eq $depth 3}}
         <a class="back" href="{{html $parent}}/">← {{template "label" $turma}}</a>
         {{- else}}
         <a class="back" href="{{html $parent}}/">← Voltar</a>
         {{- end}}
         <h1>{{template "label" $cur}}</h1>
         {{- if eq $depth 1}}
-        <p class="sub">Escolhe a tua turma.</p>
-        {{- else if eq $depth 2}}
-        <p class="sub">{{template "label" $curso}} · Escolhe a aula de hoje.</p>
+        <p class="sub">{{template "curso" $turma}} - Escolhe a aula de hoje.</p>
         {{- else}}
-        <p class="sub">{{template "label" $curso}} · {{template "label" $turma}}</p>
+        <p class="sub">{{template "curso" $turma}} - {{template "label" $turma}}</p>
         {{- end}}
       </header>
       {{- if eq $depth 1}}
-      {{template "turmas" $cur}}
-      {{- else if eq $depth 2}}
       {{- $first := true}}
       {{- $shown := 0}}
       <ul class="grid">
@@ -254,7 +264,7 @@
         {{- if not (fileStat $path).IsDir}}{{continue}}{{end}}
         {{- $shown = add $shown 1}}
         {{- $count := 0}}
-        {{- range listFiles $path}}{{if not (or (hasPrefix "." .) (eq . "info.md"))}}{{$count = add $count 1}}{{end}}{{end}}
+        {{- range listFiles $path}}{{if not (or (hasPrefix "." .) (eq . "site.md"))}}{{$count = add $count 1}}{{end}}{{end}}
         <li{{if $first}} class="latest"{{end}}>
           <a href="{{html $here}}/{{html (pathEscape .)}}/">
             {{- if $first}}<span class="tag">Mais recente</span>{{end}}
@@ -266,7 +276,7 @@
         {{- end}}
       </ul>
       {{- if not $shown}}
-      <p class="empty">Esta turma ainda não tem aulas.</p>
+      <p class="empty">Não há aula agora. A aula aparece aqui meia hora antes de começar.</p>
       {{- end}}
       {{- else}}
       {{- if $help}}
@@ -274,8 +284,8 @@
       {{- end}}
       {{- $shown := 0}}
       <ul class="files">
-        {{- range $i, $n := sortAlpha (listFiles $cur)}}
-        {{- if or (hasPrefix "." $n) (eq $n "info.md")}}{{continue}}{{end}}
+        {{- range $n := sortAlpha (listFiles $cur)}}
+        {{- if or (hasPrefix "." $n) (eq $n "site.md")}}{{continue}}{{end}}
         {{- $path := print $cur "/" $n}}
         {{- $href := html (print $here "/" (pathEscape $n))}}
         {{- $ext := ext $n}}
@@ -291,16 +301,23 @@
         <li class="file">
           <div class="row">
             <div>
-              <h2>{{html $n}}</h2>
               {{- if eq $ext ".java"}}
-              <p class="class">Nome da classe: <code>{{html (trimSuffix ".java" $n)}}</code></p>
+              <h2><code>{{html (trimSuffix ".java" $n)}}</code></h2>
+              <p class="class">Nome da classe - ficheiro {{html $n}}</p>
+              {{- else}}
+              <h2>{{html $n}}</h2>
               {{- end}}
             </div>
-            <button class="btn copy" type="button" data-target="code-{{$i}}">Copiar código</button>
+            <button class="btn copy" type="button">Copiar código</button>
           </div>
+          <p class="next" role="status"></p>
+          <template>
+            {{- if eq $ext ".java"}}<strong>Copiado!</strong> Agora cria a classe <code>{{html (trimSuffix ".java" $n)}}</code> no IntelliJ e cola lá o código.
+            {{- else}}<strong>Copiado!</strong> Agora cola o código no ficheiro <code>{{html $n}}</code>.{{end -}}
+          </template>
           <details>
             <summary>Ver o código</summary>
-            <pre id="code-{{$i}}">{{html (readFile $path)}}</pre>
+            <pre>{{html (readFile $path)}}</pre>
           </details>
         </li>
         {{- else if eq $ext ".md"}}
@@ -322,26 +339,38 @@
       {{- end}}
     </main>
     <script>
+      const reset = (button) => {
+        button.classList.remove("done");
+        button.textContent = "Copiar código";
+        button.closest(".file").querySelector(".next").replaceChildren();
+      };
       document.addEventListener("click", async (event) => {
         const button = event.target.closest("button.copy");
         if (!button) return;
-        const code = document.getElementById(button.dataset.target).textContent;
+        const card = button.closest(".file");
+        const pre = card.querySelector("pre");
+        const next = card.querySelector(".next");
+        let copied = true;
         try {
-          await navigator.clipboard.writeText(code);
+          await navigator.clipboard.writeText(pre.textContent);
         } catch {
           const area = document.createElement("textarea");
-          area.value = code;
+          area.value = pre.textContent;
           document.body.append(area);
           area.select();
-          document.execCommand("copy");
+          copied = document.execCommand("copy");
           area.remove();
         }
-        button.classList.add("done");
-        button.textContent = "Copiado! Agora cola no editor";
-        setTimeout(() => {
-          button.classList.remove("done");
-          button.textContent = "Copiar código";
-        }, 2500);
+        for (const other of document.querySelectorAll("button.copy")) reset(other);
+        if (copied) {
+          button.classList.add("done");
+          button.textContent = "Copiado";
+          next.append(card.querySelector("template").content.cloneNode(true));
+        } else {
+          card.querySelector("details").open = true;
+          getSelection().selectAllChildren(pre);
+          next.textContent = "Não deu para copiar sozinho. O código já está selecionado: carrega em Ctrl + C.";
+        }
       });
     </script>
   </body>

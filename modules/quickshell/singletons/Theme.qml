@@ -6,7 +6,9 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    property var colors: ({})
+    property var loaded: ({})
+    property var preview: null
+    readonly property var colors: preview ?? loaded
     readonly property color accent: colors.accent ?? "#7fa8f5"
     readonly property color success: colors.success ?? "#4ec79b"
     readonly property color warning: colors.warning ?? "#e0a45e"
@@ -40,6 +42,7 @@ Singleton {
     readonly property color ansiBrightWhite: colors.brightWhite ?? "#ffffff"
 
     readonly property string themeMono: colors.mono || "monospace"
+    readonly property string themeSans: colors.sans || "sans-serif"
     readonly property string themeIcons: /Nerd Font/.test(root.themeMono) ? root.themeMono.replace(/Nerd Font( Mono| Propo)?$/, "Nerd Font Propo") : root.themeMono
     readonly property int themeSize: parseInt(colors.size ?? "0") || 14
     readonly property int themeSizeSmall: parseInt(colors.sizeSmall ?? "0") || Math.round(root.themeSize * 0.9)
@@ -50,12 +53,12 @@ Singleton {
         onFileChanged: reload()
         onLoaded: {
             try {
-                root.colors = JSON.parse(text());
+                root.loaded = JSON.parse(text());
             } catch (e) {
-                root.colors = ({});
+                root.loaded = ({});
             }
         }
-        onLoadFailed: root.colors = ({})
+        onLoadFailed: root.loaded = ({})
     }
 
     readonly property string icons: "Material Symbols Rounded"

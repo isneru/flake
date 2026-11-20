@@ -15,11 +15,14 @@
         root * /srv/sharkcoders
 
         @blocked path_regexp /\.
+        # Until 31/10/2026 the classes were under their course (/java/quinta-18h30/...).
+        @old path_regexp old ^/(?:java|renpy|love2d|minecraft)/(.*)$
         @code path *.java *.py *.lua *.rpy
         @file file
 
         route {
           respond @blocked 404
+          redir @old /{re.old.1} 301
           handle @file {
             header @code Content-Type "text/plain; charset=utf-8"
             file_server
@@ -33,11 +36,42 @@
             file_server
           }
         }
+        handle_errors 404 {
+          vars missing true
+          root * ${page}
+          rewrite * /page.html
+          templates {
+            root /srv/sharkcoders
+          }
+          file_server {
+            status 404
+          }
+        }
       '';
 
+      # The site is a folder of symlinks into /srv/sc-turmas that sc-aulas rewrites every
+      # minute from the calendar, so a lesson is only up while it is happening.
       systemd.services.caddy.serviceConfig.BindReadOnlyPaths = [
-        "-/home/neru/sharkcoders/partilha:/srv/sharkcoders"
+        "-/home/neru/.local/state/sc-site:/srv/sharkcoders"
+        "-/home/neru/sharkcoders/turmas:/srv/sc-turmas"
       ];
+
+      systemd.services.sc-aulas = {
+        description = "Open on sc.neru.sh the lesson happening now";
+        serviceConfig = {
+          Type = "oneshot";
+          User = "neru";
+          ExecStart = "${pkgs.python3}/bin/python3 -I ${../../scripts/sc/sc-aulas.py}";
+        };
+      };
+
+      systemd.timers.sc-aulas = {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = "minutely";
+          AccuracySec = "1s";
+        };
+      };
 
       # The `isep` tunnel, Caddy and cloudflared are declared here as well as in isep-site, so
       # either site works without the other. With both, the equal definitions merge.

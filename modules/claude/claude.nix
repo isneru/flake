@@ -14,8 +14,10 @@
       };
       home.file.".claude/skills/readable".source =
         utils.create_symlink "${utils.dotfiles}/claude/readable";
+      home.file.".claude/skills/usage-line".source =
+        utils.create_symlink "${utils.dotfiles}/claude/usage-line";
 
-      neru.commands.render = {
+      system-manager.commands.render = {
         package = pkgs.writeShellApplication {
           name = "readable-render";
           runtimeInputs = with pkgs; [

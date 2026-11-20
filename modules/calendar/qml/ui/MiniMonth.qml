@@ -1,0 +1,123 @@
+import QtQuick
+import QtQuick.Layouts
+import "root:/singletons"
+import "root:/store"
+
+Column {
+    id: root
+
+    property double month: Cal.monthOf(Cal.day)
+    readonly property double first: Cal.monday(root.month)
+    readonly property real cell: width / 7
+
+    function shift(n: int): void {
+        const d = new Date(root.month);
+        d.setMonth(d.getMonth() + n);
+        root.month = d.getTime();
+    }
+
+    Connections {
+        target: Cal
+        function onDayChanged(): void {
+            root.month = Cal.monthOf(Cal.day);
+        }
+    }
+
+    spacing: 2
+
+    RowLayout {
+        width: root.width
+        spacing: 2
+
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: 4
+            text: Qt.formatDateTime(new Date(root.month), "MMMM yyyy")
+            font.family: Style.family
+            font.pixelSize: Style.body
+            font.weight: Font.DemiBold
+            color: Style.text
+        }
+
+        IconButton {
+            glyph: "chevron_left"
+            onActivated: root.shift(-1)
+        }
+
+        IconButton {
+            glyph: "chevron_right"
+            onActivated: root.shift(1)
+        }
+    }
+
+    Row {
+        Repeater {
+            model: ["M", "T", "W", "T", "F", "S", "S"]
+
+            delegate: Text {
+                required property string modelData
+                width: root.cell
+                height: 22
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                text: modelData
+                font.family: Style.family
+                font.pixelSize: Style.tiny
+                color: Style.faint
+            }
+        }
+    }
+
+    Grid {
+        columns: 7
+
+        Repeater {
+            model: 42
+
+            delegate: Rectangle {
+                id: day
+
+                required property int index
+                readonly property double start: Cal.addDays(root.first, day.index)
+                readonly property bool inMonth: new Date(day.start).getMonth() === new Date(root.month).getMonth()
+                readonly property bool today: Cal.midnight(Cal.now) === day.start
+                readonly property bool picked: Cal.view !== "agenda" && Cal.view !== "month" && day.start >= Cal.first && day.start < Cal.last
+                readonly property bool busy: Cal.within(Cal.shown, day.start, Cal.addDays(day.start, 1)).length > 0
+
+                width: root.cell
+                height: 26
+                color: day.picked ? Style.surfaceActive : (hover.hovered ? Style.surfaceHover : "transparent")
+
+                HoverHandler {
+                    id: hover
+                    cursorShape: Qt.PointingHandCursor
+                }
+
+                TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
+                    onTapped: Cal.day = day.start
+                }
+
+                Text {
+                    anchors.centerIn: parent
+                    anchors.verticalCenterOffset: -1
+                    text: new Date(day.start).getDate()
+                    font.family: Style.family
+                    font.pixelSize: Style.small
+                    font.weight: day.today ? Font.Bold : Font.Normal
+                    color: day.today ? Theme.accent : (day.inMonth ? Style.dim : Style.faint)
+                }
+
+                Rectangle {
+                    visible: day.busy
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 3
+                    width: 3
+                    height: 3
+                    color: day.inMonth ? Style.muted : Style.faint
+                }
+            }
+        }
+    }
+}

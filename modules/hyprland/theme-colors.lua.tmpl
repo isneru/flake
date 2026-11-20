@@ -9,20 +9,17 @@ hl.config({
   group = {
     ["col.border_active"] = "{{accent}}",
     ["col.border_inactive"] = "{{border}}",
+    groupbar = {
+      ["col.active"] = "{{accent}}",
+      ["col.inactive"] = "{{bgAlt}}",
+      text_color = "{{bg}}",
+      text_color_inactive = "{{fgDim}}",
+      font_family = "{{mono}}",
+    },
   },
   misc = {
     background_color = "{{bg}}",
   },
 })
 
-return {
-  frame = {
-    col = {
-      active = "rgb({{accentHex}})",
-      rule = "rgb({{fgMutedHex}})",
-      bg = "rgba({{bgHex}}cc)",
-    },
-    font = "{{chrome}}",
-    font_size = {{sizeSmall}},
-  },
-}
+return { accent = "{{accent}}", bgDim = "{{bgDim}}" }

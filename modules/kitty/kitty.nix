@@ -51,7 +51,7 @@
 
     theme-engine.apps.kitty.target = "~/.config/kitty/theme.conf";
     theme-engine.apps.kitty.template = ''
-      font_family {{chrome}}
+      font_family {{mono}}
       font_size {{sizePt}}
 
       background {{bg}}

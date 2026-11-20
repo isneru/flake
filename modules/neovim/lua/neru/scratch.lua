@@ -3,7 +3,13 @@ local M = {}
 local function claim()
 	local buf = vim.api.nvim_get_current_buf()
 	local bo = vim.bo[buf]
-	if bo.buftype ~= "" or not bo.buflisted or bo.modified or vim.api.nvim_buf_get_name(buf) ~= "" then
+	if
+		bo.buftype ~= ""
+		or not bo.buflisted
+		or bo.modified
+		or vim.b[buf].term
+		or vim.api.nvim_buf_get_name(buf) ~= ""
+	then
 		return
 	end
 	if vim.api.nvim_buf_line_count(buf) > 1 or vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] ~= "" then
@@ -25,10 +31,11 @@ local function telescope()
 		local maker = gen(opts)
 		return function(e)
 			local entry = maker(e)
-			if entry and vim.b[entry.bufnr].scratch then
-				entry.value = "scratch"
-				entry.filename = "scratch"
-				entry.ordinal = entry.bufnr .. " : scratch"
+			local name = entry and (vim.b[entry.bufnr].scratch and "scratch" or vim.b[entry.bufnr].term and "term")
+			if name then
+				entry.value = name
+				entry.filename = name
+				entry.ordinal = entry.bufnr .. " : " .. name
 			end
 			return entry
 		end

@@ -42,13 +42,112 @@ local function open(vsplit)
 	end
 end
 
+local diagrams = { "mmd", "mermaid", "puml", "plantuml", "pu", "uml", "iuml", "wsd" }
+
+local images = {
+	"apng",
+	"avif",
+	"bmp",
+	"cur",
+	"dds",
+	"exr",
+	"ff",
+	"gif",
+	"hdr",
+	"heic",
+	"heif",
+	"ico",
+	"j2k",
+	"jfif",
+	"jp2",
+	"jpe",
+	"jpeg",
+	"jpg",
+	"jxl",
+	"pam",
+	"pbm",
+	"pcx",
+	"pfm",
+	"pgm",
+	"png",
+	"pnm",
+	"ppm",
+	"psd",
+	"qoi",
+	"ras",
+	"sgi",
+	"svg",
+	"svgz",
+	"tga",
+	"tif",
+	"tiff",
+	"wbmp",
+	"webp",
+	"xbm",
+	"xcf",
+	"xpm",
+}
+
+local function patterns(exts)
+	return vim.tbl_map(function(ext)
+		return "*." .. ext
+	end, exts)
+end
+
+local function bind(buf)
+	vim.keymap.set("n", "<leader>mo", open(false), { buffer = buf, desc = "Reading mode (overlay)" })
+	vim.keymap.set("n", "<leader>mv", open(true), { buffer = buf, desc = "Reading mode (vsplit)" })
+end
+
 function M.setup()
+	local group = vim.api.nvim_create_augroup("NeruRead", { clear = true })
 	vim.api.nvim_create_autocmd("FileType", {
-		group = vim.api.nvim_create_augroup("NeruRead", { clear = true }),
+		group = group,
 		pattern = "markdown",
 		callback = function(ev)
-			vim.keymap.set("n", "<leader>mo", open(false), { buffer = ev.buf, desc = "Reading mode (overlay)" })
-			vim.keymap.set("n", "<leader>mv", open(true), { buffer = ev.buf, desc = "Reading mode (vsplit)" })
+			bind(ev.buf)
+		end,
+	})
+	vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
+		group = group,
+		pattern = patterns(diagrams),
+		callback = function(ev)
+			bind(ev.buf)
+		end,
+	})
+	vim.api.nvim_create_autocmd("BufReadPost", {
+		group = group,
+		pattern = patterns(images),
+		callback = function(ev)
+			bind(ev.buf)
+			if vim.env.KITTY_LISTEN_ON and #vim.api.nvim_list_uis() > 0 then
+				kitty({ "launch", "--type=overlay", "md-read", ev.match })
+			end
+		end,
+	})
+	vim.api.nvim_create_autocmd("BufReadCmd", {
+		group = group,
+		pattern = "*.pdf",
+		callback = function(ev)
+			if #vim.api.nvim_list_uis() > 0 then
+				vim.system({ "zathura", ev.match }, { detach = true, stdout = false, stderr = false })
+			end
+			vim.schedule(function()
+				if not vim.api.nvim_buf_is_valid(ev.buf) then
+					return
+				end
+				for _, win in ipairs(vim.fn.win_findbuf(ev.buf)) do
+					vim.api.nvim_win_call(win, function()
+						local alt = vim.fn.bufnr("#")
+						if alt > 0 and alt ~= ev.buf and vim.fn.buflisted(alt) == 1 then
+							vim.cmd.buffer(alt)
+						else
+							vim.cmd.enew()
+						end
+					end)
+				end
+				vim.api.nvim_buf_delete(ev.buf, { force = true })
+			end)
 		end,
 	})
 end

@@ -33,6 +33,30 @@ Scope {
         return id < 0 ? root.special !== "" : id === root.activeWs;
     }
 
+    readonly property var columns: {
+        const m = root.mon;
+        if (!m)
+            return [];
+        const left = m.x, right = m.x + m.width / (m.scale || 1);
+        const byX = {};
+        for (const t of Hyprland.toplevels.values) {
+            const o = t.lastIpcObject;
+            if (!o?.at || o.floating || o.workspace?.id !== root.activeWs)
+                continue;
+            const c = byX[o.at[0]] ?? (byX[o.at[0]] = { x: o.at[0], w: o.size[0], addr: o.address, focused: false });
+            c.focused = c.focused || o.focusHistoryID === 0;
+        }
+        return Object.values(byX).sort((a, b) => a.x - b.x)
+            .map(c => Object.assign(c, { shown: c.x + c.w / 2 > left && c.x + c.w / 2 < right }));
+    }
+    readonly property bool scrolled: root.columns.some(c => !c.shown)
+
+    Timer {
+        id: relayout
+        interval: 60
+        onTriggered: Hyprland.refreshToplevels()
+    }
+
     readonly property var battery: BareState.battery
     readonly property int pct: battery ? Math.round(battery.percentage * 100) : -1
     readonly property bool charging: battery?.state === UPowerDeviceState.Charging
@@ -51,27 +75,14 @@ Scope {
 
     property string uptimeText: ""
     property string popKind: ""
-    readonly property bool popOpen: pop.visible
+    readonly property bool popOpen: pop.open
 
     function pick(source) {
-        Quickshell.execDetached(["neru", "pick", source]);
+        PaletteState.show(source);
     }
 
     function popAt(item) {
         return item.mapToItem(null, item.width / 2, 0).x;
-    }
-
-    readonly property bool monitorOpen: popOpen && popKind === "monitor"
-    onMonitorOpenChanged: {
-        const d = monitorOpen ? 1 : -1;
-        Sensors.watchers += d;
-        Sensors.procWatchers += d;
-    }
-    Component.onDestruction: {
-        if (!monitorOpen)
-            return;
-        Sensors.watchers--;
-        Sensors.procWatchers--;
     }
 
     function openPop(kind, x, toggle) {
@@ -81,15 +92,13 @@ Scope {
         }
         root.popKind = kind;
         pop.anchor = x;
-        if (kind === "net")
-            Net.watching = true;
         root.refreshPop();
     }
 
     function refreshPop() {
         if (root.popKind === "clock")
             return;
-        pop.image = root.popKind === "qr" && Net.qrPath ? "file://" + Net.qrPath : "";
+        pop.image = "";
         pop.lines = root.linesFor(root.popKind);
     }
 
@@ -99,48 +108,6 @@ Scope {
 
     function linesFor(kind) {
         switch (kind) {
-        case "weather": {
-            if (!Weather.configured)
-                return ["no location set, pick one in the weather menu"];
-            if (!Weather.ready)
-                return [Weather.error || "loading the forecast"];
-            const c = Weather.current;
-            return [
-                Weather.place,
-                `${Weather.temp} ${Weather.info.label.toLowerCase()}, feels like ${Math.round(c.feels)}°`,
-                `wind ${Math.round(c.wind)} km/h, humidity ${c.humidity}%`,
-                Weather.hourly.slice(0, 6).map(h => `${Weather.hourLabel(h.time)} ${Math.round(h.temp)}°`).join("  ")
-            ].concat(Weather.daily.slice(0, 5).map(d => `${Weather.dayLabel(d.date).padEnd(10)} ${String(Math.round(d.min)).padStart(3)}° to ${String(Math.round(d.max)).padStart(3)}°  ${Weather.codeInfo(d.code, true).label.toLowerCase()}`));
-        }
-        case "monitor":
-            return [
-                `cpu ${Sensors.cpu}%  ram ${Sensors.ram}%  disk ${Sensors.disk}%  temp ${Sensors.temp}°C`,
-                `net down ${Sensors.netDown.toFixed(2)} MB/s  up ${Sensors.netUp.toFixed(2)} MB/s`
-            ].concat(Sensors.procs.slice(0, 5).map(p => `${String(p.name).slice(0, 18).padEnd(18)} ${String(p.cpu).padStart(5)}%  ${String(p.mem).padStart(5)} MB`))
-                .concat([`up ${Sensors.uptime}  hyprland ${Sensors.hyprland}  kernel ${Sensors.kernel}`]);
-        case "battery": {
-            const b = root.battery;
-            if (!b)
-                return ["no battery"];
-            const state = root.charging
-                ? "charging" + (BareState.mins(b.timeToFull) ? ", " + BareState.mins(b.timeToFull) + " to full" : "")
-                : (b.state === UPowerDeviceState.FullyCharged ? "fully charged"
-                    : "on battery" + (BareState.mins(b.timeToEmpty) ? ", " + BareState.mins(b.timeToEmpty) + " left" : ""));
-            const profile = ({ [PowerProfile.PowerSaver]: "power saver", [PowerProfile.Balanced]: "balanced", [PowerProfile.Performance]: "performance" })[PowerProfiles.profile] ?? "unknown";
-            return [
-                `${root.pct}%, ${state}`,
-                `${Math.abs(b.changeRate ?? 0).toFixed(1)} W ${root.charging ? "charge" : "draw"}, profile ${profile}`,
-                `${b.nativePath || "battery"}: ${(b.energy ?? 0).toFixed(1)} of ${(b.energyCapacity ?? 0).toFixed(1)} Wh`,
-                BareState.batteryHealth()
-            ].filter(l => l !== "");
-        }
-        case "net":
-            return [
-                `${Net.iface || "no route"}  down ${Net.fmtRate(Net.rxRate)}  up ${Net.fmtRate(Net.txRate)}`,
-                Net.pinging ? "ping running" : (Net.pingMs >= 0 ? `ping ${Net.pingMs} ms, ${Net.pingLoss}% loss` : "ping not run"),
-                Net.testing ? "speed test running" : (Net.downMbps > 0 ? `download ${Net.downMbps.toFixed(1)} Mb/s` : "speed test not run"),
-                `dns ${Net.dns || "unknown"}` + (Net.dnsBusy ? `, switching to ${Net.dnsBusy.toLowerCase()}` : "")
-            ];
         case "downloads":
             if (!Downloads.count)
                 return ["no downloads"];
@@ -148,10 +115,6 @@ Scope {
                 + (d.total > 0 ? Math.floor(100 * d.done / d.total) + "%" : Downloads.fmtBytes(d.done ?? 0))
                 + (d.speed > 0 ? `  ${Downloads.fmtBytes(d.speed)}/s` : "")
                 + (d.eta !== null && d.eta !== undefined ? `  ${root.eta(d.eta)} left` : ""));
-        case "qr":
-            if (Net.qrError)
-                return [Net.qrError];
-            return Net.qrPath ? [`scan to join "${BareState.ssid}"`] : ["making the code"];
         }
         return [kind];
     }
@@ -168,10 +131,6 @@ Scope {
         function onVisibleChanged(): void {
             if (pop.visible)
                 return;
-            if (root.popKind === "net")
-                Net.watching = false;
-            if (root.popKind === "qr")
-                Net.clearQr();
             root.popKind = "";
         }
     }
@@ -211,6 +170,8 @@ Scope {
     Connections {
         target: Hyprland
         function onRawEvent(event): void {
+            if (["activewindowv2", "openwindow", "closewindow", "movewindowv2", "changefloatingmode", "workspacev2", "fullscreen"].includes(event.name))
+                relayout.restart();
             if (event.name !== "activespecialv2")
                 return;
             const args = event.parse(3);
@@ -230,6 +191,12 @@ Scope {
         modelData: root.modelData
         rightInset: status.width + 8
         room: bar.width - left.width - status.width - 16
+    }
+
+    Dock {
+        id: dock
+        modelData: root.modelData
+        barDrag: drop.containsDrag
     }
 
     PanelWindow {
@@ -261,13 +228,11 @@ Scope {
         DropArea {
             id: drop
             anchors.fill: parent
-            onEntered: drag => drag.accepted = drag.hasUrls
-            onDropped: drop => {
-                if (!drop.hasUrls)
-                    return;
-                drop.acceptProposedAction();
-                Shelf.add(drop.urls);
+            onEntered: drag => {
+                drag.accepted = drag.hasUrls || drag.hasText;
+                dock.describe(drag);
             }
+            onDropped: drop => drop.accepted = false
         }
 
         TextMetrics {
@@ -285,72 +250,112 @@ Scope {
             anchors.topMargin: 1
             anchors.bottom: parent.bottom
 
-            Repeater {
-                model: root.spaces
-                Seg {
-                    required property var modelData
-                    readonly property bool here: modelData.id === root.activeWs && root.special === ""
-                    text: here ? `[${modelData.id}]` : ` ${modelData.id} `
-                    fg: here ? Theme.accent : (modelData.toplevels.values.length ? Theme.fg : Theme.fgMuted)
-                    onClicked: Hyprland.dispatch(`hl.dsp.focus{ workspace = ${modelData.id} }`)
+            Item {
+                id: picker
+                readonly property int cap: 3
+                readonly property int mid: Math.floor(cap / 2)
+                readonly property real cellW: Math.round(barCell.advanceWidth * 3) + 16
+                readonly property int at: {
+                    const i = root.spaces.findIndex(w => w.id === root.activeWs);
+                    return i >= 0 ? i : root.spaces.length;
+                }
+                readonly property int target: Math.max(0, Math.min(at - mid, root.spaces.length - cap))
+                readonly property int restCell: at - target
+                property real pos: target
+                property real slot: restCell
+
+                function fade(c) {
+                    const out = c < 0 ? -c : Math.max(0, c - (cap - 1));
+                    return Math.max(0, 1 - out * 1.6) * Math.max(0.3, 1 - Math.abs(c - slot) * 0.25);
+                }
+
+                width: Math.max(1, Math.min(cap, root.spaces.length - pos)) * cellW
+                height: parent.height
+                clip: true
+
+                Behavior on pos {
+                    NumberAnimation {
+                        duration: Math.min(420, 170 + 60 * Math.abs(picker.target - picker.pos))
+                        easing.type: Motion.curve
+                    }
+                }
+                Behavior on slot {
+                    NumberAnimation { duration: Motion.morph; easing.type: Motion.curve }
+                }
+
+                Repeater {
+                    id: spaceSegs
+                    model: root.spaces
+                    Seg {
+                        required property var modelData
+                        required property int index
+                        readonly property bool here: modelData.id === root.activeWs && root.special === ""
+                        readonly property real c: index - picker.pos
+                        x: Math.round(c * picker.cellW + (picker.cellW - width) / 2)
+                        opacity: picker.fade(c)
+                        visible: opacity > 0
+                        text: ` ${modelData.id} `
+                        fg: here ? Theme.accent : (modelData.toplevels.values.length ? Theme.fg : Theme.fgMuted)
+                        onClicked: Hyprland.dispatch(`hl.dsp.focus{ workspace = ${modelData.id} }`)
+                    }
                 }
             }
 
             Seg {
+                animated: false
                 text: root.title ? root.title.slice(0, 72) : ""
                 fg: Theme.fgDim
-                visible: root.title !== "" && !root.qute && !root.yazi && !root.nvim
+                shown: root.title !== "" && !root.qute && !root.yazi && !root.nvim
                 onClicked: root.pick("windows")
             }
 
             Seg {
-                readonly property bool block: Qute.mode !== "normal" && Qute.mode !== "command"
-                visible: root.qute
-                tight: true
-                minChars: block ? 0 : 4
-                text: Qute.modeCode
-                fg: block ? Theme.bg : Qute.mode === "normal" ? Theme.fgMuted : "transparent"
-                fill: block ? Qute.modeColor : "transparent"
-                interactive: block
+                animated: false
+                shown: root.qute
+                richText: true
+                minChars: 6
+                text: `<b>${Qute.modeName}</b>`
+                fg: Qute.modeColor
+                interactive: Qute.mode !== "normal"
                 onClicked: Qute.send(":mode-leave")
             }
 
             Seg {
-                visible: root.qute
-                tight: true
+                animated: false
+                shown: root.qute
                 richText: true
-                text: `[<font color="${Qute.state.back ? Theme.fg : Theme.fgMuted}">&lt;</font>`
+                text: `<font color="${Qute.state.back ? Theme.fg : Theme.fgMuted}">&lt;</font>`
                 interactive: Qute.state.back === true
                 onClicked: Qute.send(":back")
             }
 
             Seg {
-                visible: root.qute
-                tight: true
+                animated: false
+                shown: root.qute
                 richText: true
-                text: `<font color="${Qute.state.forward ? Theme.fg : Theme.fgMuted}">&gt;</font>]`
+                text: `<font color="${Qute.state.forward ? Theme.fg : Theme.fgMuted}">&gt;</font>`
                 interactive: Qute.state.forward === true
                 onClicked: Qute.send(":forward")
             }
 
             Seg {
-                visible: root.qute
-                tight: true
+                animated: false
+                shown: root.qute
                 text: Qute.scrollLabel
                 onClicked: Qute.send(Qute.scroll <= 0 ? ":scroll-to-perc" : ":scroll-to-perc 0")
             }
 
             Seg {
-                visible: root.qute
-                tight: true
-                minChars: 3 + 2 * String(Qute.state.tabs ?? 0).length
-                text: `[${Qute.state.tab ?? 0}/${Qute.state.tabs ?? 0}]`
+                animated: false
+                shown: root.qute
+                minChars: 1 + 2 * String(Qute.state.tabs ?? 0).length
+                text: `${Qute.state.tab ?? 0}/${Qute.state.tabs ?? 0}`
                 onClicked: Qute.send(":cmd-set-text -s :tab-select")
             }
 
             Seg {
-                visible: root.qute && Qute.url !== ""
-                tight: true
+                animated: false
+                shown: root.qute && Qute.url !== ""
                 text: Qute.elide(Qute.url, 64)
                 fg: Qute.urlColor
                 buttons: Qt.LeftButton | Qt.RightButton
@@ -358,79 +363,80 @@ Scope {
             }
 
             Seg {
-                visible: root.qute && Qute.state.private === true
-                tight: true
-                text: "[private]"
+                animated: false
+                shown: root.qute && Qute.state.private === true
+                text: "private"
                 fg: Theme.accent
                 interactive: false
             }
 
             Seg {
-                visible: root.qute && Qute.match !== null
-                tight: true
-                minChars: Qute.match ? 9 + 2 * String(Qute.match[1]).length : 0
-                text: Qute.match ? `[match ${Qute.match[0]}/${Qute.match[1]}]` : ""
+                animated: false
+                shown: root.qute && Qute.match !== null
+                minChars: Qute.match ? 7 + 2 * String(Qute.match[1]).length : 0
+                text: Qute.match ? `match ${Qute.match[0]}/${Qute.match[1]}` : ""
                 buttons: Qt.LeftButton | Qt.RightButton
                 onClicked: button => Qute.send(button === Qt.RightButton ? ":search-prev" : ":search-next")
             }
 
             Seg {
-                visible: root.qute && Qute.loading
-                tight: true
-                minChars: 11
-                text: `[load ${Qute.state.progress ?? 0}%]`
+                animated: false
+                shown: root.qute && Qute.loading
+                minChars: 9
+                text: `load ${Qute.state.progress ?? 0}%`
                 fg: Theme.accent
                 onClicked: Qute.send(":stop")
             }
 
             Seg {
-                visible: root.qute && Qute.keys !== ""
-                tight: true
-                text: `[${Qute.keys}]`
+                animated: false
+                shown: root.qute && Qute.keys !== ""
+                text: Qute.keys
                 onClicked: Qute.send(":clear-keychain")
             }
 
             Seg {
-                visible: root.yazi
-                tight: true
-                minChars: 3 + 2 * String(Yazi.files).length
-                text: `[${Math.min(Yazi.cursor + 1, Yazi.files)}/${Yazi.files}]`
+                animated: false
+                shown: root.yazi
+                minChars: 1 + 2 * String(Yazi.files).length
+                text: `${Math.min(Yazi.cursor + 1, Yazi.files)}/${Yazi.files}`
                 interactive: false
             }
 
             Seg {
-                visible: root.yazi
-                tight: true
+                animated: false
+                shown: root.yazi
                 text: Yazi.percentLabel
                 onClicked: Yazi.send("arrow", Yazi.cursor === 0 ? "bot" : "top")
             }
 
             Seg {
-                visible: root.yazi && Yazi.permRich !== ""
-                tight: true
+                animated: false
+                shown: root.yazi && Yazi.permRich !== ""
                 richText: true
                 text: Yazi.permRich
                 interactive: false
             }
 
             Seg {
-                visible: root.yazi && (Yazi.state.size ?? "") !== ""
-                tight: true
-                minChars: 8
-                text: `[${Yazi.state.size}]`
+                animated: false
+                shown: root.yazi && (Yazi.state.size ?? "") !== ""
+                minChars: 6
+                text: Yazi.state.size ?? ""
                 interactive: false
             }
 
             Seg {
-                visible: root.yazi && (Yazi.state.name ?? "") !== ""
-                tight: true
+                animated: false
+                shown: root.yazi && (Yazi.state.name ?? "") !== ""
                 text: Qute.elide(Yazi.state.name ?? "", 64)
                 buttons: Qt.LeftButton | Qt.RightButton
                 onClicked: button => button === Qt.RightButton ? Yazi.send("copy", "path") : Yazi.send("rename", "--cursor=before_ext")
             }
 
             Seg {
-                visible: root.yazi && Yazi.mode !== "normal"
+                animated: false
+                shown: root.yazi && Yazi.mode !== "normal"
                 tight: true
                 text: Yazi.mode.toUpperCase()
                 fg: Theme.bg
@@ -439,15 +445,16 @@ Scope {
             }
 
             Seg {
-                visible: root.yazi && Yazi.tasks > 0
-                tight: true
-                text: `[${Yazi.state.percent !== undefined ? Yazi.state.percent + "%, " : ""}${Yazi.tasks} left]`
+                animated: false
+                shown: root.yazi && Yazi.tasks > 0
+                text: `${Yazi.state.percent !== undefined ? Yazi.state.percent + "%, " : ""}${Yazi.tasks} left`
                 fg: (Yazi.state.failed ?? 0) > 0 ? Theme.ansiRed : Theme.accent
                 onClicked: Yazi.send("tasks:show")
             }
 
             Seg {
-                visible: root.nvimStatus
+                animated: false
+                shown: root.nvimStatus
                 richText: true
                 text: `<b>${Nvim.mode}</b>`
                 fg: Nvim.modeColor
@@ -456,14 +463,16 @@ Scope {
             }
 
             Seg {
-                visible: root.nvimStatus && (Nvim.state.branch ?? "") !== ""
+                animated: false
+                shown: root.nvimStatus && (Nvim.state.branch ?? "") !== ""
                 text: Nvim.state.branch ?? ""
                 fg: Nvim.modeColor
                 interactive: false
             }
 
             Seg {
-                visible: root.nvimStatus
+                animated: false
+                shown: root.nvimStatus
                 text: Nvim.state.diagnostics ?? ""
                 fg: Nvim.modeColor
                 buttons: Qt.LeftButton | Qt.RightButton
@@ -471,7 +480,8 @@ Scope {
             }
 
             Seg {
-                visible: root.nvimStatus && (Nvim.state.search ?? "") !== ""
+                animated: false
+                shown: root.nvimStatus && (Nvim.state.search ?? "") !== ""
                 text: Nvim.state.search ?? ""
                 fg: Theme.fgDim
                 buttons: Qt.LeftButton | Qt.RightButton
@@ -479,7 +489,8 @@ Scope {
             }
 
             Seg {
-                visible: root.nvimStatus
+                animated: false
+                shown: root.nvimStatus
                 minChars: 11 + String(Nvim.state.lines ?? 0).length
                 text: Nvim.state.position ?? ""
                 fg: Theme.fgDim
@@ -489,8 +500,9 @@ Scope {
             Repeater {
                 model: ["indent", "encoding", "eol", "language", "formatter"]
                 Seg {
+                    animated: false
                     required property string modelData
-                    visible: root.nvimStatus && (Nvim.state[modelData] ?? "") !== ""
+                    shown: root.nvimStatus && (Nvim.state[modelData] ?? "") !== ""
                     text: Nvim.state[modelData] ?? ""
                     fg: Theme.fgDim
                     interactive: false
@@ -498,8 +510,9 @@ Scope {
             }
 
             Seg {
+                animated: false
                 id: nvimRow
-                visible: root.nvim && Nvim.row !== null
+                shown: root.nvim && Nvim.row !== null
                 html: true
                 text: Nvim.rich(Math.max(8, Math.floor((bar.width - status.width - 16 - nvimRow.x - nvimRow.pad * 2) / barCell.advanceWidth)))
                 interactive: Nvim.row?.cursor === null
@@ -513,7 +526,31 @@ Scope {
             height: parent.height
             visible: clawd.visible
             cursorShape: Qt.PointingHandCursor
-            onClicked: mouse => clawd.clickAt(mouse.x)
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: mouse => mouse.button === Qt.RightButton ? clawd.dismissAt(mouse.x) : clawd.clickAt(mouse.x)
+        }
+
+        Rectangle {
+            readonly property Item seg: {
+                for (let i = 0; i < spaceSegs.count; i++) {
+                    const it = spaceSegs.itemAt(i);
+                    if (it && it.here)
+                        return it;
+                }
+                return null;
+            }
+            visible: !!seg
+            x: seg ? left.x + picker.x + picker.restCell * picker.cellW + Math.round((picker.cellW - seg.width) / 2) + seg.pad : 0
+            width: seg ? seg.width - seg.pad * 2 : 0
+            height: 2
+            color: Theme.accent
+
+            Behavior on x {
+                NumberAnimation { duration: Motion.morph; easing.type: Motion.curve }
+            }
+            Behavior on width {
+                NumberAnimation { duration: Motion.morph; easing.type: Motion.curve }
+            }
         }
 
         Row {
@@ -525,38 +562,54 @@ Scope {
             anchors.bottom: parent.bottom
 
             Seg {
-                visible: BareState.recording
-                text: `[rec ${BareState.fmt(BareState.recElapsed)}]`
+                shown: BareState.recording
+                text: `rec ${BareState.fmt(BareState.recElapsed)}`
                 fg: Theme.ansiRed
-                onClicked: Quickshell.execDetached(["neru", "rec"])
+                onClicked: Quickshell.execDetached(["system-manager", "rec"])
             }
 
             Seg {
-                visible: LocalSend.running !== null
-                text: LocalSend.running ? `[${LocalSend.running.dir === "in" ? "recv" : "send"} ${Math.floor(100 * LocalSend.running.sent / Math.max(1, LocalSend.running.total))}%]` : ""
-                fg: Theme.accent
-                onClicked: root.pick("send")
+                readonly property var run: LocalSend.running
+                readonly property var got: LocalSend.arrival?.files ?? []
+                shown: text !== ""
+                text: run ? `${run.dir === "in" ? "receiving" : "sending"} ${Math.floor(100 * run.sent / Math.max(1, run.total))}%`
+                    : LocalSend.waiting ? `waiting for ${LocalSend.waiting.peer}`
+                    : LocalSend.unseen ? `received ${got.length === 1 ? got[0].name : got.length + " files"}` : ""
+                fg: !run && LocalSend.waiting ? Theme.fgMuted : Theme.accent
+                buttons: Qt.LeftButton | Qt.RightButton
+                onClicked: button => {
+                    if (button === Qt.RightButton && LocalSend.unseen && !run)
+                        LocalSend.unseen = false;
+                    else
+                        LocalSend.openStrip();
+                }
             }
 
             Seg {
-                visible: Discord.call
-                text: ""
+                shown: Discord.call
+                text: "vc"
                 fg: Discord.speaking ? Theme.accent : Theme.fgMuted
                 interactive: false
             }
 
             Seg {
                 id: dlSeg
-                visible: Downloads.count > 0
-                text: `[dl ${Downloads.label}]`
+                keepsPop: true
+                shown: Downloads.count > 0
+                text: `downloading ${Downloads.label}`
                 fg: Theme.accent
-                onClicked: root.openPop("downloads", root.popAt(dlSeg), true)
+                onHoveredChanged: {
+                    if (hovered)
+                        root.openPop("downloads", root.popAt(dlSeg), false);
+                    else if (root.popKind === "downloads")
+                        pop.close();
+                }
             }
 
             Seg {
                 id: agendaSeg
-                visible: Agenda.flash && !!Agenda.nextEvent
-                text: `[${Agenda.nextEvent?.short ?? Agenda.nextEvent?.title ?? ""} ${Agenda.minutesTo}m]`
+                shown: Agenda.flash && !!Agenda.nextEvent
+                text: `${Agenda.nextEvent?.short ?? Agenda.nextEvent?.title ?? ""} in ${Agenda.minutesTo}m`
                 fg: Agenda.nextEvent?.color ?? Theme.accent
                 onClicked: root.pick("calendar")
 
@@ -570,42 +623,53 @@ Scope {
             }
 
             Seg {
-                visible: Countdown.active
-                text: `[${Countdown.title.toLowerCase()} ${Countdown.label}${Countdown.paused ? " paused" : ""}]`
+                shown: Countdown.active
+                text: `${Countdown.title.toLowerCase()} ${Countdown.label}${Countdown.paused ? " paused" : ""}`
                 fg: Countdown.paused ? Theme.fgMuted : Theme.accent
                 onClicked: root.pick("timer")
             }
 
             Seg {
-                visible: Audio.muted
-                text: "[muted]"
+                shown: Audio.muted
+                text: "muted"
                 fg: Theme.ansiYellow
                 onClicked: Audio.toggleMute()
             }
 
             Seg {
-                visible: BareState.dnd
-                text: "[dnd]"
+                shown: BareState.dnd
+                text: "dnd"
                 fg: Theme.ansiRed
                 onClicked: BareState.toggle("dnd")
             }
 
             Seg {
-                visible: NightLight.enabled
-                text: "[night]"
+                shown: NightLight.enabled
+                text: "night light"
                 fg: Theme.ansiMagenta
                 onClicked: BareState.toggle("night")
             }
 
             Seg {
-                id: weatherSeg
-                visible: Weather.ready
+                shown: Weather.ready
                 text: `${Weather.temp} ${Weather.info.label.toLowerCase()}`
-                fg: root.popOpen && root.popKind === "weather" ? Theme.accent : Theme.fg
-                onClicked: root.openPop("weather", root.popAt(weatherSeg), true)
+                onClicked: root.pick("weather")
+            }
+
+            Repeater {
+                model: ["headset", "mouse"]
+                Seg {
+                    required property string modelData
+                    readonly property var dev: Peripherals[modelData]
+                    shown: !!dev
+                    text: dev ? `${modelData}:${dev.charging ? "+" : ""}${dev.level}%` : `${modelData}:00%`
+                    fg: !dev || dev.asleep ? Theme.fgMuted : dev.level <= 15 && !dev.charging ? Theme.ansiRed : Theme.fg
+                    onClicked: Peripherals.refresh()
+                }
             }
 
             Seg {
+                shown: !(root.pct >= 99 && root.battery?.state !== UPowerDeviceState.Discharging)
                 text: root.pct < 0 ? "no batt" : `${root.charging ? "+" : ""}${root.pct}%`
                 fg: root.batteryFg
                 onClicked: root.pick("power")
@@ -619,13 +683,15 @@ Scope {
 
             Seg {
                 id: clock
+                keepsPop: true
                 property string now: ""
                 text: now
                 fg: root.popOpen && root.popKind === "clock" ? Theme.accent : Theme.fg
 
-                onClicked: {
-                    if (root.popOpen && root.popKind === "clock") {
-                        pop.close();
+                onHoveredChanged: {
+                    if (!hovered) {
+                        if (root.popKind === "clock")
+                            pop.close();
                         return;
                     }
                     root.popKind = "clock";
@@ -635,7 +701,7 @@ Scope {
                 }
 
                 function tick() {
-                    clock.now = Qt.formatDateTime(new Date(), "HH:mm");
+                    clock.now = Qt.formatDateTime(new Date(), "dd/MM HH:mm");
                     if (root.popOpen && root.popKind === "clock")
                         root.agenda();
                 }

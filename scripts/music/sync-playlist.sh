@@ -1,4 +1,4 @@
-: "${MUSIC_DIR:=$HOME/music}"
+: "${MUSIC_DIR:=$HOME/media/music}"
 : "${PLAYLIST_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/mpd/playlists}"
 
 state_dir="$MUSIC_DIR/.archive"
@@ -9,7 +9,7 @@ usage() {
 sync-playlist [--browser SPEC] <name> [url]
 sync-playlist [--browser SPEC] --all
 
-  <name>          folder under ~/music and the MPD playlist name
+  <name>          folder under ~/media/music and the MPD playlist name
   [url]           remembered after the first run, so later syncs omit it
   --all           re-sync every playlist that has been synced before
   --browser SPEC  yt-dlp --cookies-from-browser spec; remembered
@@ -46,6 +46,11 @@ detect_browsers() {
     esac
     printf '%s\t%s\n' "$label" "$spec"
   done
+
+  root="${XDG_DATA_HOME:-$HOME/.local/share}/vela/webengine"
+  if [ -e "$root/Cookies" ]; then
+    printf '%s\t%s\n' "vela" "chromium:$root"
+  fi
 
   root="${XDG_DATA_HOME:-$HOME/.local/share}/qutebrowser/webengine"
   if [ -e "$root/Cookies" ]; then

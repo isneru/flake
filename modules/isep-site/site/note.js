@@ -2,7 +2,8 @@ import { md } from "/.site/md.js"
 const src = document.getElementById("src")
 src.parentElement.innerHTML = md.render(src.textContent)
 const toc = document.getElementById("toc")
-const headings = [...document.querySelectorAll("article :is(h1, h2, h3, h4)")]
+const outline = toc.querySelector("details")
+const headings = [...document.querySelectorAll("article :is(h1, h2, h3, h4, h5)")]
 if (headings.length > 1) {
   const top = Math.min(...headings.map((h) => Number(h.tagName[1])))
   const links = headings.map((h) => {
@@ -21,16 +22,34 @@ if (headings.length > 1) {
     a.style.setProperty("--depth", Number(h.tagName[1]) - top)
     return a
   })
-  toc.append(...links)
+  outline.append(...links)
   toc.hidden = false
+  const narrow = matchMedia("(max-width: 80rem)")
+  const fit = () => (outline.open = !narrow.matches)
+  narrow.addEventListener("change", fit)
+  fit()
+  outline.firstElementChild.addEventListener("click", (e) => narrow.matches || e.preventDefault())
+  outline.addEventListener("click", (e) => narrow.matches && e.target.closest("a") && (outline.open = false))
+  let current = -1
+  const follow = () => {
+    const box = toc.getBoundingClientRect()
+    const row = links[current].getBoundingClientRect()
+    const head = narrow.matches ? outline.firstElementChild.offsetHeight : 0
+    if (row.top < box.top + head) toc.scrollTop -= box.top + head - row.top
+    else if (row.bottom > box.bottom) toc.scrollTop += row.bottom - box.bottom
+  }
   const spy = () => {
     const end = innerHeight + scrollY >= document.documentElement.scrollHeight - 2
-    const i = end ? headings.length - 1 : headings.findLastIndex((h) => h.getBoundingClientRect().top <= 40)
+    const i = Math.max(end ? headings.length - 1 : headings.findLastIndex((h) => h.getBoundingClientRect().top <= 40), 0)
+    if (i === current) return
+    current = i
     for (const [j, a] of links.entries()) {
-      if (j === Math.max(i, 0)) a.setAttribute("aria-current", "location")
+      if (j === i) a.setAttribute("aria-current", "location")
       else a.removeAttribute("aria-current")
     }
+    if (outline.open) follow()
   }
+  outline.addEventListener("toggle", () => outline.open && follow())
   addEventListener("scroll", spy, { passive: true })
   spy()
   if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView()
@@ -53,7 +72,7 @@ if (diagrams.length) {
     theme: "base",
     themeVariables: {
       darkMode: v("color-scheme") === "dark",
-      fontFamily: `${v("--mono")}, monospace`,
+      fontFamily: `${v("--sans")}, sans-serif`,
       background: v("--bg"),
       primaryColor: v("--raise"),
       primaryTextColor: v("--fg"),

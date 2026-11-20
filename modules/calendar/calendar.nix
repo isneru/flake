@@ -1,12 +1,14 @@
-{ ... }:
+{ inputs, ... }:
 {
   flake.modules.nixos.calendar = {
     sops.secrets.gcal-service-account.owner = "neru";
   };
 
   flake.modules.homeManager.calendar =
-    { lib, pkgs, ... }:
+    { pkgs, utils, ... }:
     let
+      quickshell = inputs.quickshell.packages.${pkgs.stdenv.hostPlatform.system}.default;
+
       gcal = pkgs.writeShellApplication {
         name = "gcal";
         runtimeInputs = [
@@ -14,6 +16,16 @@
           pkgs.python3
         ];
         text = ''exec python3 ${../../scripts/calendar/gcal.py} "$@"'';
+      };
+      deadline = pkgs.writeShellApplication {
+        name = "deadline";
+        runtimeInputs = with pkgs; [
+          coreutils
+          findutils
+          gawk
+          gnused
+        ];
+        text = builtins.readFile ../../scripts/calendar/deadline.sh;
       };
       watch = pkgs.writeShellApplication {
         name = "gcal-watch";
@@ -23,21 +35,54 @@
         ];
         text = builtins.readFile ../../scripts/calendar/watch.sh;
       };
+      app = pkgs.writeShellApplication {
+        name = "calendar-app";
+        runtimeInputs = [
+          # keep-sorted start
+          pkgs.hyprland
+          quickshell
+          # keep-sorted end
+        ];
+        text = builtins.readFile ../../scripts/calendar/calendar-app.sh;
+      };
     in
     {
-      neru.commands.cal = {
+      system-manager.commands.cal = {
         package = gcal;
         desc = "Google Calendar sync, add and remove";
       };
 
+      system-manager.commands.deadline = {
+        package = deadline;
+        desc = "course deadlines: list, parse a due date, add, open";
+      };
+
       xdg.configFile = {
-        "bare/pick/deadlines.sh".source = pkgs.writeTextFile {
-          name = "deadlines.sh";
-          text = builtins.readFile ../../scripts/calendar/deadlines.sh;
-          checkPhase = "${lib.getExe pkgs.shellcheck} -s bash -e SC2154 $target";
-        };
-        "hypr/extra.lua".text =
-          ''bind({ MOD, "SHIFT" }, "D", hl.dsp.exec_cmd("neru pick deadlines"), { group = "SHELL", desc = "Course deadlines" })'';
+        "hypr/extra.lua".text = ''
+          bind({ MOD, "SHIFT" }, "D", hl.dsp.exec_cmd("quickshell ipc call palette open deadlines"), { group = "SHELL", desc = "Course deadlines" })
+          bind(MOD, "C", hl.dsp.exec_cmd("${app}/bin/calendar-app"), { group = "SHELL", desc = "Calendar" })
+          table.insert(blur, "calendar")
+        '';
+        "quickshell/calendar/shell.qml".source =
+          utils.create_symlink "${utils.dotfiles}/calendar/qml/shell.qml";
+        "quickshell/calendar/store".source = utils.create_symlink "${utils.dotfiles}/calendar/qml/store";
+        "quickshell/calendar/ui".source = utils.create_symlink "${utils.dotfiles}/calendar/qml/ui";
+        "quickshell/calendar/components".source =
+          utils.create_symlink "${utils.dotfiles}/quickshell/components";
+        "quickshell/calendar/singletons".source =
+          utils.create_symlink "${utils.dotfiles}/quickshell/singletons";
+      };
+
+      xdg.desktopEntries.calendar = {
+        name = "Calendar";
+        genericName = "Google Calendar";
+        exec = "${app}/bin/calendar-app";
+        icon = "x-office-calendar";
+        terminal = false;
+        categories = [
+          "Office"
+          "Calendar"
+        ];
       };
 
       systemd.user.services.gcal-sync = {

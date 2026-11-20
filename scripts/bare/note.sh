@@ -11,21 +11,32 @@ grouped() {
   done
 }
 
+books() {
+  local courses others
+  courses=$(grouped)
+  others=$(dirs "$notes" | grep -vxF -f <(printf '%s\n' "${groups[@]}" "$courses") || true)
+  printf '%s\n%s\n' "$courses" "$others" | sed '/^$/d'
+}
+
+if [ "${1:-}" = --books ]; then
+  books
+  exit 0
+fi
+listing=""
+if [ "${1:-}" = --topics ]; then
+  listing=1
+  shift
+fi
+
 home=""
 book=${1:-}
+topic=${2:-}
 if [ "${book#/}" != "$book" ]; then
   home=$book
   book=${book##*/}
 elif [ -z "$book" ]; then
-  courses=$(grouped)
-  others=$(dirs "$notes" | grep -vxF -f <(printf '%s\n' "${groups[@]}" "$courses") || true)
-  books=$(printf '%s\n%s\n' "$courses" "$others" | sed '/^$/d')
-
-  if [ -n "$books" ]; then
-    book=$(printf '%s\n' "$books" | bare-menu -c -p "notebook: " -l 20) || exit 0
-  else
-    book=$(bare-menu -p "notebook: " -l 0 </dev/null) || exit 0
-  fi
+  echo "usage: note --books | --topics <book> | <book> <topic>" >&2
+  exit 1
 fi
 book=$(slug "$book")
 [ -n "$book" ] || exit 0
@@ -43,10 +54,13 @@ else
 fi
 
 existing=$(find -L "$root" -type f -name '*.md' ! -path '*/.*' -printf '%T@\t%P\n' 2>/dev/null | sort -rn | cut -f2 | sed 's/\.md$//' || true)
-if [ -n "$existing" ]; then
-  topic=$(printf '%s\n' "$existing" | bare-menu -c -p "$book topic: " -l 20) || exit 0
-else
-  topic=$(bare-menu -p "$book topic: " -l 0 </dev/null) || exit 0
+if [ -n "$listing" ]; then
+  printf '%s\n' "$existing" | sed '/^$/d'
+  exit 0
+fi
+if [ -z "$topic" ]; then
+  printf '%s\n' "$existing" | sed '/^$/d'
+  exit 0
 fi
 if [ -n "$topic" ] && [ -f "$root/$topic.md" ]; then
   exec kitty --directory "$home" -e nvim + "$root/$topic.md"
@@ -54,7 +68,7 @@ fi
 name=$(slug "$topic")
 [ -n "$name" ] || exit 0
 
-dir="$root/$(date +%F)"
+dir="$root/$(date +%d.%m.%Y)"
 file="$dir/$name.md"
 mkdir -p "$dir"
 [ -e "$file" ] || printf '# %s\n\n' "$(printf '%s' "$topic" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')" >"$file"

@@ -11,11 +11,11 @@ Singleton {
     readonly property int barHeight: barFont + 12
     readonly property int barIcon: Math.round(barFont * 0.8)
 
-    property bool soft: false
+    property bool solid: false
     readonly property int radius: 0
 
     function alpha(c, a) {
-        return Theme.alpha(c, soft ? 1 : a);
+        return Theme.alpha(c, solid ? 1 : a);
     }
 
     signal popRequested(string kind)
@@ -24,20 +24,20 @@ Singleton {
     property bool overview: false
 
     function current() {
-        return soft ? "soft" : "flat";
+        return solid ? "solid" : "flat";
     }
 
     function set(v) {
-        if (v === soft)
+        if (v === solid)
             return;
-        soft = v;
+        solid = v;
         applier.running = false;
-        applier.command = ["neru", "look", current()];
+        applier.command = ["system-manager", "look", current()];
         applier.running = true;
     }
 
     function toggle() {
-        set(!soft);
+        set(!solid);
     }
 
     Process { id: applier }
@@ -46,6 +46,6 @@ Singleton {
         path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/quickshell/look`
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: root.soft = text().trim() === "soft"
+        onLoaded: root.solid = text().trim() === "solid"
     }
 }

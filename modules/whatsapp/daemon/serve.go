@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -72,6 +73,7 @@ func (a *App) do(ctx context.Context, req request) (string, error) {
 		return "", a.sendFile(ctx, chat, req.Path, req.As, req.Quote)
 	case "open":
 		go a.prefetch(context.Background(), chat.String())
+		go a.membersOf(context.Background(), chat)
 		return "", a.markRead(ctx, chat)
 	case "fetch":
 		return a.fetch(ctx, chat.String(), req.ID)
@@ -94,9 +96,16 @@ func (a *App) send(ctx context.Context, chat types.JID, text, quoteID string) er
 	if err := a.record(chat, id, "text", text, "", "", 0, "", quoteSender, quoteText); err != nil {
 		return err
 	}
-	msg := &waE2E.Message{Conversation: proto.String(text)}
+	wire, mentioned := a.mentions(ctx, chat, text)
+	if len(mentioned) > 0 {
+		if quote == nil {
+			quote = &waE2E.ContextInfo{}
+		}
+		quote.MentionedJID = mentioned
+	}
+	msg := &waE2E.Message{Conversation: proto.String(wire)}
 	if quote != nil {
-		msg = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text), ContextInfo: quote}}
+		msg = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(wire), ContextInfo: quote}}
 	}
 	return a.deliver(ctx, chat, id, msg)
 }
@@ -293,6 +302,15 @@ func (a *App) fetch(ctx context.Context, chat, id string) (string, error) {
 	return path, nil
 }
 
+func downloadDir() string {
+	out, err := exec.Command("xdg-user-dir", "DOWNLOAD").Output()
+	dir := strings.TrimSpace(string(out))
+	if err != nil || dir == "" || dir == home() {
+		return filepath.Join(home(), "Downloads")
+	}
+	return dir
+}
+
 func (a *App) save(ctx context.Context, chat, id string) (string, error) {
 	path, err := a.fetch(ctx, chat, id)
 	if err != nil {
@@ -302,7 +320,7 @@ func (a *App) save(ctx context.Context, chat, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(home(), "Downloads")
+	dir := downloadDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}

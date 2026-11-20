@@ -23,6 +23,38 @@ Item {
 
     readonly property bool linked: Chats.state !== "logged-out" && (Chats.state !== "" || Chats.chats.length > 0)
 
+    readonly property var token: {
+        const pos = input.cursorPosition;
+        const m = input.text.slice(0, pos).match(/(?:^|[\s(])@([^@\n]{0,40})$/);
+        return m ? {
+            start: pos - m[1].length - 1,
+            query: m[1].toLowerCase()
+        } : null;
+    }
+    readonly property var matches: {
+        if (!root.token)
+            return [];
+        const q = root.token.query;
+        const digits = /^\+?\d+$/.test(q) ? q.replace("+", "") : "";
+        const hits = Chats.members.filter(m => m.name.toLowerCase().includes(q) || (digits && m.number.includes(digits)));
+        return hits.filter(m => m.name.toLowerCase().startsWith(q)).concat(hits.filter(m => !m.name.toLowerCase().startsWith(q)));
+    }
+    property int dismissed: -1
+    property int choice: 0
+    readonly property bool tagging: input.activeFocus && root.matches.length > 0 && root.token.start !== root.dismissed
+
+    onTokenChanged: if (!root.token)
+        root.dismissed = -1
+    onMatchesChanged: root.choice = 0
+
+    function tag(m): void {
+        const start = root.token.start;
+        const s = `@${m.name} `;
+        input.remove(start, input.cursorPosition);
+        input.insert(start, s);
+        input.cursorPosition = start + s.length;
+    }
+
     Connections {
         target: Chats
         function onJidChanged(): void {
@@ -34,6 +66,10 @@ Item {
         }
         function onTextPaste(): void {
             input.paste();
+        }
+        function onUnsent(jid: string, text: string): void {
+            if (jid === Chats.jid && input.text === "")
+                input.text = text;
         }
         function onAttachmentsChanged(): void {
             if (Chats.attachments.length)
@@ -53,8 +89,8 @@ Item {
 
             Empty {
                 glyph: root.linked ? "forum" : "link_off"
-                title: !Chats.ready ? "" : root.linked ? "No chat open" : "Not linked"
-                detail: root.linked ? "Pick a chat on the left, or / to search" : "Link this computer as a WhatsApp device"
+                title: !Chats.ready ? "" : root.linked ? "No chats yet" : "Not linked"
+                detail: root.linked ? "" : "Link this computer as a WhatsApp device"
             }
 
             Rectangle {
@@ -72,7 +108,7 @@ Item {
 
                 TapHandler {
                     gesturePolicy: TapHandler.ReleaseWithinBounds
-                    onTapped: Quickshell.execDetached(["kitty", "--title", "WhatsApp login", "-e", "neru", "whatsapp", "login"])
+                    onTapped: Quickshell.execDetached(["kitty", "--title", "WhatsApp login", "-e", "system-manager", "whatsapp", "login"])
                 }
 
                 Text {
@@ -99,6 +135,12 @@ Item {
             Layout.leftMargin: 18
             Layout.rightMargin: 12
             spacing: 10
+
+            IconButton {
+                visible: !Chats.sidebar
+                glyph: "left_panel_open"
+                onActivated: Chats.sidebar = true
+            }
 
             Icon {
                 text: Chats.chat && Chats.chat.group ? "group" : "person"
@@ -252,6 +294,68 @@ Item {
             }
         }
 
+        ListView {
+            id: tags
+            visible: root.tagging
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(count, 5) * 32
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: root.tagging ? root.matches : []
+            currentIndex: root.choice
+            onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+
+            delegate: Rectangle {
+                id: tagRow
+
+                required property var modelData
+                required property int index
+
+                readonly property bool chosen: tagRow.index === root.choice
+
+                width: tags.width
+                height: 32
+                color: tagRow.chosen ? Theme.accent : tagHover.hovered ? Style.surfaceHover : Theme.bgDim
+
+                HoverHandler {
+                    id: tagHover
+                    cursorShape: Qt.PointingHandCursor
+                }
+
+                TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
+                    onTapped: root.tag(tagRow.modelData)
+                }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 18
+                    anchors.rightMargin: 18
+                    spacing: 10
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: `@${tagRow.modelData.name}`
+                        elide: Text.ElideRight
+                        font.family: Style.family
+                        font.pixelSize: Style.body
+                        font.weight: Font.Medium
+                        color: tagRow.chosen ? Style.onAccent : Style.text
+                    }
+
+                    Text {
+                        visible: !!tagRow.modelData.number && tagRow.modelData.name !== `+${tagRow.modelData.number}`
+                        Layout.maximumWidth: tags.width / 3
+                        text: `+${tagRow.modelData.number}`
+                        elide: Text.ElideLeft
+                        font.family: Style.family
+                        font.pixelSize: Style.small
+                        color: tagRow.chosen ? Style.onAccent : Style.muted
+                    }
+                }
+            }
+        }
+
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(input.contentHeight, 120) + 24
@@ -293,6 +397,22 @@ Item {
                     }
 
                     Keys.onPressed: event => {
+                        if (root.tagging) {
+                            const n = root.matches.length;
+                            event.accepted = true;
+                            if (event.key === Qt.Key_Down || (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)))
+                                root.choice = (root.choice + 1) % n;
+                            else if (event.key === Qt.Key_Up || (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)))
+                                root.choice = (root.choice - 1 + n) % n;
+                            else if (event.key === Qt.Key_Tab || ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)))
+                                root.tag(root.matches[root.choice]);
+                            else if (event.key === Qt.Key_Escape)
+                                root.dismissed = root.token.start;
+                            else
+                                event.accepted = false;
+                            if (event.accepted)
+                                return;
+                        }
                         if (event.key === Qt.Key_Escape) {
                             root.leave();
                             event.accepted = true;
@@ -308,7 +428,7 @@ Item {
                     Text {
                         anchors.fill: parent
                         visible: !input.text
-                        text: input.activeFocus ? "Message · Enter to send, Shift+Enter for a new line" : "i to write · o to attach a file · r to reply"
+                        text: input.activeFocus ? "Message - Enter to send, Shift+Enter for a new line" : "i to write, o to attach a file, r to reply"
                         font: input.font
                         color: Style.faint
                     }
@@ -385,7 +505,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    text: Chats.attachments.length > 1 ? `Send to ${Chats.chat ? Chats.chat.name : ""} · ${Chats.attachments.length} files` : `Send to ${Chats.chat ? Chats.chat.name : ""}`
+                    text: Chats.attachments.length > 1 ? `Send to ${Chats.chat ? Chats.chat.name : ""} - ${Chats.attachments.length} files` : `Send to ${Chats.chat ? Chats.chat.name : ""}`
                     elide: Text.ElideRight
                     font.family: Style.family
                     font.pixelSize: Style.row
@@ -463,7 +583,7 @@ Item {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: `${choice.modelData.label} · ${choice.modelData.key}`
+                                text: `${choice.modelData.label} - ${choice.modelData.key}`
                                 font.family: Style.family
                                 font.pixelSize: Style.body
                                 font.weight: Font.Medium

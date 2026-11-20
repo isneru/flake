@@ -39,7 +39,7 @@ describe('claude-mascot bar', () => {
     const clock = mock.clock(on, { now: 1_000_000 })
     const published = () => {
       const last = writes.at(-1)
-      expect(last?.path).toBe('/run/user/1000/claude-mascot/s1.json')
+      expect(last?.path).toMatch(/^\/run\/user\/1000\/claude-mascot\/s1-\w+\.json$/)
       return JSON.parse(last?.text ?? '{}')
     }
     let finishRead = () => {}
@@ -100,10 +100,13 @@ describe('claude-mascot bar', () => {
 
   test('wears the colour the bar gave its session', async ($, on) => {
     const writes: { path: string; text: string }[] = []
-    const tints = JSON.stringify({ s1: { body: '#7fa8f5', shade: '#58749f' } })
-    engine(on, writes, { '/run/user/1000/claude-mascot/.tints': tints })
+    const files: Record<string, string> = {}
+    engine(on, writes, files)
     const clock = mock.clock(on, { now: 1_000_000 })
     await $.session.start(SESSION)
+    await clock.advance(300)
+    const id = writes.at(-1)!.path.split('/').at(-1)!.replace(/\.json$/, '')
+    files['/run/user/1000/claude-mascot/.tints'] = JSON.stringify({ [id]: { body: '#7fa8f5', shade: '#58749f' } })
     await clock.advance(1200)
 
     const pixels: number[] = JSON.parse(writes.at(-1)!.text).pixels

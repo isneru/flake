@@ -11,7 +11,6 @@
           # keep-sorted start
           pkgs.libnotify
           pkgs.python3
-          pkgs.qutebrowser
           # keep-sorted end
         ];
         text = ''exec python3 ${./moodle.py} "$@"'';
@@ -30,7 +29,7 @@
       };
     in
     {
-      neru.commands.moodle = {
+      system-manager.commands.moodle = {
         package = cli;
         desc = "Moodle login, sync and course mirror";
       };

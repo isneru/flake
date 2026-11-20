@@ -1,0 +1,39 @@
+[colors]
+bg = "#100f0f"
+bgDim = "#0a0a0a"
+bgAlt = "#282726"
+border = "#403e3c"
+fg = "#cecdc3"
+fgDim = "#878580"
+fgMuted = "#6f6e69"
+
+accent = "#da702c"
+error = "#d14d41"
+warning = "#d0a215"
+success = "#879a39"
+info = "#4385be"
+
+black = "#343331"
+brightBlack = "#575653"
+red = "#af3029"
+brightRed = "#d14d41"
+green = "#66800b"
+brightGreen = "#879a39"
+yellow = "#ad8301"
+brightYellow = "#d0a215"
+blue = "#205ea6"
+brightBlue = "#4385be"
+magenta = "#a02f6f"
+brightMagenta = "#ce5d97"
+cyan = "#24837b"
+brightCyan = "#3aa99f"
+white = "#878580"
+brightWhite = "#cecdc3"
+
+[fonts]
+mono = "GeistMono Nerd Font Mono"
+size = 18
+sizeUi = 11
+
+[ui]
+radius = 0

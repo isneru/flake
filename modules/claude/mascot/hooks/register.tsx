@@ -1,5 +1,6 @@
-import type { EngineInterface, Register, TurnStepChunk } from 'claude-code'
+import { atom, read, update, type EngineInterface, type Register, type TurnStepChunk } from 'claude-code'
 
+import type { Instance } from '../types'
 import { drawMiniScene, recolor, type Scene, type Tint } from './scene'
 
 type Family = 'read' | 'edit' | 'bash' | 'web' | 'agent' | 'ask' | 'other'
@@ -10,6 +11,8 @@ const TICK_MS = 150
 const SETTLE_MS = 4000
 const SLEEP_AFTER_MS = 10 * 60_000
 const HEARTBEAT_MS = 1000
+
+const instance = atom({ plugin: 'mascot', key: 'instance' } as const, '')
 
 const IDLE: Activity = { kind: 'idle' }
 const WAITING: Activity = { kind: 'waiting' }
@@ -143,7 +146,8 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const runtimeDir = await $.env.get('XDG_RUNTIME_DIR')
     if (runtimeDir) {
-      bar.id = await $.session.id()
+      await update($, instance, (held: Instance) => held || Math.random().toString(36).slice(2, 10))
+      bar.id = `${await $.session.id()}-${await read($, instance)}`
       bar.path = `${runtimeDir}/claude-mascot/${bar.id}.json`
       bar.tintsPath = `${runtimeDir}/claude-mascot/.tints`
       const [pid, window] = [await $.env.get('KITTY_PID'), await $.env.get('KITTY_WINDOW_ID')]

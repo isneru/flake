@@ -10,27 +10,30 @@ const C = {
   h1Fg: '#ffff87',
   h1Bg: '#5f5fff',
   heading: '#00afff',
-  code: '#ff5f5f',
-  codeBg: '#303030',
+  code: 'ansi256(2)',
+  block: 'ansi256(234)',
   link: '#00af87',
   url: '#585858',
   math: '#d7afff',
   rule: '#585858',
   quote: '#808080',
   bullet: '#00afff',
+  todo: 'ansi256(245)',
+  done: 'ansi256(2)',
 }
 
 type Kind = 'math' | 'plantuml' | 'mermaid'
 
-type Block =
+type Block = (
   | { type: 'heading'; level: number; text: string }
   | { type: 'para'; text: string }
   | { type: 'code'; lang: string; src: string }
   | { type: 'visual'; kind: Kind; src: string }
   | { type: 'quote'; blocks: Block[] }
-  | { type: 'list'; ordered: boolean; start: number; items: Block[][] }
+  | { type: 'list'; ordered: boolean; start: number; items: Block[][]; itemAt: number[] }
   | { type: 'table'; raw: string; align: string[]; header: string[]; rows: string[][] }
   | { type: 'hr' }
+) & { at?: number }
 
 type Span = {
   text: string
@@ -48,6 +51,7 @@ const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/
 const HR = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/
 const QUOTE = /^\s{0,3}>\s?/
 const LIST = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/
+const TASK = /^\[([ xX])\]\s+/
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 
 const indentOf = (line: string) => line.length - line.trimStart().length
@@ -64,8 +68,53 @@ const startsBlock = (line: string) => {
     || LIST.test(line) || t.startsWith('$$') || t.startsWith('\\[') || t.startsWith('@startuml')
 }
 
+const startsTable = (lines: string[], i: number) =>
+  lines[i].includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]) && lines[i + 1].includes('-')
+
 const splitRow = (line: string) =>
   line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map(c => c.trim())
+
+function wrapSpans(list: Span[], width: number): Span[][] {
+  const words: { gap?: Span; pieces: Span[] }[] = [{ pieces: [] }]
+  for (const s of list) {
+    s.text.split(' ').forEach((part, k) => {
+      if (k) words.push({ gap: s, pieces: [] })
+      if (part) words[words.length - 1].pieces.push({ ...s, text: part })
+    })
+  }
+  const lines: Span[][] = []
+  let line: Span[] = []
+  let used = 0
+  const flush = () => {
+    lines.push(line)
+    line = []
+    used = 0
+  }
+  for (const { gap, pieces } of words) {
+    const size = pieces.reduce((sum, p) => sum + p.text.length, 0)
+    if (!size) continue
+    if (line.length && used + 1 + size > width) flush()
+    if (line.length) {
+      line.push({ ...(gap ?? {}), text: ' ' })
+      used++
+    }
+    for (const p of pieces) {
+      let text = p.text
+      while (used + text.length > width) {
+        const cut = width - used
+        if (cut) line.push({ ...p, text: text.slice(0, cut) })
+        flush()
+        text = text.slice(cut)
+      }
+      if (text) {
+        line.push({ ...p, text })
+        used += text.length
+      }
+    }
+  }
+  lines.push(line)
+  return lines
+}
 
 function untilClose(lines: string[], i: number, open: string, close: string) {
   const first = lines[i].trim().slice(open.length)
@@ -87,10 +136,13 @@ function untilClose(lines: string[], i: number, open: string, close: string) {
 function parseBlocks(lines: string[]): Block[] {
   const out: Block[] = []
   let i = 0
+  let at = 0
+  const push = (b: Block) => out.push({ ...b, at })
   while (i < lines.length) {
     const line = lines[i]
     const t = line.trim()
     if (!t) { i++; continue }
+    at = i
 
     const fence = FENCE.exec(line)
     if (fence) {
@@ -101,7 +153,7 @@ function parseBlocks(lines: string[]): Block[] {
       const lang = fence[2].toLowerCase()
       const kind = visualKind(lang)
       const src = body.join('\n')
-      out.push(kind && isClosed ? { type: 'visual', kind, src } : { type: 'code', lang, src })
+      push(kind && isClosed ? { type: 'visual', kind, src } : { type: 'code', lang, src })
       i = j + 1
       continue
     }
@@ -109,7 +161,7 @@ function parseBlocks(lines: string[]): Block[] {
     if (t.startsWith('@startuml')) {
       const j = lines.findIndex((l, k) => k > i && l.trim().startsWith('@enduml'))
       if (j !== -1) {
-        out.push({ type: 'visual', kind: 'plantuml', src: lines.slice(i, j + 1).join('\n') })
+        push({ type: 'visual', kind: 'plantuml', src: lines.slice(i, j + 1).join('\n') })
         i = j + 1
         continue
       }
@@ -118,28 +170,28 @@ function parseBlocks(lines: string[]): Block[] {
     const delims = t.startsWith('$$') ? ['$$', '$$'] : t.startsWith('\\[') ? ['\\[', '\\]'] : undefined
     const math = delims && untilClose(lines, i, delims[0], delims[1])
     if (math && math.src.trim()) {
-      out.push({ type: 'visual', kind: 'math', src: math.src.trim() })
+      push({ type: 'visual', kind: 'math', src: math.src.trim() })
       i = math.next
       continue
     }
 
     const heading = HEADING.exec(line)
     if (heading) {
-      out.push({ type: 'heading', level: heading[1].length, text: heading[2] })
+      push({ type: 'heading', level: heading[1].length, text: heading[2] })
       i++
       continue
     }
 
-    if (HR.test(line)) { out.push({ type: 'hr' }); i++; continue }
+    if (HR.test(line)) { push({ type: 'hr' }); i++; continue }
 
     if (QUOTE.test(line)) {
       const body: string[] = []
       while (i < lines.length && QUOTE.test(lines[i])) body.push(lines[i++].replace(QUOTE, ''))
-      out.push({ type: 'quote', blocks: parseBlocks(body) })
+      push({ type: 'quote', blocks: parseBlocks(body) })
       continue
     }
 
-    if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]) && lines[i + 1].includes('-')) {
+    if (startsTable(lines, i)) {
       const start = i
       const header = splitRow(line)
       const align = splitRow(lines[i + 1]).map(c =>
@@ -147,7 +199,7 @@ function parseBlocks(lines: string[]): Block[] {
       const rows: string[][] = []
       i += 2
       while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(splitRow(lines[i++]))
-      out.push({ type: 'table', raw: lines.slice(start, i).join('\n'), align, header, rows })
+      push({ type: 'table', raw: lines.slice(start, i).join('\n'), align, header, rows })
       continue
     }
 
@@ -156,6 +208,7 @@ function parseBlocks(lines: string[]): Block[] {
       const base = indentOf(line)
       const ordered = /\d/.test(item[2])
       const items: string[][] = []
+      const itemAt: number[] = []
       let cur: string[] = []
       let contentIndent = 0
       while (i < lines.length) {
@@ -164,6 +217,7 @@ function parseBlocks(lines: string[]): Block[] {
         if (m && indentOf(l) === base) {
           cur = [m[3]]
           items.push(cur)
+          itemAt.push(i)
           contentIndent = m[1].length + m[2].length + 1
         } else if (!l.trim()) {
           const nextLine = lines[i + 1]
@@ -172,21 +226,21 @@ function parseBlocks(lines: string[]): Block[] {
           cur.push('')
         } else if (indentOf(l) > base) {
           cur.push(l.slice(Math.min(contentIndent, indentOf(l))))
-        } else if (lines[i - 1]?.trim() && !startsBlock(l)) {
+        } else if (lines[i - 1]?.trim() && !startsBlock(l) && !startsTable(lines, i)) {
           cur.push(l.trim())
         } else {
           break
         }
         i++
       }
-      out.push({ type: 'list', ordered, start: ordered ? parseInt(item[2], 10) : 1, items: items.map(parseBlocks) })
+      push({ type: 'list', ordered, start: ordered ? parseInt(item[2], 10) : 1, items: items.map(parseBlocks), itemAt })
       continue
     }
 
     const body = [t]
     i++
-    while (i < lines.length && lines[i].trim() && !startsBlock(lines[i])) body.push(lines[i++].trim())
-    out.push({ type: 'para', text: body.join(' ') })
+    while (i < lines.length && lines[i].trim() && !startsBlock(lines[i]) && !startsTable(lines, i)) body.push(lines[i++].trim())
+    push({ type: 'para', text: body.join(' ') })
   }
   return out
 }
@@ -225,6 +279,86 @@ function parseInline(text: string, style: Omit<Span, 'text'> = {}): Span[] {
 
 const plain = (text: string) => parseInline(text).map(s => s.text).join('')
 
+const letters = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
+
+const shown = (b: Block): string => {
+  switch (b.type) {
+    case 'heading':
+    case 'para':
+      return plain(b.text)
+    case 'code':
+      return b.src
+    case 'quote':
+      return b.blocks.map(shown).join('')
+    case 'list':
+      return b.items.map((item, k) => listItem(b, item, k)).join('')
+    case 'table':
+      return [b.header, ...b.rows].map(r => r.map(plain).join('')).join('')
+    default:
+      return ''
+  }
+}
+
+const listItem = (b: Extract<Block, { type: 'list' }>, item: Block[], k: number) =>
+  (b.ordered ? String(b.start + k) : '')
+  + item.map((c, j) => j === 0 && c.type === 'para' ? plain(c.text.replace(TASK, '')) : shown(c)).join('')
+
+type Unit = { sig: string; from: number; to: number; head?: number; cells?: string[]; code?: string }
+
+const fits = (u: Unit, line: string) =>
+  u.cells && line.includes('│')
+    ? line.split('│').map(letters).every(f => !f || u.cells!.some(c => c.includes(f)))
+    : u.sig.includes(letters(line))
+
+const tableUnit = (from: number, row: string[], head?: number): Unit => {
+  const cells = row.map(c => letters(plain(c)))
+  return { sig: cells.join(''), cells, from, to: from + (head === undefined ? 2 : 1), head }
+}
+
+export function sourceOf(text: string, selected: string): string | undefined {
+  const lines = text.split('\n')
+  const trim = (from: number, to: number) => {
+    while (to > from + 1 && !lines[to - 1].trim()) to--
+    return to
+  }
+  const blocks = parseBlocks(lines)
+  const units: Unit[] = blocks.flatMap((b, n): Unit[] => {
+    const from = b.at ?? 0
+    const to = trim(from, blocks[n + 1]?.at ?? lines.length)
+    if (b.type === 'table') {
+      return [tableUnit(from, b.header), ...b.rows.map((r, k) => tableUnit(from + 2 + k, r, from))]
+    }
+    if (b.type === 'list') {
+      return b.items.map((item, k) => ({
+        sig: letters(listItem(b, item, k)),
+        from: b.itemAt[k],
+        to: trim(b.itemAt[k], b.itemAt[k + 1] ?? to),
+      }))
+    }
+    return [{ sig: letters(shown(b)), from, to, code: b.type === 'code' ? b.src : undefined }]
+  })
+  const drawn = selected.split('\n').filter(line => letters(line))
+  const walk = (start: number) => {
+    let k = start
+    for (const line of drawn) {
+      while (k < units.length && !fits(units[k], line)) k++
+      if (k === units.length) return undefined
+    }
+    return k
+  }
+  const start = drawn.length ? units.findIndex((u, k) => fits(u, drawn[0]) && walk(k) !== undefined) : -1
+  if (start === -1) return undefined
+  const first = units[start]
+  const last = units[walk(start)!]
+  if (first === last && letters(selected).length < first.sig.length) return undefined
+  if (first === last && first.code !== undefined) {
+    const rows = selected.split('\n')
+    if (rows[0].trim() && rows[rows.length - 1].trim()) return first.code
+  }
+  const head = first.head === undefined ? [] : lines.slice(first.head, first.head + 2)
+  return [...head, ...lines.slice(first.from, last.to)].join('\n')
+}
+
 const pending = new Set<string>()
 const failed = new Map<string, string>()
 let cache: { dir: string; version: string } | undefined
@@ -244,7 +378,7 @@ async function renderCache($: EngineInterface) {
   if (!cache) {
     const runtime = await $.env.get('XDG_RUNTIME_DIR')
     const renderer = await $.process
-      .run(['sh', '-c', 'readlink -f "$(command -v neru)"'], { timeoutMs: 5_000 })
+      .run(['sh', '-c', 'readlink -f "$(command -v system-manager)"'], { timeoutMs: 5_000 })
       .catch(() => undefined)
     cache = { dir: `${runtime || '/tmp'}/claude-readable`, version: renderer?.stdout?.trim() ?? '' }
   }
@@ -259,7 +393,7 @@ function schedule($: EngineInterface, key: string, kind: Kind, src: string, colo
       const { dir } = await renderCache($)
       await $.fs.write(`${dir}/${key}.src`, src)
       const run = await $.process.run(
-        ['neru', 'render', kind, `${dir}/${key}.src`, `${dir}/${key}.png`, color],
+        ['system-manager', 'render', kind, `${dir}/${key}.src`, `${dir}/${key}.png`, color],
         { timeoutMs: 60_000 },
       )
       if (run.exitCode === 0) {
@@ -281,6 +415,30 @@ export const register: Register = (on, options) => {
   const cellW = Number(options.cellWidthPx) || 10
   const cellH = Number(options.cellHeightPx) || 21
   const mathColor = String(options.mathColor || '#e4e4e4')
+  const sources = new Map<string, string>()
+
+  on('session.start', async ($, e, next) => {
+    const result = await next(e)
+    let seen: string | undefined
+    let changedAt = 0
+    let markdown: string | undefined
+    $.clock.every(250, async () => {
+      const selection = await $.ui.selection()
+      const key = selection && `${selection.requestId}\0${selection.text}`
+      if (key !== seen) {
+        seen = key
+        changedAt = Date.now()
+        const text = selection?.requestId && sources.get(selection.requestId)
+        markdown = text ? sourceOf(text, selection.text) : undefined
+        return
+      }
+      if (!selection || !markdown || markdown === selection.text || Date.now() - changedAt > 10_000) return
+      const clip = await $.process.run(['wl-paste', '-n'], { timeoutMs: 1_000 })
+      if (clip.stdout === markdown || letters(clip.stdout) !== letters(selection.text)) return
+      await $.ui.copy({ text: markdown, surface: 'terminal' })
+    })
+    return result
+  })
 
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
@@ -298,6 +456,7 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.isSummary) return next(e)
+    sources.set(e.requestId, e.props.text)
     const { Box, Text, Code, Markdown, Image } = $.ui.resolve(e)
     await read($, renders)
     const width = Math.max(20, (e.viewport?.columns ?? 80) - 4)
@@ -306,7 +465,6 @@ export const register: Register = (on, options) => {
       list.map(s => (
         <Text
           color={s.code ? C.code : s.math ? C.math : s.link ? C.link : s.url ? C.url : base.color}
-          backgroundColor={s.code ? C.codeBg : undefined}
           bold={s.bold || base.bold}
           italic={s.italic || s.math}
           strikethrough={s.strike}
@@ -317,21 +475,15 @@ export const register: Register = (on, options) => {
       ))
 
     const codeBlock = (src: string, lang: string, room: number) => {
+      const inner = Math.max(1, room - 4)
       const lines = (src || ' ').replace(/\t/g, '    ').split('\n').flatMap(line => {
         const chunks: string[] = []
-        for (let k = 0; k < line.length; k += room) chunks.push(line.slice(k, k + room))
+        for (let k = 0; k < line.length; k += inner) chunks.push(line.slice(k, k + inner))
         return chunks.length ? chunks : ['']
       })
-      const label = lang && lang.length + 6 <= room ? lang : ''
       return (
-        <Box flexDirection="column" width={room}>
-          <Text color={C.rule}>
-            {label ? '─ ' : ''}
-            {label ? <Text color={C.heading}>{label}</Text> : ''}
-            {(label ? ' ' : '') + '─'.repeat(room - (label ? label.length + 3 : 0))}
-          </Text>
+        <Box flexDirection="column" width={room} paddingX={2} paddingY={1} backgroundColor={C.block}>
           <Code source={lines.join('\n')} language={lang || undefined} wrap="truncate-end" />
-          <Text color={C.rule}>{'─'.repeat(room)}</Text>
         </Box>
       )
     }
@@ -368,32 +520,51 @@ export const register: Register = (on, options) => {
 
     const table = (b: Extract<Block, { type: 'table' }>, room: number) => {
       const cells = [b.header, ...b.rows].map(r => b.header.map((_, k) => parseInline(r[k] ?? '')))
-      const widths = b.header.map((_, k) => Math.max(3, ...cells.map(r => r[k].map(s => s.text).join('').length)))
-      if (widths.reduce((sum, w) => sum + w + 3, 1) > room) return <Markdown text={b.raw} />
+      const flat = (c: Span[]) => c.map(s => s.text).join('')
+      const widths = b.header.map((_, k) => Math.max(3, ...cells.map(r => flat(r[k]).length)))
+      const space = room - 3 * widths.length - 1
+      if (space < 3 * widths.length) return <Markdown text={b.raw} />
+      const floor = b.header.map((_, k) =>
+        Math.max(3, ...cells.flatMap(r => flat(r[k]).split(/\s+/).map(word => word.length))))
+      while (widths.reduce((sum, w) => sum + w, 0) > space) {
+        const k = widths.reduce((best, w, j) => {
+          const rank = (i: number) => [widths[i] > floor[i] ? 1 : 0, widths[i]]
+          const [a, x] = rank(j)
+          const [c, y] = rank(best)
+          return a > c || (a === c && x > y) ? j : best
+        }, 0)
+        widths[k]--
+      }
       const line = (l: string, m: string, r: string) => (
         <Text color={C.rule}>{l + widths.map(w => '─'.repeat(w + 2)).join(m) + r}</Text>
       )
-      const row = (r: Span[][], isHeader: boolean) => (
-        <Text wrap="truncate">
-          {r.flatMap((c, k) => {
-            const gap = widths[k] - c.map(s => s.text).join('').length
-            const left = b.align[k] === 'right' ? gap : b.align[k] === 'center' ? Math.floor(gap / 2) : 0
-            return [
-              <Text color={C.rule}>{k === 0 ? '│ ' : ' │ '}</Text>,
-              ' '.repeat(left),
-              ...spans(c, { bold: isHeader }),
-              ' '.repeat(gap - left),
-            ]
-          })}
-          <Text color={C.rule}> │</Text>
-        </Text>
-      )
+      const row = (r: Span[][], isHeader: boolean) => {
+        const wrapped = r.map((c, k) => wrapSpans(c, widths[k]))
+        return Array.from({ length: Math.max(...wrapped.map(w => w.length)) }, (_, i) => (
+          <Text wrap="truncate">
+            {wrapped.flatMap((lines, k) => {
+              const c = lines[i] ?? []
+              const gap = widths[k] - flat(c).length
+              const left = b.align[k] === 'right' ? gap : b.align[k] === 'center' ? Math.floor(gap / 2) : 0
+              return [
+                <Text color={C.rule}>{k === 0 ? '│ ' : ' │ '}</Text>,
+                ' '.repeat(left),
+                ...spans(c, { bold: isHeader }),
+                ' '.repeat(gap - left),
+              ]
+            })}
+            <Text color={C.rule}> │</Text>
+          </Text>
+        ))
+      }
+      const body = cells.slice(1).map(r => row(r, false))
+      const ruled = body.some(r => r.length > 1)
       return (
         <Box flexDirection="column">
           {line('┌', '┬', '┐')}
           {row(cells[0], true)}
           {line('├', '┼', '┤')}
-          {cells.slice(1).map(r => row(r, false))}
+          {body.flatMap((r, n) => ruled && n ? [line('├', '┼', '┤'), ...r] : r)}
           {line('└', '┴', '┘')}
         </Box>
       )
@@ -425,17 +596,26 @@ export const register: Register = (on, options) => {
             </Box>
           )
         case 'list': {
-          const markerWidth = b.ordered ? String(b.start + b.items.length - 1).length + 2 : 2
+          const tasks = b.items.map(item => item[0]?.type === 'para' ? TASK.exec(item[0].text) : null)
+          const numberWidth = b.ordered ? String(b.start + b.items.length - 1).length + 2 : 0
+          const markerWidth = b.ordered ? numberWidth + (tasks.some(Boolean) ? 2 : 0) : 2
           return (
             <Box flexDirection="column" width={room}>
-              {await Promise.all(b.items.map(async (item, k) => (
-                <Box flexDirection="row">
-                  <Box width={markerWidth} flexShrink={0}>
-                    <Text color={C.bullet}>{b.ordered ? `${b.start + k}.` : '•'}</Text>
+              {await Promise.all(b.items.map(async (item, k) => {
+                const task = tasks[k]
+                const done = task?.[1] !== ' '
+                const box = task && <Text color={done ? C.done : C.todo}>{done ? '\u{f0132}' : '\u{f0131}'}</Text>
+                return (
+                  <Box flexDirection="row">
+                    <Box width={markerWidth} flexShrink={0}>
+                      {b.ordered
+                        ? <Text><Text color={C.bullet}>{`${b.start + k}.`.padEnd(numberWidth)}</Text>{box}</Text>
+                        : box || <Text color={C.bullet}>•</Text>}
+                    </Box>
+                    {await blocks(task ? [{ type: 'para', text: (item[0] as Extract<Block, { type: 'para' }>).text.slice(task[0].length) }, ...item.slice(1)] : item, room - markerWidth, 0)}
                   </Box>
-                  {await blocks(item, room - markerWidth, 0)}
-                </Box>
-              )))}
+                )
+              }))}
             </Box>
           )
         }

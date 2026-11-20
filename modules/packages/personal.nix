@@ -31,11 +31,25 @@
           ];
           text = builtins.readFile ../../scripts/packages/${name}.sh;
         };
+      postman = pkgs.symlinkJoin {
+        name = "postman";
+        paths = [ pkgs.postman ];
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        postBuild = ''
+          wrapProgram $out/bin/postman \
+            --run 'export XDG_CONFIG_HOME="''${XDG_CONFIG_HOME:-$HOME/.config}"' \
+            --run 'export XDG_CACHE_HOME="''${XDG_CACHE_HOME:-$HOME/.cache}"' \
+            --run 'export XDG_DATA_HOME="''${XDG_DATA_HOME:-$HOME/.local/share}"' \
+            --run 'export HOME="$XDG_DATA_HOME/postman"' \
+            --run 'mkdir -p "$HOME"'
+        '';
+      };
     in
     {
       home.packages = [
         (monitor "start-monitor")
         (monitor "stop-monitor")
+        postman
       ]
       ++ (with pkgs; [
         # keep-sorted start
@@ -44,7 +58,6 @@
         arduino-ide
         eduvpn-client
         gradle
-        insomnia
         maven
         nmap
         processing

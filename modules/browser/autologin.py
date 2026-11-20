@@ -42,7 +42,7 @@ def _fill(tab, form, process, code):
     lines = output.split("\n")
     if code != 0 or len(lines) < 2 or not lines[0] or not lines[1]:
         message.error(
-            "ISEP autologin: no credentials in the keyring, run neru isep login"
+            "ISEP autologin: no credentials in the keyring, run system-manager isep login"
         )
         return
     tab.run_js_async(
@@ -56,7 +56,7 @@ def _lookup(tab, form, found):
     tab._isep_login_at = time.monotonic()
     process = QProcess(tab)
     process.finished.connect(lambda code, _status: _fill(tab, form, process, code))
-    process.start("neru", ["isep", "login", "get"])
+    process.start("system-manager", ["isep", "login", "get"])
 
 
 def _loaded(tab, ok):

@@ -6,7 +6,9 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    property var items: []
+    property var quteItems: []
+    property var velaItems: []
+    readonly property var items: quteItems.concat(velaItems)
 
     readonly property int count: items.length
     readonly property var active: items.length ? items[0] : null
@@ -45,16 +47,24 @@ Singleton {
         path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/quickshell/downloads.json`
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: root.apply(text())
-        onLoadFailed: root.items = []
+        onLoaded: root.quteItems = root.parse(text())
+        onLoadFailed: root.quteItems = []
     }
 
-    function apply(txt) {
+    FileView {
+        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/quickshell/vela-downloads.json`
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: root.velaItems = root.parse(text())
+        onLoadFailed: root.velaItems = []
+    }
+
+    function parse(txt) {
         try {
             const j = JSON.parse(txt);
-            items = Array.isArray(j.active) ? j.active : [];
+            return Array.isArray(j.active) ? j.active : [];
         } catch (e) {
-            items = [];
+            return [];
         }
     }
 }

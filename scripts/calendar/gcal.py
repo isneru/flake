@@ -13,13 +13,14 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import NoReturn
 
 SECRETS_DIR = Path(os.environ.get("GCAL_SECRETS_DIR", "/run/secrets"))
 STATE_FILE = Path.home() / ".local" / "state" / "quickshell" / "agenda.json"
 LOCK_FILE = STATE_FILE.with_name("deadlines.lock")
+AGENDA_LOCK = STATE_FILE.with_name("agenda.lock")
 NOTES = Path.home() / "notes" / "isep"
 DEADLINES = "Deadlines"
 FRONT = re.compile(r"\A---\n(.*?)\n---\n?(.*)\Z", re.DOTALL)
@@ -27,8 +28,8 @@ DUE = re.compile(r"\d{2}/\d{2}/\d{4} \d{2}:\d{2}")
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com/calendar/v3"
 SCOPE = "https://www.googleapis.com/auth/calendar"
-PAST_DAYS = 7
-FUTURE_DAYS = 120
+PAST_DAYS = 60
+FUTURE_DAYS = 365
 PAGE_SIZE = 250
 
 
@@ -160,7 +161,65 @@ def meeting_link(e):
     return ""
 
 
+def row(e, cal, rules=None):
+    if e.get("status") == "cancelled":
+        return None
+    start, all_day = when(e.get("start", {}))
+    end, _ = when(e.get("end", {}))
+    if not start:
+        return None
+    key = (e.get("extendedProperties") or {}).get("private", {}).get("deadline")
+    return {
+        "uid": e.get("iCalUID", e.get("id", "")),
+        "id": e.get("id", ""),
+        "calendarId": cal.get("id", ""),
+        "title": e.get("summary", "(no title)"),
+        "short": re.sub(
+            r"^(PL|TP|T) - (\S+) - (.+)$",
+            r"\2 \3",
+            e.get("summary", "(no title)"),
+        ),
+        "location": e.get("location", ""),
+        "description": plain(e.get("description", "")),
+        "meetLink": meeting_link(e),
+        "link": e.get("htmlLink", ""),
+        "writable": cal.get("accessRole", "") in ("owner", "writer"),
+        "start": start,
+        "end": end or start,
+        "allDay": all_day,
+        "calendar": label(cal),
+        "color": cal.get("backgroundColor", "#7fa8f5"),
+        "colorId": e.get("colorId", ""),
+        "file": str(NOTES / key) if key else "",
+        "recurringId": e.get("recurringEventId", ""),
+        "recurrence": (rules or {}).get(e.get("recurringEventId", ""), []),
+    }
+
+
+def label(cal):
+    return "My calendar" if mine(cal) else cal.get("summary", "")
+
+
+def masters(token, cal, lo, hi):
+    params = {
+        "timeMin": lo.isoformat(),
+        "timeMax": hi.isoformat(),
+        "maxResults": str(PAGE_SIZE),
+    }
+    path = f"/calendars/{urllib.parse.quote(cal['id'])}/events"
+    rules = {}
+    while True:
+        page = api("GET", path, token, params)
+        for e in page.get("items", []):
+            if e.get("recurrence"):
+                rules[e["id"]] = e["recurrence"]
+        if not page.get("nextPageToken"):
+            return rules
+        params["pageToken"] = page["nextPageToken"]
+
+
 def events_in(token, cal, lo, hi):
+    rules = masters(token, cal, lo, hi)
     params = {
         "singleEvents": "true",
         "orderBy": "startTime",
@@ -172,75 +231,282 @@ def events_in(token, cal, lo, hi):
     while True:
         page = api("GET", path, token, params)
         for e in page.get("items", []):
-            if e.get("status") == "cancelled":
-                continue
-            start, all_day = when(e.get("start", {}))
-            end, _ = when(e.get("end", {}))
-            if not start:
-                continue
-            key = (e.get("extendedProperties") or {}).get("private", {}).get("deadline")
-            yield {
-                "uid": e.get("iCalUID", e.get("id", "")),
-                "id": e.get("id", ""),
-                "calendarId": cal.get("id", ""),
-                "title": e.get("summary", "(no title)"),
-                "short": re.sub(
-                    r"^(PL|TP|T) - (\S+) - (.+)$",
-                    r"\2 \3",
-                    e.get("summary", "(no title)"),
-                ),
-                "location": e.get("location", ""),
-                "description": plain(e.get("description", "")),
-                "meetLink": meeting_link(e),
-                "link": e.get("htmlLink", ""),
-                "writable": cal.get("accessRole", "") in ("owner", "writer"),
-                "start": start,
-                "end": end or start,
-                "allDay": all_day,
-                "calendar": "My calendar" if mine(cal) else cal.get("summary", ""),
-                "color": cal.get("backgroundColor", "#7fa8f5"),
-                "file": str(NOTES / key) if key else "",
-            }
+            found = row(e, cal, rules)
+            if found:
+                yield found
         token_next = page.get("nextPageToken")
         if not token_next:
             return
         params["pageToken"] = token_next
 
 
-def cmd_sync():
-    token = access_token()
+def window():
     now = datetime.now().astimezone()
     lo = (now - timedelta(days=PAST_DAYS)).replace(
         hour=0, minute=0, second=0, microsecond=0
     )
-    hi = now + timedelta(days=FUTURE_DAYS)
+    return now, lo, now + timedelta(days=FUTURE_DAYS)
 
-    events = []
-    seen = set()
-    for cal in calendars(token):
-        for e in events_in(token, cal, lo, hi):
-            key = (e["uid"], e["start"])
-            if key in seen:
-                continue
-            seen.add(key)
-            events.append(e)
-    events.sort(key=lambda e: e["start"])
 
+def cmd_sync():
+    token = access_token()
+    now, lo, hi = window()
+
+    with agenda_lock():
+        events = []
+        cals = []
+        seen = set()
+        for cal in calendars(token):
+            cals.append(
+                {
+                    "id": cal["id"],
+                    "name": label(cal),
+                    "color": cal.get("backgroundColor", "#7fa8f5"),
+                    "writable": cal.get("accessRole", "") in ("owner", "writer"),
+                }
+            )
+            for e in events_in(token, cal, lo, hi):
+                key = (e["uid"], e["start"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                events.append(e)
+        events.sort(key=lambda e: e["start"])
+        write_state({"updated": now.isoformat(), "calendars": cals, "events": events})
+    print(f"{len(events)} events -> {STATE_FILE}")
+
+
+def agenda_lock():
+    AGENDA_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    lock = AGENDA_LOCK.open("w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
+
+
+def write_state(data):
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp = STATE_FILE.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps({"updated": now.isoformat(), "events": events}))
+    tmp.write_text(json.dumps(data))
     tmp.replace(STATE_FILE)
-    print(f"{len(events)} events -> {STATE_FILE}")
+
+
+def splice(calendar_id, ids, rows=()):
+    with agenda_lock():
+        try:
+            data = json.loads(STATE_FILE.read_text())
+        except (OSError, ValueError):
+            data = {"events": []}
+        events = [
+            e
+            for e in data.get("events", [])
+            if e.get("calendarId") != calendar_id
+            or (e.get("id") not in ids and e.get("recurringId") not in ids)
+        ]
+        events.extend(r for r in rows if r)
+        events.sort(key=lambda e: e["start"])
+        data["events"] = events
+        write_state(data)
+
+
+def series(token, cal, event_id):
+    path = f"/calendars/{urllib.parse.quote(cal['id'])}/events/{urllib.parse.quote(event_id)}"
+    master = api("GET", path, token)
+    if not master.get("recurrence"):
+        return [row(master, cal)]
+    _, lo, hi = window()
+    rules = {event_id: master["recurrence"]}
+    params = {
+        "timeMin": lo.isoformat(),
+        "timeMax": hi.isoformat(),
+        "maxResults": str(PAGE_SIZE),
+    }
+    out = []
+    while True:
+        page = api("GET", f"{path}/instances", token, params)
+        out.extend(row(e, cal, rules) for e in page.get("items", []))
+        if not page.get("nextPageToken"):
+            return out
+        params["pageToken"] = page["nextPageToken"]
+
+
+def refresh(token, cal, *ids):
+    rows = [r for i in ids for r in series(token, cal, i)]
+    splice(cal["id"], set(ids), rows)
+
+
+def slot(value, all_day, clear, zone):
+    if all_day:
+        out = {"date": value[:10]}
+    else:
+        out = {
+            "dateTime": datetime.fromisoformat(value).astimezone().isoformat(),
+            "timeZone": zone,
+        }
+    if clear:
+        out.update({"dateTime": None, "timeZone": None} if all_day else {"date": None})
+    return out
+
+
+def parse(text):
+    try:
+        got = json.loads(text)
+        datetime.fromisoformat(got["start"])
+        datetime.fromisoformat(got["end"])
+        return got
+    except (ValueError, KeyError, TypeError) as e:
+        die(f"bad event fields {text!r}: {e}")
+
+
+def fields(got, clear, zone):
+    all_day = bool(got.get("allDay"))
+    body = {
+        "summary": got.get("title", ""),
+        "location": got.get("location", ""),
+        "description": got.get("description", ""),
+        "start": slot(got["start"], all_day, clear, zone),
+        "end": slot(got["end"], all_day, clear, zone),
+    }
+    if "recurrence" in got:
+        body["recurrence"] = got["recurrence"]
+    if got.get("colorId"):
+        body["colorId"] = got["colorId"]
+    elif "colorId" in got and clear:
+        body["colorId"] = None
+    return body
+
+
+def instant(slot_obj):
+    if slot_obj.get("dateTime"):
+        return datetime.fromisoformat(slot_obj["dateTime"]).astimezone()
+    return date.fromisoformat(slot_obj["date"])
+
+
+def day_of(value):
+    return value.date() if isinstance(value, datetime) else value
+
+
+def until(line, start):
+    parts = [
+        part
+        for part in line.removeprefix("RRULE:").split(";")
+        if part.split("=")[0] not in ("UNTIL", "COUNT")
+    ]
+    if isinstance(start, datetime):
+        stamp = (start - timedelta(seconds=1)).astimezone(timezone.utc)
+        parts.append(f"UNTIL={stamp:%Y%m%dT%H%M%SZ}")
+    else:
+        parts.append(f"UNTIL={start - timedelta(days=1):%Y%m%d}")
+    return "RRULE:" + ";".join(parts)
+
+
+def trim(token, base, master, start):
+    rules = [
+        until(r, start) if r.startswith("RRULE") else r for r in master["recurrence"]
+    ]
+    api(
+        "PATCH",
+        f"{base}/{urllib.parse.quote(master['id'])}",
+        token,
+        body={"recurrence": rules},
+    )
+
+
+def whole_series(got, inst, master):
+    old = day_of(instant(inst["originalStartTime"]))
+    new_start = datetime.fromisoformat(got["start"])
+    new_end = datetime.fromisoformat(got["end"])
+    first = day_of(instant(master["start"])) + (new_start.date() - old)
+    if got.get("allDay"):
+        got["start"] = first.isoformat()
+        got["end"] = (first + (new_end.date() - new_start.date())).isoformat()
+    else:
+        start = datetime.combine(first, new_start.time())
+        got["start"] = start.isoformat()
+        got["end"] = (start + (new_end - new_start)).isoformat()
+    if got.get("recurrence"):
+        got["recurrence"] = got["recurrence"] + [
+            r for r in master["recurrence"] if not r.startswith("RRULE")
+        ]
+    return got
+
+
+def calendar_entry(token, calendar_id):
+    return api(
+        "GET", f"/users/me/calendarList/{urllib.parse.quote(calendar_id)}", token
+    )
+
+
+def cmd_create(calendar_id, text):
+    if not calendar_id or not text:
+        die("usage: system-manager cal create <calendarId> '<json>'")
+    got = parse(text)
+    token = access_token()
+    cal = calendar_entry(token, calendar_id)
+    zone = cal.get("timeZone", "UTC")
+    if not got.get("recurrence"):
+        got.pop("recurrence", None)
+    created = api(
+        "POST",
+        f"/calendars/{urllib.parse.quote(calendar_id)}/events",
+        token,
+        body=fields(got, False, zone),
+    )
+    refresh(token, cal, created["id"])
+    print(f"created: {created.get('summary', '')}")
+
+
+def cmd_update(calendar_id, event_id, text):
+    if not calendar_id or not event_id or not text:
+        die("usage: system-manager cal update <calendarId> <eventId> '<json>'")
+    got = parse(text)
+    scope = got.pop("scope", "one")
+    token = access_token()
+    cal = calendar_entry(token, calendar_id)
+    zone = cal.get("timeZone", "UTC")
+    base = f"/calendars/{urllib.parse.quote(calendar_id)}/events"
+    inst = api("GET", f"{base}/{urllib.parse.quote(event_id)}", token)
+    master_id = inst.get("recurringEventId", "")
+    if not master_id or scope == "one":
+        if master_id:
+            got.pop("recurrence", None)
+        updated = api(
+            "PATCH",
+            f"{base}/{urllib.parse.quote(event_id)}",
+            token,
+            body=fields(got, True, zone),
+        )
+        refresh(token, cal, master_id or event_id)
+        print(f"updated: {updated.get('summary', '')}")
+        return
+    master = api("GET", f"{base}/{urllib.parse.quote(master_id)}", token)
+    start = instant(inst["originalStartTime"])
+    if scope == "all" or start == instant(master["start"]):
+        body = fields(whole_series(got, inst, master), True, zone)
+        api("PATCH", f"{base}/{urllib.parse.quote(master_id)}", token, body=body)
+        refresh(token, cal, master_id)
+        print(f"updated all: {got.get('title', '')}")
+        return
+    trim(token, base, master, start)
+    if "recurrence" not in got:
+        got["recurrence"] = [r for r in master["recurrence"] if r.startswith("RRULE")]
+    if not got["recurrence"]:
+        got.pop("recurrence")
+    body = fields(got, False, zone)
+    if "colorId" not in got and master.get("colorId"):
+        body["colorId"] = master["colorId"]
+    created = api("POST", base, token, body=body)
+    refresh(token, cal, master_id, created["id"])
+    print(f"updated following: {got.get('title', '')}")
 
 
 def cmd_add(text):
     if not text:
-        die('usage: neru cal add "gym tomorrow 7pm"')
+        die('usage: system-manager cal add "gym tomorrow 7pm"')
     token = access_token()
     cal = next((c for c in calendars(token) if mine(c)), None)
     if not cal:
         die(
-            "no calendar of yours is shared - run neru cal subscribe <your gmail address>"
+            "no calendar of yours is shared - run system-manager cal subscribe <your gmail address>"
         )
     path = f"/calendars/{urllib.parse.quote(cal['id'])}/events/quickAdd"
     created = api("POST", path, token, {"text": text})
@@ -248,17 +514,32 @@ def cmd_add(text):
     cmd_sync()
 
 
-def cmd_rm(calendar_id, event_id):
+def cmd_rm(calendar_id, event_id, scope="one"):
     if not calendar_id or not event_id:
-        die("usage: neru cal rm <calendarId> <eventId>")
+        die("usage: system-manager cal rm <calendarId> <eventId> [one|following|all]")
     token = access_token()
-    api(
-        "DELETE",
-        f"/calendars/{urllib.parse.quote(calendar_id)}/events/{urllib.parse.quote(event_id)}",
-        token,
-    )
-    print("deleted")
-    cmd_sync()
+    base = f"/calendars/{urllib.parse.quote(calendar_id)}/events"
+    if scope == "one":
+        api("DELETE", f"{base}/{urllib.parse.quote(event_id)}", token)
+        splice(calendar_id, {event_id})
+        print("deleted")
+        return
+    inst = api("GET", f"{base}/{urllib.parse.quote(event_id)}", token)
+    master_id = inst.get("recurringEventId") or event_id
+    master = api("GET", f"{base}/{urllib.parse.quote(master_id)}", token)
+    start = instant(inst.get("originalStartTime") or inst["start"])
+    if (
+        scope == "all"
+        or not master.get("recurrence")
+        or start == instant(master["start"])
+    ):
+        api("DELETE", f"{base}/{urllib.parse.quote(master_id)}", token)
+        splice(calendar_id, {master_id})
+        print("deleted all")
+        return
+    trim(token, base, master, start)
+    refresh(token, calendar_entry(token, calendar_id), master_id)
+    print("deleted following")
 
 
 def deadline(path):
@@ -346,7 +627,7 @@ def cmd_push():
 
 def cmd_done(name):
     if not name:
-        die("usage: neru cal done <file>")
+        die("usage: system-manager cal done <file>")
     src = Path(name).resolve()
     if src.suffix != ".md" or src.parent.name != "deadlines" or not src.is_file():
         die(f"{name} is not a file in a deadlines/ folder")
@@ -360,9 +641,42 @@ def cmd_done(name):
     cmd_sync()
 
 
+def cmd_note(name, text):
+    if not name or not text:
+        die("usage: system-manager cal note <file> '<json>'")
+    src = Path(name).resolve()
+    if src.suffix != ".md" or src.parent.name != "deadlines" or not src.is_file():
+        die(f"{name} is not a file in a deadlines/ folder")
+    try:
+        got = json.loads(text)
+        due = datetime.fromisoformat(got["start"]).strftime("%d/%m/%Y %H:%M")
+        title = got.get("title", "").strip()
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        die(f"bad deadline fields {text!r}: {e}")
+    text_in = src.read_text()
+    match = FRONT.match(text_in)
+    lines = match[1].splitlines() if match else []
+    body = (match[2] if match else text_in).strip()
+    heading = re.match(r"#[ \t]+(.+)\n*", body)
+    if heading:
+        body = body[heading.end() :]
+    found = [
+        i for i, line in enumerate(lines) if line.partition(":")[0].strip() == "due"
+    ]
+    if found:
+        lines[found[0]] = f"due: {due}"
+    else:
+        lines.append(f"due: {due}")
+    head = f"# {title}\n\n" if title else ""
+    src.write_text("---\n" + "\n".join(lines) + "\n---\n\n" + head + body + "\n")
+    print(f"saved: {src}")
+    cmd_push()
+    cmd_sync()
+
+
 def cmd_subscribe(calendar_id):
     if not calendar_id:
-        die("usage: neru cal subscribe <calendarId>")
+        die("usage: system-manager cal subscribe <calendarId>")
     token = access_token()
     cal = api(
         "POST",
@@ -384,15 +698,27 @@ def main():
     elif cmd == "add":
         cmd_add(" ".join(args).strip())
     elif cmd == "rm":
-        cmd_rm(args[0] if args else "", args[1] if len(args) > 1 else "")
+        cmd_rm(
+            args[0] if args else "",
+            args[1] if len(args) > 1 else "",
+            args[2] if len(args) > 2 else "one",
+        )
+    elif cmd == "create":
+        cmd_create(*(args + ["", ""])[:2])
+    elif cmd == "update":
+        cmd_update(*(args + ["", "", ""])[:3])
     elif cmd == "push":
         cmd_push()
     elif cmd == "done":
         cmd_done(args[0] if args else "")
+    elif cmd == "note":
+        cmd_note(*(args + ["", ""])[:2])
     else:
         die(
-            'usage: neru cal [sync|subscribe <calendarId>|add "<text>"'
-            "|rm <calendarId> <eventId>|push|done <file>]"
+            'usage: system-manager cal [sync|subscribe <calendarId>|add "<text>"'
+            "|rm <calendarId> <eventId> [one|following|all]|create <calendarId> '<json>'"
+            "|update <calendarId> <eventId> '<json>'|push|done <file>"
+            "|note <file> '<json>']"
         )
 
 

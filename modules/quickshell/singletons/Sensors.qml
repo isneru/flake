@@ -13,12 +13,20 @@ Singleton {
     property real netDown: 0
     property real netUp: 0
     property var procs: []
+    property var history: []
 
     property string uptime: "—"
     property string hyprland: ""
     property string kernel: ""
 
     property int watchers: 0
+    property int deskWatchers: 0
+    property int cpuTemp: 0
+    property var igpu: ({ cur: 0, max: 0 })
+    property string dgpu: ""
+    property string dgpuPath: ""
+    property var dgpuStats: null
+    property var disks: []
     property int procWatchers: 0
 
     property var _prevCpu: null
@@ -28,6 +36,7 @@ Singleton {
     onWatchersChanged: {
         if (watchers > 0)
             return;
+        history = [];
         _prevCpu = null;
         _prevNet = null;
     }
@@ -43,6 +52,7 @@ Singleton {
             netFile.reload();
             thermFile.reload();
             upFile.reload();
+            root.history = root.history.slice(-59).concat([{ cpu: root.cpu, ram: root.ram, down: root.netDown, up: root.netUp }]);
             if (root.procWatchers > 0)
                 topProc.running = true;
         }
@@ -137,7 +147,7 @@ Singleton {
 
     Process {
         id: topProc
-        command: ["sh", "-c", "ps -eo comm=,pcpu=,rss= --sort=-pcpu | head -4"]
+        command: ["sh", "-c", "ps -eo comm=,pcpu=,rss= --sort=-pcpu | awk '$1 != \"ps\" && $1 != \"sh\"' | head -5"]
         stdout: StdioCollector {
             onStreamFinished: {
                 root.procs = text.trim().split("\n").filter(l => l).map(l => {
@@ -162,5 +172,58 @@ Singleton {
         running: true
         repeat: true
         onTriggered: dfProc.running = true
+    }
+
+    Timer {
+        interval: 2000
+        running: root.deskWatchers > 0
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: deskProc.running = true
+    }
+
+    Process {
+        id: deskProc
+        command: ["sh", "-c", 'for h in /sys/class/hwmon/hwmon*; do [ "$(cat "$h/name" 2>/dev/null)" = coretemp ] && echo "cputemp $(cat "$h/temp1_input")"; done; '
+            + 'for g in /sys/bus/pci/devices/*; do [ "$(cat "$g/vendor")" = 0x10de ] && case "$(cat "$g/class")" in 0x03*) echo "dgpu $(cat "$g/power/runtime_status") $g" ;; esac; done; '
+            + 'for c in /sys/class/drm/card*/gt_act_freq_mhz; do [ -e "$c" ] && echo "igpu $(cat "$c") $(cat "${c%/*}/gt_max_freq_mhz")" && break; done; '
+            + 'df -B1 --output=target,size,used -x tmpfs -x devtmpfs -x efivarfs -x overlay 2>/dev/null | tail -n +2 | grep -v " */boot" | sed "s/^/disk /"']
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.split("\n").filter(l => l);
+                const get = k => lines.find(l => l.startsWith(k + " "))?.slice(k.length + 1) ?? "";
+                root.cpuTemp = Math.round(parseInt(get("cputemp")) / 1000) || 0;
+                const g = get("igpu").split(" ");
+                root.igpu = { cur: parseInt(g[0]) || 0, max: parseInt(g[1]) || 0 };
+                const d = get("dgpu").split(" ");
+                root.dgpu = d[0] ?? "";
+                root.dgpuPath = d[1] ?? "";
+                root.disks = lines.filter(l => l.startsWith("disk ")).map(l => {
+                    const f = l.slice(5).trim().split(/\s+/);
+                    return { mount: f[0], size: parseFloat(f[1]), used: parseFloat(f[2]) };
+                });
+                if (root.dgpu !== "active")
+                    root.dgpuStats = null;
+            }
+        }
+    }
+
+    Timer {
+        interval: 10000
+        running: root.deskWatchers > 0 && root.dgpu === "active"
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: nvidiaProc.running = true
+    }
+
+    Process {
+        id: nvidiaProc
+        command: ["sh", "-c", '[ "$(cat "$1/power/runtime_status")" = active ] && exec nvidia-smi --query-gpu=utilization.gpu,temperature.gpu --format=csv,noheader,nounits', "sh", root.dgpuPath]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const f = text.trim().split(/,\s*/);
+                root.dgpuStats = f.length === 2 && root.dgpu === "active" ? { util: parseInt(f[0]), temp: parseInt(f[1]) } : null;
+            }
+        }
     }
 }

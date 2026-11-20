@@ -17,14 +17,17 @@ Singleton {
     property string jid: ""
     property string query: ""
     property bool archived: false
+    property bool sidebar: true
     property string error: ""
     property var loading: ({})
     property var outbox: []
     property var reply: null
     property var attachments: []
+    property var members: []
 
     signal compose
     signal textPaste
+    signal unsent(string jid, string text)
 
     readonly property var chat: root.chats.find(c => c.jid === root.jid) ?? null
     readonly property ListModel thread: ListModel {}
@@ -42,6 +45,8 @@ Singleton {
 
     onActiveChanged: root.markRead()
     onChatChanged: root.markRead()
+    onShownChanged: if (!root.chat && root.shown.length)
+        root.select(root.shown[0].jid)
 
     FileView {
         path: `${root.stateDir}/chats.json`
@@ -68,8 +73,10 @@ Singleton {
         onLoaded: {
             try {
                 const detail = JSON.parse(text());
-                if (detail.jid === root.jid)
+                if (detail.jid === root.jid) {
+                    root.members = detail.members ?? [];
                     root.sync(detail.messages ?? []);
+                }
             } catch (e) {}
         }
     }
@@ -123,43 +130,45 @@ Singleton {
         root.thread.clear();
         root.reply = null;
         root.attachments = [];
+        root.members = [];
         root.jid = jid;
         root.opened();
     }
 
     function markRead(): void {
         if (root.chat && root.active && root.chat.unread > 0)
-            Quickshell.execDetached(["neru", "whatsapp", "open", root.jid]);
+            Quickshell.execDetached(["system-manager", "whatsapp", "open", root.jid]);
     }
 
     function opened(): void {
         if (root.jid)
-            Quickshell.execDetached(["neru", "whatsapp", "open", root.jid]);
+            Quickshell.execDetached(["system-manager", "whatsapp", "open", root.jid]);
     }
 
-    function queue(args: var): void {
+    function queue(args: var, text: string): void {
         if (root.reply)
             args.push(root.reply.key);
         root.reply = null;
-        root.outbox = root.outbox.concat([args]);
+        root.outbox = root.outbox.concat([{ args: args, jid: root.jid, text: text }]);
         root.pump();
     }
 
     function send(text: string): void {
         if (root.jid && text.trim())
-            root.queue(["neru", "whatsapp", "send", root.jid, text]);
+            root.queue(["system-manager", "whatsapp", "send", root.jid, text], text);
     }
 
     function sendFile(path: string, as: string): void {
         root.attachments = root.attachments.slice(1);
         if (root.jid)
-            root.queue(["neru", "whatsapp", "file", root.jid, path, as]);
+            root.queue(["system-manager", "whatsapp", "file", root.jid, path, as], "");
     }
 
     function pump(): void {
         if (sender.running || !root.outbox.length)
             return;
-        sender.command = root.outbox[0];
+        sender.entry = root.outbox[0];
+        sender.command = sender.entry.args;
         root.outbox = root.outbox.slice(1);
         sender.running = true;
     }
@@ -186,7 +195,7 @@ Singleton {
 
     function pick(): void {
         if (root.jid)
-            Quickshell.execDetached(["sh", "-c", 'f=$(mktemp) && kitty --class whatsapp-picker --title "Send to WhatsApp" -e yazi --chooser-file="$f"; while IFS= read -r p || [ -n "$p" ]; do quickshell ipc -c whatsapp call whatsapp attach "$p"; done < "$f"; rm -f "$f"']);
+            Quickshell.execDetached(["sh", "-c", 'f=$(mktemp) && YAZI_BAR=1 kitty --class filepicker --title "Send to WhatsApp" -e yazi --chooser-file="$f"; while IFS= read -r p || [ -n "$p" ]; do quickshell ipc -c whatsapp call whatsapp attach "$p"; done < "$f"; rm -f "$f"']);
     }
 
     function paste(): void {
@@ -210,11 +219,14 @@ Singleton {
 
     Process {
         id: sender
+        property var entry: null
         stderr: StdioCollector {
             id: sendErrors
         }
         onExited: code => {
             root.error = code === 0 ? "" : sendErrors.text.trim();
+            if (code !== 0 && sender.entry?.text)
+                root.unsent(sender.entry.jid, sender.entry.text);
             root.pump();
         }
     }
@@ -223,11 +235,17 @@ Singleton {
         root.loading = Object.assign({}, root.loading, {
             [key]: true
         });
-        Quickshell.execDetached(["sh", "-c", 'p=$(whatsapp fetch "$1" "$2" 2>&1) || notify-send -a WhatsApp "Download failed" "$p"', "sh", root.jid, key]);
+        Quickshell.execDetached(["sh", "-c", 'p=$(system-manager whatsapp fetch "$1" "$2" 2>&1) || { quickshell ipc -c whatsapp call whatsapp unload "$2"; notify-send -a WhatsApp "Download failed" "$p"; }', "sh", root.jid, key]);
+    }
+
+    function unload(key: string): void {
+        const next = Object.assign({}, root.loading);
+        delete next[key];
+        root.loading = next;
     }
 
     function save(key: string): void {
-        Quickshell.execDetached(["sh", "-c", 'p=$(whatsapp save "$1" "$2" 2>&1) && notify-send -a WhatsApp "Saved" "$p" || notify-send -a WhatsApp "Save failed" "$p"', "sh", root.jid, key]);
+        Quickshell.execDetached(["sh", "-c", 'p=$(system-manager whatsapp save "$1" "$2" 2>&1) && notify-send -a WhatsApp "Saved" "$p" || notify-send -a WhatsApp "Save failed" "$p"', "sh", root.jid, key]);
     }
 
     function openMedia(m): void {
@@ -238,7 +256,7 @@ Singleton {
         root.loading = Object.assign({}, root.loading, {
             [m.key]: true
         });
-        Quickshell.execDetached(["sh", "-c", 'p=$(whatsapp fetch "$1" "$2" 2>&1) && xdg-open "$p" || notify-send -a WhatsApp "Download failed" "$p"', "sh", root.jid, m.key]);
+        Quickshell.execDetached(["sh", "-c", 'if p=$(system-manager whatsapp fetch "$1" "$2" 2>&1); then xdg-open "$p"; else quickshell ipc -c whatsapp call whatsapp unload "$2"; notify-send -a WhatsApp "Download failed" "$p"; fi', "sh", root.jid, m.key]);
     }
 
     function stamp(ms: real): string {

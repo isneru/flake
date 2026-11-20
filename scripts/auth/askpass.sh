@@ -146,7 +146,7 @@ request="$(jq -nc \
   --arg kind "$kind" \
   --arg caption "$caption" \
   --arg icon "$icon" \
-  --arg message "$prompt" \
+  --arg message "${prompt#\[sudo\] }" \
   --arg detail "$detail" \
   --arg prompt "$prompt" \
   --arg footer "$footer" \

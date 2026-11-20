@@ -11,10 +11,10 @@ instead of being split across a system/user directory boundary.
 Hyprland under UWSM, SDDM wearing the same face as the lock screen, and a
 Quickshell shell that owns the desktop's notifications, lock screen, polkit
 prompts, credential prompts, screen-share picker and tray. It is deliberately
-plain: one status line along the bottom, a themed `wmenu` for every choice, and
+plain: one status line along the bottom, one fuzzy palette for every choice, and
 flat cards only where something needs an answer. The Omen key switches the
 whole desktop between a **flat** look (square, translucent, blurred, still
-layers) and a **soft** one (rounded, opaque, animated layers). Colours are
+layers) and a **solid** one (square, opaque, animated layers). Colours are
 runtime, not build-time: `neru theme <name>` repaints almost everything without
 a rebuild.
 
@@ -44,15 +44,16 @@ modules/                                       # one directory per aspect: <name
                                                # picker xdg-desktop-portal-hyprland raises
   hyprland/                                    # compositor: nixos enable + homeManager
                                                # config (Lua, live-edited via symlink)
-  neru/                                        # the one command on PATH: every script
-                                               # is a `neru <command>` (`neru help`)
+  system-manager/                              # the one command on PATH, named after
+                                               # your user: `neru <command>` here
+                                               # (`neru help`); scripts call it
+                                               # `system-manager`
   theme-engine/                                # runtime theming system - neru theme,
                                                # theme_engine.py, themes/*.toml
   quickshell/                                  # the shell (QML) - see below, plus its
                                                # lock screen's PAM service and hypridle
-  bare/                                        # the menus: neru menu (themed wmenu,
-                                               # patched for image previews), neru pick
-                                               # (the menus), neru look (flat / soft)
+  bare/                                        # neru look (flat / solid), neru note,
+                                               # the palette's wallpaper thumbnails
   gaming/                                      # RTX 3050 Ti under PRIME offload, Steam
                                                # and gamescope, the gamerun wrapper
   calendar/                                    # Google Calendar sync (neru cal + timer)
@@ -63,7 +64,7 @@ modules/                                       # one directory per aspect: <name
   icons/, scripts/                             # shell/fonts/cursor/icons/ad-hoc packages,
                                                # writeShellApplication wrappers
   neovim/                                      # nixvim, and the $EDITOR/$VISUAL contract
-  music/                                       # mpd + rmpc, local files, MPRIS into the shell
+  music/                                       # YouTube Music daemon for the palette, mpd + rmpc for local files
   kitty/, browser/, gtk/, qt/, starship/,
   vesktop/                                     # remaining homeManager-only aspects
   utils/                                       # exposes `utils` module arg
@@ -78,21 +79,20 @@ scripts/                                       # every shell and Python script, 
 bottom: workspaces, the focused app (or qutebrowser's and yazi's own status
 line while they have focus), and on the right whatever is going on - a
 recording, a transfer, a download, the next event, the timer, muted, do not
-disturb, night light, the mic in use - then weather, battery, network and the
+disturb, night light - then weather, battery, network and the
 clock. Every segment is clickable. It owns the desktop's notification server,
 lock screen, polkit agent, screen-share picker and system tray, and every part
 of it is backed by a real service - PipeWire, MPRIS, UPower, NetworkManager,
 bluez, cliphist, StatusNotifier, open-meteo, PAM, polkit, xdg-desktop-portal,
 Hyprland's IPC - with nothing mocked.
 
-- **Choices are menus.** `neru pick <source>` opens a themed `wmenu` for each
-  of them: apps (or a web search), windows, clipboard, wallpaper, theme, media
-  controls, power and profiles, Wi-Fi, Bluetooth, audio, displays, calendar,
-  course deadlines, notes, the timer, the files shelf, LocalSend, the tray (an
-  app, then its own right-click menu), and a calculator REPL. `SUPER+B` lists
-  them all.
-- **wmenu is patched** to draw an image preview beside the list, to centre a
-  list as a box, and to show a transcript without filtering it.
+- **Choices live in one palette.** `SUPER+B` opens a fuzzy command palette
+  with aliases ("dnd" finds do not disturb): windows, clipboard, wallpaper,
+  theme (previewed live), media, power and profiles, Wi-Fi, Bluetooth, audio,
+  displays, calendar, notes, the timer, the files shelf, LocalSend, the tray (an
+  app, then its own right-click menu), course deadlines, the app launcher and
+  a calculator with variables. Each menu also has its own key, and toggles sit
+  inside the menu they belong to.
 - **Things that need an answer are flat cards**: password prompts, the
   screen-share picker and incoming files. The lock screen has its own face.
   Notifications and OSDs draw above fullscreen windows; there is no
@@ -125,12 +125,11 @@ Driven by keybinds or over IPC:
 | `SUPER+T`                   | tray                            |
 | `SUPER+?`                   | keybinding cheatsheet           |
 | `SUPER+CTRL+L`              | lock                            |
-| `Omen`                      | the flat look and the soft one  |
+| `Omen`                      | the flat look and the solid one |
 | `SUPER+D`                   | Discord and music pad           |
 
 ```sh
-neru pick                         # list every menu
-neru pick wifi                    # open one from a terminal
+quickshell ipc call palette open wifi
 quickshell ipc call bare osd vol
 quickshell ipc call look toggle
 quickshell ipc call timer start 300
@@ -190,7 +189,8 @@ somewhere else, rename those and delete the parts that only make sense here.
    If you kept `calendar`, `isep-site` or `phone`, rename in `modules/calendar/calendar.nix`,
    `modules/isep-site/isep-site.nix` and `modules/phone/phone.nix` too. Other matches
    for `neru` (`lua/neru/` in Neovim, `--neru-surface` in the Vesktop theme) are
-   internal names - leave them.
+   internal names - leave them. The command named `neru` everywhere above is not one of
+   them: it follows the username on its own, so it becomes `<user>`.
 5. Replace the hardware file, and edit `hosts/<host>/default.nix`: timezone, keyboard
    layout, and drop what belongs to this laptop (the `hardware.nvidia.prime` bus IDs,
    the `i915` initrd module, the `nouveau` blacklist):
@@ -242,11 +242,8 @@ Run `just` with no arguments to list all recipes.
 - Vesktop uses a custom Vencord build patched at build time with userplugins
   pulled from the `vesktop-plugins` flake input
   ([isneru/vesktop-custom-plugins](https://github.com/isneru/vesktop-custom-plugins)).
-- Window frames, the Umber, Vellum, Orpiment and Cinnabar themes and the
-  dithered Doré plates are modelled on
-  [athanor](https://github.com/script-wizards/athanor) by Script Wizards (MIT).
-  Its Hyprland plugin is kept in `modules/hyprland/frame-plugin/` with its
-  licence and built against the system's own Hyprland, so it never needs
-  rebuilding by hand; the plates (public domain, sources in `plates.toml`) are
-  in `modules/theme-engine/plates/`.
+- The Umber, Vellum, Orpiment and Cinnabar themes and the dithered Doré plates
+  are modelled on [athanor](https://github.com/script-wizards/athanor) by Script
+  Wizards (MIT). The plates (public domain, sources in `plates.toml`) are in
+  `modules/theme-engine/plates/`.
 - Secrets are SOPS-encrypted in `secrets/`. Rotate with `just rotate`.

@@ -64,7 +64,14 @@ Singleton {
         return null;
     }
     readonly property bool wired: ssid === "" && wiredDevice !== null
-    readonly property string networkName: ssid || (wired ? (wiredDevice.network?.name || wiredDevice.name) : "")
+    property bool tether: false
+    readonly property string networkName: ssid || (wired ? (tether ? "tether" : "wired") : "")
+
+    FileView {
+        path: root.wiredDevice ? `/sys/class/net/${root.wiredDevice.name}/device/uevent` : ""
+        onLoaded: root.tether = /^DRIVER=(rndis_host|cdc_ncm|ipheth)$/m.test(text())
+        onLoadFailed: root.tether = false
+    }
 
     readonly property int btConnected: Bluetooth.devices.values.filter(d => d.connected).length
 
@@ -84,7 +91,10 @@ Singleton {
     Timer {
         interval: 4000
         running: true
-        onTriggered: root.osdReady = true
+        onTriggered: {
+            root.osdReady = true;
+            root.checkLow();
+        }
     }
 
     function mins(s) {
@@ -96,7 +106,7 @@ Singleton {
     }
 
     readonly property var battery: UPower.devices.values.find(d => d.isLaptopBattery) ?? UPower.displayDevice
-    property bool lowFired: false
+    property int lowStage: 0
 
     Connections {
         target: root.battery
@@ -137,16 +147,32 @@ Singleton {
         if (!battery)
             return;
         const pct = Math.round(battery.percentage * 100);
-        const draining = battery.state === UPowerDeviceState.Discharging;
+        if (battery.state !== UPowerDeviceState.Discharging || pct > 20) {
+            lowStage = 0;
+            return;
+        }
+        const stage = pct <= 5 ? 2 : pct <= 15 ? 1 : 0;
+        if (stage <= lowStage || !osdReady)
+            return;
+        lowStage = stage;
+        const left = mins(battery.timeToEmpty);
+        showOsd(stage === 2 ? "critical" : "low", { pct: pct, sub: pct + "%" + (left ? " - " + left + " left" : "") });
+    }
 
-        if (draining && pct <= 15 && !lowFired) {
-            lowFired = true;
-            if (osdReady) {
-                const left = mins(battery.timeToEmpty);
-                showOsd("low", { pct: pct, sub: pct + "%" + (left ? " - " + left + " left" : "") });
-            }
-        } else if (!draining || pct > 20) {
-            lowFired = false;
+    property bool capsLock: false
+    function checkCaps() {
+        capsWait.restart();
+    }
+    Timer {
+        id: capsWait
+        interval: 60
+        onTriggered: if (!capsProbe.running) capsProbe.running = true
+    }
+    Process {
+        id: capsProbe
+        command: ["sh", "-c", "cat /sys/class/leds/*::capslock/brightness 2>/dev/null"]
+        stdout: StdioCollector {
+            onStreamFinished: root.capsLock = /[1-9]/.test(text)
         }
     }
 
@@ -167,7 +193,7 @@ Singleton {
         }
     }
 
-    readonly property var mediaPriority: ["mpd", "qutebrowser"]
+    readonly property var mediaPriority: ["mpd", "vela", "qutebrowser"]
 
     function playerRank(p) {
         const key = ((p?.desktopEntry ?? "") + " " + (p?.identity ?? "")).toLowerCase();
@@ -239,6 +265,13 @@ Singleton {
 
     readonly property var mediaToggle: playingPlayers[0] ?? mediaPlayer
 
+    function bareTitle(title, artist) {
+        if (!artist)
+            return title;
+        const m = title.match(/^(.+?)\s+[-\u2013\u2014]\s+(.+)$/);
+        return m && m[1].trim().toLowerCase() === artist.trim().toLowerCase() ? m[2] : title;
+    }
+
     property string trackKey: ""
     Timer {
         id: trackOsd
@@ -252,7 +285,7 @@ Singleton {
                 return;
             root.trackKey = key;
             root.showOsd("track", {
-                title: p.trackTitle,
+                title: root.bareTitle(p.trackTitle, p.trackArtist ?? ""),
                 artist: p.trackArtist ?? "",
                 artUrl: p.trackArtUrl ?? ""
             });
@@ -300,7 +333,7 @@ Singleton {
     function saveShot() {
         const p = osdData.path;
         if (p)
-            Quickshell.execDetached(["neru", "shot", "--save", p]);
+            Quickshell.execDetached(["system-manager", "shot", "--save", p]);
     }
 
     function startRecording() {
@@ -410,6 +443,8 @@ Singleton {
         triggeredOnStart: true
         onTriggered: {
             vpnProbe.running = true;
+            if (!fwProbe.running)
+                fwProbe.running = true;
         }
     }
 
@@ -459,15 +494,16 @@ Singleton {
             charge: { label: "Charging", sub: d.sub ?? "", pct: d.pct ?? 0, color: Theme.success, bar: true },
             unplug: { label: "On battery", sub: d.sub ?? "", pct: d.pct ?? 0, color: Theme.accent, bar: true },
             low: { label: "Battery low", sub: d.sub ?? "", pct: d.pct ?? 0, color: Theme.warning, bar: true },
+            critical: { label: "Battery critical", sub: d.sub ?? "", pct: d.pct ?? 0, color: Theme.error, bar: true, dwell: 8000 },
             bt: { label: d.name ?? "Device", sub: d.sub ?? "connected", color: Theme.accent },
             mic: { label: Audio.micMuted ? "Microphone muted" : "Microphone on", sub: Audio.sourceName, color: Audio.micMuted ? Theme.error : Theme.success },
             msg: { label: d.label ?? "", sub: d.sub ?? "", color: d.color ?? Theme.accent },
-            shot: { label: d.saved ? "Saved to ~/pictures/screenshots" : "Copied to clipboard", sub: "", color: Theme.accent, save: !d.saved, dwell: 3600 },
+            shot: { label: d.saved ? "Saved to ~/media/images/screenshots" : "Copied to clipboard", sub: "", color: Theme.accent, save: !d.saved, dwell: 3600 },
             rec: { label: "Recording", sub: d.sub ?? "", color: Theme.error },
             caps: { label: d.label ?? "Caps Lock", sub: d.sub ?? "", color: Theme.accent },
             track: { label: d.title ?? "", sub: d.artist ?? "", color: Theme.accent },
 
-            notif: { color: d.urgent ? Theme.error : Theme.accent, dwell: d.dwell ?? (d.urgent ? 6000 : 4200) },
+            busy: { label: d.label ?? "", sub: d.sub ?? "", color: Theme.fg, dwell: 12000 },
             dl: { label: d.name ?? "", sub: d.sub ?? "", pct: d.pct ?? 0, color: Theme.accent, bar: true },
             dnd: { label: "Do not disturb " + (toggles.dnd ? "on" : "off"), sub: "", color: toggles.dnd ? Theme.warning : Theme.accent },
             night: { label: "Night light " + (toggles.night ? "on" : "off"), sub: NightLight.temperature + " K", color: Theme.warning },

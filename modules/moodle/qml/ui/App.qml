@@ -8,7 +8,7 @@ Item {
     id: root
 
     readonly property bool searching: Moodle.query.trim().length >= 2
-    readonly property Item page: root.searching ? search : Moodle.courseId !== 0 ? course : Moodle.week ? week : home
+    readonly property Item page: root.searching ? search : Moodle.courseId !== 0 ? course : home
     readonly property Flickable list: root.page.list ?? null
 
     property string prefix: ""
@@ -17,10 +17,7 @@ Item {
 
     property var back: []
     property var ahead: []
-    property var here: ({
-            courseId: 0,
-            week: false
-        })
+    property int here: 0
     property bool traveling: false
 
     Keys.onPressed: event => {
@@ -30,9 +27,6 @@ Item {
     Connections {
         target: Moodle
         function onCourseIdChanged(): void {
-            Qt.callLater(root.record);
-        }
-        function onWeekChanged(): void {
             Qt.callLater(root.record);
         }
     }
@@ -144,11 +138,8 @@ Item {
     }
 
     function record(): void {
-        const now = {
-            courseId: Moodle.courseId,
-            week: Moodle.week
-        };
-        if (!root.traveling && (now.courseId !== root.here.courseId || now.week !== root.here.week)) {
+        const now = Moodle.courseId;
+        if (!root.traveling && now !== root.here) {
             root.back = root.back.concat([root.here]);
             root.ahead = [];
         }
@@ -170,9 +161,8 @@ Item {
         }
         root.traveling = true;
         Moodle.query = "";
-        Moodle.week = dest.week;
-        if (dest.courseId)
-            Moodle.select(dest.courseId);
+        if (dest)
+            Moodle.select(dest);
         else
             Moodle.courseId = 0;
     }
@@ -260,32 +250,80 @@ Item {
         }
 
         Rectangle {
+            id: pane
+            readonly property string key: (root.searching ? "search" : "") + ":" + Moodle.courseId
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: Theme.bg
+            clip: true
 
-            SearchView {
-                id: search
-                anchors.fill: parent
-                visible: root.searching
+            property real rise: 1
+            property int dir: 1
+
+            NumberAnimation {
+                id: paneIn
+                target: pane
+                property: "rise"
+                from: 0
+                to: 1
+                duration: 190
+                easing.type: Easing.OutQuint
             }
 
-            Home {
-                id: home
+            onKeyChanged: paneIn.restart()
+
+            Item {
                 anchors.fill: parent
-                visible: !root.searching && Moodle.courseId === 0 && !Moodle.week
+                opacity: pane.rise
+                transform: Translate { x: (1 - pane.rise) * 14 * pane.dir }
+
+                SearchView {
+                    id: search
+                    anchors.fill: parent
+                    visible: root.searching
+                }
+
+                Home {
+                    id: home
+                    anchors.fill: parent
+                    visible: !root.searching && Moodle.courseId === 0
+                }
+
+                CourseView {
+                    id: course
+                    anchors.fill: parent
+                    visible: !root.searching && Moodle.courseId !== 0
+                }
             }
 
-            WeekView {
-                id: week
-                anchors.fill: parent
-                visible: !root.searching && Moodle.courseId === 0 && Moodle.week
-            }
+            Rectangle {
+                visible: Moodle.error !== ""
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 18
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(parent.width - 60, problem.implicitWidth + 28)
+                height: problem.implicitHeight + 16
+                z: 20
+                color: Theme.alpha(Theme.error, 0.18)
+                border.color: Theme.error
+                border.width: 1
 
-            CourseView {
-                id: course
-                anchors.fill: parent
-                visible: !root.searching && Moodle.courseId !== 0
+                TapHandler {
+                    onTapped: Moodle.error = ""
+                }
+
+                Text {
+                    id: problem
+                    anchors.centerIn: parent
+                    width: parent.width - 28
+                    text: Moodle.error
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 4
+                    elide: Text.ElideRight
+                    font.family: Style.family
+                    font.pixelSize: Style.small
+                    color: Style.text
+                }
             }
         }
     }

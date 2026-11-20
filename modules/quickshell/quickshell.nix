@@ -1,4 +1,12 @@
-{ inputs, ... }:
+{ config, inputs, ... }:
+let
+  inherit (config.flake.lib) outfit;
+  shader =
+    pkgs: name:
+    pkgs.runCommand "${name}.frag.qsb" { nativeBuildInputs = [ pkgs.qt6.qtshadertools ]; } ''
+      qsb --qt6 -o $out ${./shaders/${name}.frag}
+    '';
+in
 {
   flake.previews.quickshell.build =
     {
@@ -13,6 +21,7 @@
     let
       template = pkgs.writeText "bare-theme.tmpl" hm.theme-engine.apps.bare.template;
       fonts = fontsConf [
+        (outfit pkgs)
         pkgs.material-symbols
         pkgs.nerd-fonts.geist-mono
         pkgs.nerd-fonts.go-mono
@@ -36,6 +45,10 @@
         trap 'rm -rf "$tmp"' EXIT
         export XDG_DATA_HOME="$tmp/share"
         ${render} "$theme" ${template} "$XDG_DATA_HOME/theme-engine/bare-colors.json"
+        mkdir -p "$XDG_DATA_HOME/quickshell"
+        ln -s ${shader pkgs "recolor"} "$XDG_DATA_HOME/quickshell/recolor.frag.qsb"
+        ln -s ${shader pkgs "dither"} "$XDG_DATA_HOME/quickshell/dither.frag.qsb"
+        ln -s ${shader pkgs "portal"} "$XDG_DATA_HOME/quickshell/portal.frag.qsb"
         export FONTCONFIG_FILE=${fonts}
         export QS_NO_RELOAD_POPUP=1
         exec ${
@@ -64,11 +77,16 @@
         settings = {
           general = {
             lock_cmd = "quickshell ipc call lock lock";
-            before_sleep_cmd = "quickshell ipc call lock lock";
+            before_sleep_cmd = "quickshell ipc call lock snap";
             after_sleep_cmd = "hyprctl dispatch dpms on";
             ignore_dbus_inhibit = false;
           };
           listener = [
+            {
+              timeout = 590;
+              on-timeout = "quickshell ipc call lock dim";
+              on-resume = "quickshell ipc call lock undim";
+            }
             {
               timeout = 600;
               on-timeout = "quickshell ipc call lock lock";
@@ -122,6 +140,19 @@
         Install.WantedBy = [ "graphical-session.target" ];
       };
 
+      systemd.user.services.cliphist-images = {
+        Unit = {
+          Description = "Clipboard history of copied images for the bare shell";
+          PartOf = [ "graphical-session.target" ];
+          After = [ "graphical-session.target" ];
+        };
+        Service = {
+          ExecStart = "${pkgs.wl-clipboard}/bin/wl-paste --type image --watch ${pkgs.cliphist}/bin/cliphist store";
+          Restart = "on-failure";
+        };
+        Install.WantedBy = [ "graphical-session.target" ];
+      };
+
       theme-engine.apps.bare = {
         target = "~/.local/share/theme-engine/bare-colors.json";
         template = ''
@@ -156,7 +187,8 @@
             "brightMagenta": "{{brightMagenta}}",
             "brightCyan": "{{brightCyan}}",
             "brightWhite": "{{brightWhite}}",
-            "mono": "{{chrome}}",
+            "mono": "{{mono}}",
+            "sans": "{{sans}}",
             "size": "{{size}}",
             "sizeSmall": "{{sizeSmall}}"
           }
@@ -164,6 +196,10 @@
       };
 
       home.sessionVariables.QS_NO_RELOAD_POPUP = "1";
+
+      xdg.dataFile."quickshell/recolor.frag.qsb".source = shader pkgs "recolor";
+      xdg.dataFile."quickshell/dither.frag.qsb".source = shader pkgs "dither";
+      xdg.dataFile."quickshell/portal.frag.qsb".source = shader pkgs "portal";
 
       xdg.configFile."quickshell/default".source = utils.create_symlink "${utils.dotfiles}/quickshell";
     };

@@ -22,6 +22,9 @@ Singleton {
     property var rows: []
 
     property var notes: []
+    property string notesHome: ""
+    property var prefQueue: []
+    property string error: ""
 
     property string filter: "current"
     property string query: ""
@@ -42,110 +45,6 @@ Singleton {
     }
 
     readonly property var soon: root.deadlines.filter(d => !d.overdue || d.when > Date.now() / 1000 - 604800)
-
-    property bool week: false
-    property var agenda: []
-    property double now: Date.now()
-
-    Timer {
-        interval: 30000
-        running: true
-        repeat: true
-        onTriggered: root.now = Date.now()
-    }
-
-    FileView {
-        path: `${Quickshell.env("HOME")}/.local/state/quickshell/agenda.json`
-        watchChanges: true
-        onFileChanged: reload()
-        onLoaded: {
-            try {
-                root.agenda = JSON.parse(text()).events ?? [];
-            } catch (e) {
-                root.agenda = [];
-            }
-        }
-        onLoadFailed: root.agenda = []
-    }
-
-    function courseFor(code: string): int {
-        const pattern = new RegExp(`(^|-)${code}(\\(|\\s|$)`);
-        const hits = root.courses.filter(c => c.classification === "inprogress" && !c.hidden && pattern.test(c.shortname ?? ""));
-        hits.sort((a, b) => (b.lastaccess ?? 0) - (a.lastaccess ?? 0));
-        return hits.length ? hits[0].id : 0;
-    }
-
-    readonly property var lecture: /^(PL|TP|T) - (\S+) - (.+)$/
-
-    readonly property var classes: {
-        const ids = {};
-        return root.agenda.filter(e => !e.allDay && root.lecture.test(e.title)).map(e => {
-            const parts = String(e.title).match(root.lecture);
-            const code = parts[2];
-            if (!(code in ids))
-                ids[code] = root.courseFor(code);
-            return {
-                code: code,
-                kind: parts[1],
-                title: e.title,
-                room: e.location || parts[3],
-                teacher: String(e.description ?? "").split("\n")[0],
-                start: new Date(e.start).getTime(),
-                end: new Date(e.end).getTime(),
-                courseId: ids[code],
-                link: e.link ?? ""
-            };
-        });
-    }
-
-    readonly property var nextClass: root.classes.find(c => c.end > root.now) ?? null
-
-    function classesOf(id: int): var {
-        return root.classes.filter(c => c.courseId === id && c.end > root.now);
-    }
-
-    readonly property var task: /^(\S+) - (.+)$/
-
-    readonly property var tasks: {
-        const ids = {};
-        return root.agenda.filter(e => e.calendar === "Deadlines" && root.task.test(e.title)).map(e => {
-            const parts = String(e.title).match(root.task);
-            const code = parts[1];
-            if (!(code in ids))
-                ids[code] = root.courseFor(code);
-            return {
-                kind: "deadline",
-                name: parts[2],
-                due: new Date(e.start).getTime() / 1000,
-                state: "",
-                url: e.link ?? "",
-                file: e.file ?? "",
-                courseId: ids[code]
-            };
-        });
-    }
-
-    function tasksOf(id: int): var {
-        return root.tasks.filter(t => t.courseId === id);
-    }
-
-    function span(c): string {
-        return `${Qt.formatDateTime(new Date(c.start), "HH:mm")} - ${Qt.formatDateTime(new Date(c.end), "HH:mm")}`;
-    }
-
-    function until(c): string {
-        if (c.start <= root.now)
-            return "now";
-        const mins = Math.ceil((c.start - root.now) / 60000);
-        if (mins < 60)
-            return `in ${mins} min`;
-        const day = new Date(c.start);
-        const today = new Date(root.now);
-        if (day.toDateString() === today.toDateString())
-            return `in ${Math.round(mins / 60)} h`;
-        today.setDate(today.getDate() + 1);
-        return day.toDateString() === today.toDateString() ? "tomorrow" : Qt.formatDateTime(day, "ddd d MMM");
-    }
 
     FileView {
         path: `${root.stateDir}/index.json`
@@ -198,23 +97,62 @@ Singleton {
         onLoadFailed: root.rows = []
     }
 
+    Timer {
+        interval: 8000
+        running: root.error !== ""
+        onTriggered: root.error = ""
+    }
+
+    function report(code: int, text: string, what: string): void {
+        if (code !== 0)
+            root.error = text.trim() || `moodle ${what} exited with ${code}`;
+    }
+
     Process {
         id: syncer
         command: ["moodle", "sync"]
+        stderr: StdioCollector {
+            id: syncErr
+        }
+        onExited: code => root.report(code, syncErr.text, "sync")
     }
 
     Process {
         id: refresher
+        property int next: 0
+        stderr: StdioCollector {
+            id: refreshErr
+        }
+        onExited: code => {
+            root.report(code, refreshErr.text, "course");
+            const id = refresher.next;
+            refresher.next = 0;
+            if (id)
+                Qt.callLater(root.refresh, id);
+        }
     }
 
     Process {
         id: prefs
+        stderr: StdioCollector {
+            id: prefsErr
+        }
+        onExited: code => {
+            root.report(code, prefsErr.text, "setting");
+            Qt.callLater(root.pumpPrefs);
+        }
     }
 
     Process {
         id: notesLister
+        property string home: ""
+        property bool again: false
+        onExited: if (notesLister.again) {
+            notesLister.again = false;
+            Qt.callLater(root.listNotes);
+        }
         stdout: StdioCollector {
-            onStreamFinished: root.notes = text.split("\n").filter(l => l).map(l => {
+            onStreamFinished: if (notesLister.home === root.notesHome) root.notes = text.split("\n").filter(l => l).map(l => {
                 const tab = l.indexOf("\t");
                 const path = l.slice(tab + 1);
                 const parts = path.split("/");
@@ -247,9 +185,17 @@ Singleton {
 
     function listNotes(): void {
         const home = root.course?.home ?? "";
-        root.notes = [];
-        if (!home || notesLister.running)
+        if (home !== root.notesHome) {
+            root.notes = [];
+            root.notesHome = home;
+        }
+        if (!home)
             return;
+        if (notesLister.running) {
+            notesLister.again = notesLister.home !== home;
+            return;
+        }
+        notesLister.home = home;
         notesLister.command = ["find", `${home}/notes`, "-name", "*.md", "-printf", "%T@\t%p\n"];
         notesLister.running = true;
     }
@@ -261,21 +207,33 @@ Singleton {
 
     function newNote(): void {
         if (root.course?.home)
-            Quickshell.execDetached(["neru", "note", root.course.home]);
+            Quickshell.execDetached(["system-manager", "note", root.course.home]);
     }
 
     function refresh(id: int): void {
-        if (refresher.running || !id)
+        if (!id)
             return;
+        if (refresher.running) {
+            refresher.next = id;
+            return;
+        }
         refresher.command = ["moodle", "course", String(id)];
         refresher.running = true;
         root.listNotes();
     }
 
     function toggle(key: string, id: int, on: bool): void {
-        if (prefs.running || !id)
+        if (!id)
             return;
-        prefs.command = ["moodle", (on ? "" : "un") + key, String(id)];
+        root.prefQueue = root.prefQueue.concat([["moodle", (on ? "" : "un") + key, String(id)]]);
+        root.pumpPrefs();
+    }
+
+    function pumpPrefs(): void {
+        if (prefs.running || !root.prefQueue.length)
+            return;
+        prefs.command = root.prefQueue[0];
+        root.prefQueue = root.prefQueue.slice(1);
         prefs.running = true;
     }
 
@@ -340,8 +298,6 @@ Singleton {
         switch (modname) {
         case "assign":
             return "assignment";
-        case "deadline":
-            return "flag";
         case "quiz":
             return "quiz";
         case "forum":

@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Bluetooth
+import Quickshell.Io
 
 Singleton {
     id: root
@@ -87,6 +88,84 @@ Singleton {
         if (root.discoverUntil <= Date.now())
             root.discoverUntil = Date.now() + (a.discoverableTimeout ?? 0) * 1000;
         root.tick();
+    }
+
+    readonly property var buds: Bluetooth.devices.values.find(d => d.connected && /^(nothing|cmf)\b/i.test(d.name ?? "")) ?? null
+    readonly property var noiseModes: [[5, "off"], [7, "transparency"], [4, "adaptive"], [3, "low"], [2, "mid"], [1, "high"]]
+    property var ear: null
+    property int earMisses: 0
+    property var earNext: null
+
+    onBudsChanged: {
+        root.ear = null;
+        root.earMisses = 0;
+        root.earNext = null;
+    }
+
+    function earRun(extra) {
+        if (!root.buds)
+            return;
+        const cmd = ["system-manager", "ear", root.buds.address].concat(extra);
+        if (earProc.running)
+            root.earNext = cmd;
+        else {
+            earProc.command = cmd;
+            earProc.running = true;
+        }
+    }
+
+    function earRefresh() {
+        if (!earProc.running)
+            root.earRun([]);
+    }
+
+    function setNoise(mode) {
+        if (!root.ear)
+            return;
+        root.ear = Object.assign({}, root.ear, { mode: mode });
+        root.earRun(["mode", String(mode)]);
+    }
+
+    function earLevels() {
+        const e = root.ear;
+        if (!e)
+            return "";
+        return [["left", "L"], ["right", "R"], ["case", "case"]]
+            .filter(p => e[p[0]] !== undefined)
+            .map(p => `${p[1]} ${e[p[0]]}%`)
+            .join(", ");
+    }
+
+    function noiseName(mode) {
+        return (root.noiseModes.find(m => m[0] === mode) ?? [0, "unknown"])[1];
+    }
+
+    Process {
+        id: earProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.ear = JSON.parse(text);
+                    root.earMisses = 0;
+                } catch (e) {
+                    root.earMisses++;
+                }
+            }
+        }
+        onExited: {
+            if (root.earNext) {
+                command = root.earNext;
+                root.earNext = null;
+                running = true;
+            }
+        }
+    }
+
+    Timer {
+        running: !!root.buds
+        repeat: true
+        interval: root.ear || root.earMisses >= 15 ? 300000 : 2000
+        onTriggered: root.earRefresh()
     }
 
     Component.onCompleted: root.retime()

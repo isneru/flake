@@ -16,6 +16,7 @@ import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
@@ -40,7 +41,7 @@ private val DAY = DateTimeFormatter.ofPattern("EEEE d")
 fun Home.surface(title: View, body: View, vararg actions: View) = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
     isClickable = true
-    setBackgroundColor(fill("bgDim", 0xf0))
+    setBackgroundColor(veil(0xf0))
     addView(
         strip(
             button(glyph("arrow-left", "fg", 22)) { back() }.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = -dp(11) } },
@@ -52,6 +53,33 @@ fun Home.surface(title: View, body: View, vararg actions: View) = LinearLayout(t
 }
 
 fun Home.heading(value: String) = line(20f, "fg", value)
+
+private fun Home.marker() = View(this).apply {
+    background = GradientDrawable().apply {
+        setColor(fill("accent", 0x26))
+        setStroke(dp(2), color("accent"))
+    }
+}
+
+private fun Home.slide(marker: View, cells: LinearLayout, index: Int, animate: Boolean) {
+    cells.viewTreeObserver.addOnPreDrawListener(
+        object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                cells.viewTreeObserver.removeOnPreDrawListener(this)
+                val cell = cells.getChildAt(index) ?: return true
+                if (marker.layoutParams.width != cell.width || marker.layoutParams.height != cell.height) {
+                    marker.layoutParams = marker.layoutParams.apply {
+                        width = cell.width
+                        height = cell.height
+                    }
+                }
+                if (animate) glide(marker, GLIDE).translationX(cell.left.toFloat()).start() else marker.translationX = cell.left.toFloat()
+                return true
+            }
+        },
+    )
+    cells.invalidate()
+}
 
 private fun Home.section(label: String, first: Boolean = false) = text(12f, "fgMuted", label).apply {
     letterSpacing = 0.06f
@@ -311,9 +339,14 @@ private fun Home.card(event: Event, now: Long): View {
 fun Home.agendaScreen(): Screen {
     val title = heading("")
     val days = LinearLayout(this)
+    val picked = marker()
     val label = section("", true)
     val list = column()
-    val body = column(full(days), full(label), scroll(list).apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f) })
+    val daybar = FrameLayout(this).apply {
+        addView(days, MATCH_PARENT, WRAP_CONTENT)
+        addView(picked, 0, 0)
+    }
+    val body = column(full(daybar), full(label), scroll(list).apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f) })
     fun fill(direction: Int) {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now()
@@ -342,10 +375,7 @@ fun Home.agendaScreen(): Screen {
             ).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(0, dp(10), 0, dp(10))
-                background = GradientDrawable().apply {
-                    setColor(if (chosen) fill("accent", 0x26) else fill("bgDim", 0xe0))
-                    setStroke(dp(2), color(if (chosen) "accent" else "border"))
-                }
+                background = frame()
             }
             press(cell, 0.9f) {
                 val step = date.compareTo(day).sign
@@ -354,13 +384,14 @@ fun Home.agendaScreen(): Screen {
             }
             days.addView(cell, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(6) })
         }
+        slide(picked, days, day.dayOfWeek.value - 1, direction != 0)
         list.removeAllViews()
         val now = System.currentTimeMillis()
         val those = found.filter { it.on(day) }.sortedWith(compareBy<Event> { !it.allDay }.thenBy { it.begin })
         if (those.isEmpty()) list.addView(full(empty("calendar", "nothing planned")))
         for (event in those) list.addView(card(event, now), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         if (direction == 0) return
-        list.translationX = direction * dp(48).toFloat()
+        list.translationX = direction * dp(SHIFT).toFloat()
         list.alpha = 0f
         glide(list).translationX(0f).alpha(1f).start()
     }
@@ -578,6 +609,11 @@ fun Home.appearanceScreen(): Screen {
     val pages = listOf(scroll(themes), column(warn, scroll(rows).apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f) }))
     val holder = FrameLayout(this).apply { pages.forEach { addView(it, MATCH_PARENT, MATCH_PARENT) } }
     val tabs = LinearLayout(this)
+    val current = marker()
+    val bar = FrameLayout(this).apply {
+        addView(tabs, MATCH_PARENT, WRAP_CONTENT)
+        addView(current, 0, 0)
+    }
     val labels = listOf("palette" to "theme", "image" to "wallpaper").map { (icon, label) ->
         Triple(column(), glyph(icon, "fgMuted", 18), text(13f, "fgMuted", label))
     }
@@ -629,7 +665,7 @@ fun Home.appearanceScreen(): Screen {
                 val bitmap = thumb(id) ?: continue
                 image.setImageBitmap(bitmap)
                 image.alpha = 0f
-                glide(image, 400).alpha(1f).start()
+                glide(image).alpha(1f).start()
             }
         }
     }
@@ -643,14 +679,11 @@ fun Home.appearanceScreen(): Screen {
             val on = i == tab
             mark(icon, if (i == 0) "palette" else "image", if (on) "accent" else "fgMuted")
             label.setTextColor(color(if (on) "accent" else "fgMuted"))
-            cell.background = GradientDrawable().apply {
-                setColor(if (on) fill("accent", 0x26) else fill("bgDim", 0xe0))
-                setStroke(dp(2), color(if (on) "accent" else "border"))
-            }
         }
+        slide(current, tabs, tab, direction != 0)
         if (direction == 0) return
         val shown = pages[tab]
-        shown.translationX = direction * dp(48).toFloat()
+        shown.translationX = direction * dp(SHIFT).toFloat()
         shown.alpha = 0f
         glide(shown).translationX(0f).alpha(1f).start()
     }
@@ -659,6 +692,7 @@ fun Home.appearanceScreen(): Screen {
         val (cell, icon, label) = parts
         cell.addView(strip(icon, label.after(8)).apply { gravity = Gravity.CENTER })
         cell.setPadding(0, dp(10), 0, dp(10))
+        cell.background = frame()
         press(cell, 0.96f) { if (tab != i) select(i, i - tab) }
         tabs.addView(cell, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(8) })
     }
@@ -672,7 +706,7 @@ fun Home.appearanceScreen(): Screen {
     select(tab, 0)
     return Screen(
         "appearance",
-        surface(heading("appearance"), column(full(tabs), holder.apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(12) } }), syncing),
+        surface(heading("appearance"), column(full(bar), holder.apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(12) } }), syncing),
         ::fill,
         { if (tab + it in 0..1) select(tab + it, it) },
     )

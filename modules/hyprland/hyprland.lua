@@ -1,9 +1,23 @@
 local theme = require("theme-colors")
-pcall(require, "frame-plugin")
+
+local function optional(name, ...)
+	if not package.searchpath(name, package.path) then
+		return
+	end
+	local ok, err = pcall(function(...)
+		local m = require(name)
+		if type(m) == "function" then
+			m(...)
+		end
+	end, ...)
+	if not ok then
+		hl.notification.create({ text = name .. ".lua: " .. tostring(err), timeout = 10000 })
+	end
+end
 
 local MOD = "SUPER"
 
-local function soft_look()
+local function solid_look()
 	local state = os.getenv("XDG_STATE_HOME") or (os.getenv("HOME") .. "/.local/state")
 	local f = io.open(state .. "/quickshell/look", "r")
 	if not f then
@@ -11,10 +25,10 @@ local function soft_look()
 	end
 	local v = f:read("l")
 	f:close()
-	return v == "soft"
+	return v == "solid"
 end
 
-local FLAT = not soft_look()
+local FLAT = not solid_look()
 
 local function monitor_rules()
 	local state = os.getenv("XDG_STATE_HOME") or (os.getenv("HOME") .. "/.local/state")
@@ -61,6 +75,10 @@ hl.on("hyprland.start", function()
 	hl.exec_cmd("vesktop")
 end)
 
+hl.on("monitor.added", function(m)
+	hl.exec_cmd("system-manager wallpaper output '" .. m.name .. "'")
+end)
+
 hl.config({
 	input = {
 		kb_layout = "pt",
@@ -68,10 +86,9 @@ hl.config({
 		numlock_by_default = true,
 		repeat_rate = 25,
 		repeat_delay = 200,
+		follow_mouse = 3,
 		touchpad = {
 			natural_scroll = true,
-			tap_to_click = true,
-			disable_while_typing = true,
 		},
 	},
 	binds = {
@@ -82,44 +99,35 @@ hl.config({
 		allow_session_lock_restore = true,
 	},
 	general = {
-		gaps_in = 6,
-		gaps_out = 12,
-		border_size = 0,
+		gaps_in = 4,
+		gaps_out = 8,
+		border_size = 1,
 		layout = "scrolling",
 	},
 	group = {
 		auto_group = false,
 		groupbar = {
-			enabled = false,
+			render_titles = false,
 		},
 	},
 	scrolling = {
-		column_width = 0.5,
+		column_width = 1.0,
 		focus_fit_method = 1,
 		follow_min_visible = 0.9,
 		direction = "right",
 	},
 	decoration = {
-		shadow = { enabled = true },
 		blur = {
 			enabled = FLAT,
-			size = 3,
-			passes = 2,
-			new_optimizations = true,
+			size = 8,
+			passes = 3,
 			noise = 0,
 			contrast = 1,
-			brightness = 1,
 			vibrancy = 0,
 		},
 		dim_inactive = true,
 		dim_strength = 0.1,
 		dim_special = 0.5,
-	},
-	xwayland = {
-		enabled = true,
-	},
-	animations = {
-		enabled = true,
 	},
 	render = {
 		direct_scanout = 2,
@@ -131,12 +139,6 @@ hl.config({
 })
 
 monitor_rules()
-
-for _, plugin in ipairs(hl.get_loaded_plugins()) do
-	if plugin.name == "athanor" and type(theme) == "table" then
-		hl.config({ plugin = { athanor = theme.frame } })
-	end
-end
 
 local group = ""
 
@@ -176,15 +178,48 @@ local function bind(mods, key, dispatcher, opts)
 	hl.bind(keybind, dispatcher, o)
 end
 
-local function float_centered(w)
+local function float_scattered(w)
 	local m = w.monitor
+	local mw, mh = m.width / m.scale, m.height / m.scale
+	local ww, wh = math.floor(mw * 0.5), math.floor(mh * 0.55)
+	local uw = mw - m.reserved.left - m.reserved.right
+	local uh = mh - m.reserved.top - m.reserved.bottom
+	local left, top = m.x + m.reserved.left + uw * 0.09, m.y + m.reserved.top + uh * 0.12
+	local fx, fy = math.max(0, uw * 0.82 - ww), math.max(0, uh * 0.76 - wh)
+	local others = {}
+	for _, o in ipairs(hl.get_windows({ workspace = w.workspace.id, floating = true, mapped = true })) do
+		if o.address ~= w.address and not o.hidden then
+			others[#others + 1] = o
+		end
+	end
+	local nx, ny = math.max(1, math.ceil(fx / 8)), math.max(1, math.ceil(fy / 8))
+	local px, py, best, ties = 0, 0, math.huge, 0
+	for i = 0, nx do
+		for j = 0, ny do
+			local rx, ry = fx * i / nx, fy * j / ny
+			local x, y = math.floor(left + rx), math.floor(top + ry)
+			local cost = 0
+			for _, o in ipairs(others) do
+				local ox = math.min(x + ww, o.at.x + o.size.x) - math.max(x, o.at.x)
+				local oy = math.min(y + wh, o.at.y + o.size.y) - math.max(y, o.at.y)
+				cost = cost + math.max(0, ox) * math.max(0, oy)
+			end
+			if math.abs(rx - fx / 2) <= fx * 0.15 and math.abs(ry - fy / 2) <= fy * 0.15 then
+				cost = cost + 0.5
+			end
+			if cost < best then
+				px, py, best, ties = x, y, cost, 1
+			elseif cost == best then
+				ties = ties + 1
+				if math.random(ties) == 1 then
+					px, py = x, y
+				end
+			end
+		end
+	end
 	hl.dispatch(hl.dsp.window.float({ action = "set", window = w }))
-	hl.dispatch(hl.dsp.window.resize({
-		x = math.floor(m.width / m.scale * 0.6),
-		y = math.floor(m.height / m.scale * 0.7),
-		window = w,
-	}))
-	hl.dispatch(hl.dsp.window.center({ window = w }))
+	hl.dispatch(hl.dsp.window.resize({ x = ww, y = wh, window = w }))
+	hl.dispatch(hl.dsp.window.move({ x = px, y = py, relative = false, window = w }))
 end
 
 local function column_tabs()
@@ -239,12 +274,97 @@ local function vertical(dir, within, across, step)
 	end
 end
 
+local axes = { l = { -1, 0 }, r = { 1, 0 }, u = { 0, -1 }, d = { 0, 1 } }
+
+local function offset(from, o, dir)
+	local v = axes[dir]
+	local dx = o.at.x + o.size.x / 2 - from.at.x - from.size.x / 2
+	local dy = o.at.y + o.size.y / 2 - from.at.y - from.size.y / 2
+	return dx * v[1] + dy * v[2], math.sqrt(dx * dx + dy * dy)
+end
+
+local function ahead(from, o, dir)
+	local s = offset(from, o, dir)
+	if s ~= 0 then
+		return s > 0
+	end
+	if o.floating == from.floating then
+		return false
+	end
+	local v = axes[dir]
+	return o.floating == (v[1] + v[2] > 0)
+end
+
+local function pick(from, dir, candidates)
+	local best, best_near, best_d
+	for _, o in ipairs(candidates) do
+		if o.address ~= from.address and ahead(from, o, dir) then
+			local s, d = offset(from, o, dir)
+			local near = d > 0 and s / d > math.cos(0.3 * math.pi)
+			if not best or (near and not best_near) or (near == best_near and d < best_d) then
+				best, best_near, best_d = o, near, d
+			end
+		end
+	end
+	return best
+end
+
+local function floats_on(w)
+	local out = {}
+	if w.fullscreen > 0 then
+		return out
+	end
+	for _, o in ipairs(hl.get_windows({ workspace = w.workspace.id, floating = true, mapped = true })) do
+		if not (o.hidden or o.pinned) then
+			out[#out + 1] = o
+		end
+	end
+	return out
+end
+
+local function last_tiled(w)
+	local best
+	for _, o in ipairs(hl.get_windows({ workspace = w.workspace.id, floating = false })) do
+		local id = o.focus_history_id
+		if id >= 0 and (not best or id < best.focus_history_id) then
+			best = o
+		end
+	end
+	return best
+end
+
+local function float_focus(dir, tiled_move)
+	return function()
+		local w = hl.get_active_window()
+		if not w then
+			return tiled_move()
+		end
+		local candidates = floats_on(w)
+		local t = w.floating and last_tiled(w)
+		if t then
+			candidates[#candidates + 1] = t
+		end
+		local o = pick(w, dir, candidates)
+		if o then
+			hl.dispatch(hl.dsp.focus({ window = o }))
+		elseif t then
+			hl.dispatch(hl.dsp.focus({ window = t }))
+			tiled_move()
+		elseif not w.floating then
+			tiled_move()
+		end
+	end
+end
+
 local function focus_vertical(dir, step)
-	return vertical(
+	return float_focus(
 		dir,
-		hl.dsp.focus({ direction = dir }),
-		hl.dsp.focus({ workspace = dir == "d" and "e+1" or "e-1" }),
-		step
+		vertical(
+			dir,
+			hl.dsp.focus({ direction = dir }),
+			hl.dsp.focus({ workspace = dir == "d" and "e+1" or "e-1" }),
+			step
+		)
 	)
 end
 
@@ -256,43 +376,134 @@ local function swap_vertical(dir)
 	)
 end
 
-local refullscreen = {}
+local function has_tag(w, name)
+	for _, t in ipairs(w.tags) do
+		if t == name then
+			return true
+		end
+	end
+	return false
+end
+
+local function tag(w, change)
+	hl.dispatch(hl.dsp.window.tag({ tag = change, window = w }))
+end
+
+local refullscreen = { remaximize = "maximized", refullscreen = "fullscreen" }
 
 local function column_focus(dir)
-	return function()
+	return float_focus(dir, function()
 		local w = hl.get_active_window()
 		if w and w.fullscreen > 0 then
-			refullscreen[w.address] = w.fullscreen
+			tag(w, w.fullscreen == 1 and "+remaximize" or "+refullscreen")
 			hl.dispatch(hl.dsp.window.fullscreen_state({ internal = 0, client = w.fullscreen_client, window = w }))
 		end
 		hl.dispatch(hl.dsp.layout("focus " .. dir))
+	end)
+end
+
+local function pip_slots(w, width, height)
+	local m = w.monitor
+	local gap = hl.get_config("general.gaps_out")
+	local left = m.x + m.reserved.left + gap.left
+	local top = m.y + m.reserved.top + gap.top
+	local right = m.x + m.width / m.scale - m.reserved.right - gap.right - width
+	local bottom = m.y + m.height / m.scale - m.reserved.bottom - gap.bottom - height
+	return { left, (left + right) / 2, right }, { top, (top + bottom) / 2, bottom }
+end
+
+local function nearest(slots, v)
+	local best = 1
+	for i, s in ipairs(slots) do
+		if math.abs(s - v) < math.abs(slots[best] - v) then
+			best = i
+		end
+	end
+	return best
+end
+
+local function pip_move(dir, otherwise)
+	return function()
+		local w = hl.get_active_window()
+		if not (w and w.pinned) then
+			if type(otherwise) == "function" then
+				otherwise()
+			else
+				hl.dispatch(otherwise)
+			end
+			return
+		end
+		local xs, ys = pip_slots(w, w.size.x, w.size.y)
+		local dc = dir == "l" and -1 or dir == "r" and 1 or 0
+		local dr = dir == "u" and -1 or dir == "d" and 1 or 0
+		local c, r = nearest(xs, w.at.x) + dc, nearest(ys, w.at.y) + dr
+		if c == 2 and r == 2 then
+			c, r = c + dc, r + dr
+		end
+		c, r = math.max(1, math.min(3, c)), math.max(1, math.min(3, r))
+		hl.dispatch(hl.dsp.window.move({ x = math.floor(xs[c]), y = math.floor(ys[r]), relative = false, window = w }))
+	end
+end
+
+local function send(w, target)
+	local from = w.workspace.id
+	local stay
+	for _, o in ipairs(hl.get_windows({ workspace = from, mapped = true })) do
+		local id = o.focus_history_id
+		if o.address ~= w.address and not o.pinned and id >= 0 and (not stay or id < stay.focus_history_id) then
+			stay = o
+		end
+	end
+	target.follow = false
+	hl.dispatch(hl.dsp.window.move(target))
+	if w.workspace.id == from then
+		return
+	end
+	if stay then
+		hl.dispatch(hl.dsp.focus({ window = stay }))
+	end
+	hl.dispatch(hl.dsp.focus({ window = w }))
+end
+
+local function send_to(target)
+	return function()
+		local w = hl.get_active_window()
+		if w then
+			send(w, { workspace = target })
+		end
 	end
 end
 
 local function to_monitor(dir)
 	return function()
-		if hl.get_active_window() and hl.get_monitor(dir) then
-			hl.dispatch(hl.dsp.window.move({ monitor = dir }))
+		local w = hl.get_active_window()
+		if w and hl.get_monitor(dir) then
+			send(w, { monitor = dir })
 		end
 	end
 end
 
 section("SHELL")
-bind(MOD, "B", hl.dsp.exec_cmd("neru pick home"), { desc = "Every menu" })
-bind(MOD, "SPACE", hl.dsp.exec_cmd("neru pick run"), { desc = "Launcher, or search the web" })
-bind(nil, "XF86Calculator", hl.dsp.exec_cmd("neru pick calc"), { desc = "Calculator", keys = "CALC" })
-bind(MOD, "V", hl.dsp.exec_cmd("neru pick clip"), { desc = "Clipboard history" })
-bind(MOD, "A", hl.dsp.exec_cmd("neru pick wall"), { desc = "Wallpaper" })
-bind(MOD, "TAB", hl.dsp.exec_cmd("neru pick windows"), { desc = "Windows" })
+bind(MOD, "B", hl.dsp.exec_cmd("quickshell ipc call palette toggle"), { desc = "Apps and every menu" })
+bind(MOD, "SPACE", hl.dsp.exec_cmd("quickshell ipc call palette open apps"), { desc = "Launcher, or search the web" })
+bind(
+	nil,
+	"XF86Calculator",
+	hl.dsp.exec_cmd("quickshell ipc call palette open calc"),
+	{ desc = "Calculator", keys = "CALC" }
+)
+bind(MOD, "V", hl.dsp.exec_cmd("quickshell ipc call palette open clip"), { desc = "Clipboard history" })
+bind(MOD, "A", hl.dsp.exec_cmd("quickshell ipc call palette open wall"), { desc = "Wallpaper" })
+bind(MOD, "TAB", hl.dsp.exec_cmd("quickshell ipc call palette open windows"), { desc = "Windows" })
 bind(MOD, "O", hl.dsp.exec_cmd("quickshell ipc call bare overview"), { desc = "Overview of every workspace" })
-bind(MOD, "ESCAPE", hl.dsp.exec_cmd("neru pick power"), { desc = "Power menu" })
-bind(MOD, "M", hl.dsp.exec_cmd("neru pick media"), { desc = "Media controls" })
-bind({ MOD, "SHIFT" }, "V", hl.dsp.exec_cmd("neru pick shelf"), { desc = "Files shelf" })
-bind({ MOD, "SHIFT" }, "S", hl.dsp.exec_cmd("neru pick send"), { desc = "Send with LocalSend" })
-bind({ MOD, "SHIFT" }, "T", hl.dsp.exec_cmd("neru pick timer"), { desc = "Timer" })
-bind({ MOD, "SHIFT" }, "O", hl.dsp.exec_cmd("neru pick repos"), { desc = "Open a repository" })
-bind(MOD, "N", hl.dsp.exec_cmd("neru note"), { desc = "Notes" })
-bind(MOD, "T", hl.dsp.exec_cmd("neru pick tray"), { desc = "Tray" })
+bind(MOD, "ESCAPE", hl.dsp.exec_cmd("quickshell ipc call palette open power"), { desc = "Power menu" })
+bind(MOD, "M", hl.dsp.exec_cmd("quickshell ipc call palette open music"), { desc = "Music" })
+bind({ MOD, "SHIFT" }, "V", hl.dsp.exec_cmd("quickshell ipc call palette open shelf"), { desc = "Files shelf" })
+bind({ MOD, "SHIFT" }, "S", hl.dsp.exec_cmd("quickshell ipc call palette open send"), { desc = "Send with LocalSend" })
+bind({ MOD, "SHIFT" }, "T", hl.dsp.exec_cmd("quickshell ipc call palette open timer"), { desc = "Timer" })
+bind({ MOD, "SHIFT" }, "O", hl.dsp.exec_cmd("quickshell ipc call palette open repos"), { desc = "Open a repository" })
+bind(MOD, "N", hl.dsp.exec_cmd("quickshell ipc call palette open notes"), { desc = "Notes" })
+bind(MOD, "T", hl.dsp.exec_cmd("quickshell ipc call palette open tray"), { desc = "Tray" })
 bind(
 	{ MOD, "SHIFT" },
 	"apostrophe",
@@ -304,7 +515,7 @@ bind(
 	nil,
 	"XF86Launch2",
 	hl.dsp.exec_cmd("quickshell ipc call look toggle"),
-	{ desc = "Switch between the flat and the soft look", keys = "OMEN" }
+	{ desc = "Switch between the flat and the solid look", keys = "OMEN" }
 )
 
 section("APPS")
@@ -314,16 +525,13 @@ bind(MOD, "D", function()
 	if #hl.get_windows({ class = "vesktop" }) == 0 then
 		hl.exec_cmd("vesktop")
 	end
-	if #hl.get_windows({ class = "rmpc" }) == 0 then
-		hl.exec_cmd("kitty --class rmpc -e rmpc")
-	end
 	hl.dispatch(hl.dsp.workspace.toggle_special("pad"))
 	local sp = hl.get_active_special_workspace()
 	local discord = hl.get_windows({ class = "vesktop", workspace = "special:pad" })[1]
 	if sp and sp.name == "special:pad" and discord then
 		hl.dispatch(hl.dsp.focus({ window = discord }))
 	end
-end, { desc = "Discord and music pad" })
+end, { desc = "Discord pad" })
 
 section("WINDOWS")
 bind(MOD, "Q", hl.dsp.window.close(), { desc = "Close the window" })
@@ -335,9 +543,9 @@ bind(MOD, "F", function()
 	if w.floating then
 		hl.dispatch(hl.dsp.window.float({ action = "unset" }))
 	else
-		float_centered(w)
+		float_scattered(w)
 	end
-end, { desc = "Float, centred / unfloat" })
+end, { desc = "Float somewhere near the middle / unfloat" })
 bind({ MOD, "SHIFT" }, "F", hl.dsp.window.fullscreen({}), { desc = "Fullscreen" })
 bind({ MOD, "SHIFT" }, "P", function()
 	local w = hl.get_active_window()
@@ -347,31 +555,37 @@ bind({ MOD, "SHIFT" }, "P", function()
 	if w.pinned then
 		hl.dispatch(hl.dsp.window.pin({ action = "unset" }))
 		hl.dispatch(hl.dsp.window.float({ action = "unset" }))
-	else
-		hl.dispatch(hl.dsp.window.float({ action = "set" }))
-		hl.dispatch(hl.dsp.window.pin({ action = "set" }))
+		return
 	end
-end, { desc = "Pin on top, everywhere / unpin" })
+	local m = w.monitor
+	local k = m.height / m.scale / 4 / w.size.y
+	local x, y = math.max(200, math.floor(w.size.x * k)), math.max(150, math.floor(w.size.y * k))
+	local xs, ys = pip_slots(w, x, y)
+	hl.dispatch(hl.dsp.window.float({ action = "set" }))
+	hl.dispatch(hl.dsp.window.resize({ x = x, y = y, window = w }))
+	hl.dispatch(hl.dsp.window.move({ x = math.floor(xs[3]), y = math.floor(ys[3]), relative = false, window = w }))
+	hl.dispatch(hl.dsp.window.pin({ action = "set" }))
+end, { desc = "Pin small in the corner, on top, everywhere / unpin" })
+
+local directions = {
+	{ "Up", "K", focus_vertical("u", hl.dsp.group.prev()), pip_move("u", swap_vertical("u")) },
+	{ "Down", "J", focus_vertical("d", hl.dsp.group.next()), pip_move("d", swap_vertical("d")) },
+	{ "Left", "H", column_focus("l"), pip_move("l", hl.dsp.layout("swapcol l")) },
+	{ "Right", "L", column_focus("r"), pip_move("r", hl.dsp.layout("swapcol r")) },
+}
 
 local focus = { desc = "Move focus, then workspace" }
-bind(MOD, "Up", focus_vertical("u", hl.dsp.group.prev()), focus)
-bind(MOD, "Down", focus_vertical("d", hl.dsp.group.next()), focus)
-bind(MOD, "Left", column_focus("l"), focus)
-bind(MOD, "Right", column_focus("r"), focus)
-bind(MOD, "K", focus_vertical("u", hl.dsp.group.prev()), focus)
-bind(MOD, "J", focus_vertical("d", hl.dsp.group.next()), focus)
-bind(MOD, "H", column_focus("l"), focus)
-bind(MOD, "L", column_focus("r"), focus)
-
-local swap = { desc = "Move column / window, then workspace" }
-bind({ MOD, "SHIFT" }, "Up", swap_vertical("u"), swap)
-bind({ MOD, "SHIFT" }, "Down", swap_vertical("d"), swap)
-bind({ MOD, "SHIFT" }, "Left", hl.dsp.layout("swapcol l"), swap)
-bind({ MOD, "SHIFT" }, "Right", hl.dsp.layout("swapcol r"), swap)
-bind({ MOD, "SHIFT" }, "K", swap_vertical("u"), swap)
-bind({ MOD, "SHIFT" }, "J", swap_vertical("d"), swap)
-bind({ MOD, "SHIFT" }, "H", hl.dsp.layout("swapcol l"), swap)
-bind({ MOD, "SHIFT" }, "L", hl.dsp.layout("swapcol r"), swap)
+local swap = { desc = "Move column / window, then workspace; a pinned one between corners and edges" }
+for key = 1, 2 do
+	for _, d in ipairs(directions) do
+		bind(MOD, d[key], d[3], focus)
+	end
+end
+for key = 1, 2 do
+	for _, d in ipairs(directions) do
+		bind({ MOD, "SHIFT" }, d[key], d[4], swap)
+	end
+end
 
 local stack = { desc = "Stack into the next / previous column" }
 bind(MOD, "PERIOD", hl.dsp.layout("consume_or_expel next"), stack)
@@ -380,7 +594,6 @@ local widen = { desc = "Widen / narrow the column" }
 bind(MOD, "plus", hl.dsp.layout("colresize +conf"), widen)
 bind(MOD, "minus", hl.dsp.layout("colresize -conf"), widen)
 bind(MOD, "W", column_tabs, { desc = "Tab the column / untab it" })
-bind({ MOD, "SHIFT" }, "W", hl.dsp.window.tag({ tag = "notitle" }), { desc = "Hide the window's title / show it" })
 local wheel = { desc = "Workspace up / down" }
 bind(MOD, "mouse_down", hl.dsp.focus({ workspace = "e+1" }), wheel)
 bind(MOD, "mouse_up", hl.dsp.focus({ workspace = "e-1" }), wheel)
@@ -404,23 +617,24 @@ bind({ MOD, "SHIFT" }, "PERIOD", to_monitor("r"), monitor)
 section("WORKSPACES")
 for i = 0, 9 do
 	bind(MOD, i, hl.dsp.focus({ workspace = i == 0 and 10 or i }), { desc = "Go to workspace" })
-	bind(
-		{ MOD, "SHIFT" },
-		i,
-		hl.dsp.window.move({ workspace = i == 0 and 10 or i }),
-		{ desc = "Send the window there" }
-	)
+	bind({ MOD, "SHIFT" }, i, send_to(i == 0 and 10 or i), { desc = "Send the window there" })
 end
 
 section("CAPTURE")
-bind(nil, "PRINT", hl.dsp.exec_cmd("neru shot full"), { desc = "Screenshot everything" })
-bind("SHIFT", "PRINT", hl.dsp.exec_cmd("neru shot region"), { desc = "Screenshot a region" })
-bind(MOD, "PRINT", hl.dsp.exec_cmd("neru shot region --edit"), { desc = "A region, then edit it" })
+bind(nil, "PRINT", hl.dsp.exec_cmd("system-manager shot full"), { desc = "Screenshot everything" })
+bind("SHIFT", "PRINT", hl.dsp.exec_cmd("system-manager shot region"), { desc = "Screenshot a region" })
+bind(MOD, "PRINT", hl.dsp.exec_cmd("system-manager shot region --edit"), { desc = "A region, then edit it" })
 bind(
 	{ MOD, "SHIFT" },
 	"R",
 	hl.dsp.exec_cmd("quickshell ipc call recording toggle"),
 	{ desc = "Record (asks for audio) / stop" }
+)
+bind(
+	{ MOD, "ALT" },
+	"R",
+	hl.dsp.exec_cmd("system-manager rec system screen"),
+	{ desc = "Record this screen with system audio, no picker / stop" }
 )
 
 section("SYSTEM")
@@ -453,12 +667,9 @@ bind(
 	{ locked = true }
 )
 
-local blur = { "kitty", "rmpc", "org\\.pwmt\\.zathura" }
+local blur = { "kitty", "yazi", "filepicker", "rmpc", "org\\.pwmt\\.zathura" }
 
-local has_extra, extra = pcall(require, "extra")
-if has_extra then
-	extra(bind, MOD, blur)
-end
+optional("extra", bind, MOD, blur)
 
 hl.window_rule({
 	match = { fullscreen = true },
@@ -515,13 +726,11 @@ hl.workspace_rule({ workspace = "special:pad", gaps_in = 24, gaps_out = 48 })
 hl.window_rule({
 	match = { class = "vesktop" },
 	workspace = "special:pad silent",
-	scrolling_width = 1.0,
 })
 
 hl.window_rule({
 	match = { class = "rmpc" },
 	workspace = "special:pad silent",
-	scrolling_width = 1.0,
 })
 
 hl.window_rule({
@@ -530,14 +739,33 @@ hl.window_rule({
 })
 
 hl.layer_rule({
-	match = { namespace = "^(menu)$" },
+	match = { namespace = ".*" },
 	no_anim = true,
 })
 
+local function rgba(hex, scale, alpha)
+	local c = {}
+	for i = 2, 6, 2 do
+		c[#c + 1] = math.floor(tonumber(hex:sub(i, i + 1), 16) * scale)
+	end
+	return string.format("rgba(%02x%02x%02x%02x)", c[1], c[2], c[3], alpha)
+end
+
 if FLAT then
-	hl.layer_rule({
-		match = { namespace = ".*" },
-		no_anim = true,
+	hl.config({
+		general = {
+			["col.active_border"] = rgba(theme.accent, 1, 0x59),
+			["col.inactive_border"] = rgba(theme.accent, 1, 0),
+		},
+		decoration = {
+			shadow = {
+				range = 24,
+				render_power = 3,
+				offset = { 0, 6 },
+				color = rgba(theme.bgDim, 0.2, 0x80),
+				color_inactive = rgba(theme.bgDim, 0.2, 0x4d),
+			},
+		},
 	})
 
 	hl.window_rule({
@@ -546,8 +774,9 @@ if FLAT then
 	})
 
 	hl.layer_rule({
-		match = { namespace = "^(menu)$" },
+		match = { namespace = "^(quickshell-bare-(palette|desk|share|auth|send|keys|overview|dock|transfer))$" },
 		blur = true,
+		ignore_alpha = 0.5,
 	})
 end
 
@@ -572,33 +801,29 @@ hl.on("window.open", function(w)
 end)
 
 hl.on("window.active", function(w)
-	local mode = w and refullscreen[w.address]
-	if not mode then
+	if not (w and w.address) then
 		return
 	end
-	refullscreen[w.address] = nil
-	if w.fullscreen == 0 then
-		hl.dispatch(hl.dsp.window.fullscreen({
-			mode = mode == 1 and "maximized" or "fullscreen",
-			action = "set",
-			window = w,
-		}))
+	for name, mode in pairs(refullscreen) do
+		if has_tag(w, name) then
+			tag(w, "-" .. name)
+			if w.fullscreen == 0 then
+				hl.dispatch(hl.dsp.window.fullscreen({ mode = mode, action = "set", window = w }))
+			end
+			hl.dispatch(hl.dsp.window.set_prop({ prop = "sync_fullscreen", value = "1", window = w }))
+			return
+		end
 	end
-end)
-
-hl.on("window.close", function(w)
-	refullscreen[w.address] = nil
 end)
 
 local FLOAT_WS = 5
-local floated = {}
 
 local function claim(w)
 	if w.floating then
 		return
 	end
-	float_centered(w)
-	floated[w.stable_id] = true
+	float_scattered(w)
+	tag(w, "+floatws")
 end
 
 hl.on("window.open", function(w)
@@ -612,33 +837,30 @@ hl.on("window.move_to_workspace", function(w, ws)
 		hl.timer(function()
 			claim(w)
 		end, { timeout = 1, type = "oneshot" })
-	elseif floated[w.stable_id] and not w.pinned then
-		floated[w.stable_id] = nil
+	elseif has_tag(w, "floatws") and not w.pinned then
+		tag(w, "-floatws")
 		hl.dispatch(hl.dsp.window.float({ action = "unset", window = w }))
 	end
 end)
 
 hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1 }, { 0.32, 1 } } })
-hl.curve("linear", { type = "bezier", points = { { 0, 0 }, { 1, 1 } } })
-hl.curve("almostLinear", { type = "bezier", points = { { 0.5, 0.5 }, { 0.75, 1 } } })
-hl.curve("quick", { type = "bezier", points = { { 0.15, 0 }, { 0.1, 1 } } })
 
-hl.animation({ leaf = "global", enabled = true, speed = 10, bezier = "default" })
-hl.animation({ leaf = "border", enabled = true, speed = 5.39, bezier = "easeOutQuint" })
-hl.animation({ leaf = "windows", enabled = true, speed = 4.79, bezier = "easeOutQuint" })
-hl.animation({ leaf = "windowsIn", enabled = true, speed = 4.1, bezier = "easeOutQuint", style = "popin 87%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.49, bezier = "linear", style = "popin 87%" })
-hl.animation({ leaf = "fadeIn", enabled = true, speed = 1.73, bezier = "almostLinear" })
-hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.46, bezier = "almostLinear" })
-hl.animation({ leaf = "fade", enabled = true, speed = 3.03, bezier = "quick" })
+hl.animation({ leaf = "global", enabled = true, speed = 10, bezier = "easeOutQuint" })
+hl.animation({ leaf = "border", enabled = true, speed = 3, bezier = "easeOutQuint" })
+hl.animation({ leaf = "windows", enabled = true, speed = 3.2, bezier = "easeOutQuint" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 2.8, bezier = "easeOutQuint", style = "popin 87%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.49, bezier = "easeOutQuint", style = "popin 87%" })
+hl.animation({ leaf = "fadeIn", enabled = true, speed = 1.73, bezier = "easeOutQuint" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.46, bezier = "easeOutQuint" })
+hl.animation({ leaf = "fade", enabled = true, speed = 3.03, bezier = "easeOutQuint" })
 hl.animation({ leaf = "layers", enabled = true, speed = 3.81, bezier = "easeOutQuint" })
 hl.animation({ leaf = "layersIn", enabled = true, speed = 4, bezier = "easeOutQuint", style = "fade" })
-hl.animation({ leaf = "layersOut", enabled = true, speed = 1.5, bezier = "linear", style = "fade" })
-hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 1.79, bezier = "almostLinear" })
-hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.39, bezier = "almostLinear" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 3, bezier = "easeOutQuint", style = "slidevert" })
-hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 2, bezier = "easeOutQuint", style = "fade" })
-hl.animation({ leaf = "zoomFactor", enabled = true, speed = 7, bezier = "quick" })
+hl.animation({ leaf = "layersOut", enabled = true, speed = 1.5, bezier = "easeOutQuint", style = "fade" })
+hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 1.79, bezier = "easeOutQuint" })
+hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.39, bezier = "easeOutQuint" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 2.4, bezier = "easeOutQuint", style = "slidevert" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 1.6, bezier = "easeOutQuint", style = "fade" })
+hl.animation({ leaf = "zoomFactor", enabled = true, speed = 7, bezier = "easeOutQuint" })
 
 hl.gesture({ fingers = 3, direction = "horizontal", action = "scroll_move" })
 hl.gesture({ fingers = 3, direction = "vertical", action = "workspace" })

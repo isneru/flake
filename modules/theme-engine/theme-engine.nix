@@ -56,7 +56,7 @@ in
       };
 
       config = {
-        neru.commands.theme = {
+        system-manager.commands.theme = {
           package = theme-set;
           desc = "set or cycle the theme, font and wallpaper";
         };

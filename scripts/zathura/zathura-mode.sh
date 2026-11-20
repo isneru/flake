@@ -16,7 +16,7 @@ next)
 light | dark | theme) mode=$1 ;;
 reload) mode="" ;;
 *)
-  echo "usage: neru zathura [next|light|dark|theme|reload]" >&2
+  echo "usage: system-manager zathura [next|light|dark|theme|reload]" >&2
   exit 2
   ;;
 esac
@@ -27,7 +27,7 @@ if [ -n "$mode" ]; then
 fi
 
 look=$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/look" 2>/dev/null || echo flat)
-[ "$look" = soft ] || look=flat
+[ "$look" = solid ] || look=flat
 ln -sfn "$looks/$look" "$look_state"
 
 busctl --user --no-legend --acquired list | while read -r name _; do

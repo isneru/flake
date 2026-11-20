@@ -12,10 +12,9 @@ Item {
     readonly property var sections: root.detail && root.detail.sections ? root.detail.sections : []
     readonly property var grades: root.detail && root.detail.grades ? root.detail.grades : []
     readonly property var posts: root.detail && root.detail.announcements ? root.detail.announcements : []
-    readonly property var assessments: Moodle.tasksOf(Moodle.courseId).concat(root.detail && root.detail.assessments ? root.detail.assessments : [])
+    readonly property var assessments: root.detail && root.detail.assessments ? root.detail.assessments : []
     readonly property bool excluded: root.course && root.course.hidden ? true : false
-    readonly property var lectures: Moodle.classesOf(Moodle.courseId)
-    readonly property Flickable list: Moodle.tab === "content" ? contentList : Moodle.tab === "work" ? workList : Moodle.tab === "grades" ? gradeList : Moodle.tab === "classes" ? classList : Moodle.tab === "notes" ? noteList : newsList
+    readonly property Flickable list: Moodle.tab === "content" ? contentList : Moodle.tab === "work" ? workList : Moodle.tab === "grades" ? gradeList : Moodle.tab === "notes" ? noteList : newsList
 
     function step(n: int): void {
         const keys = tabs.options.map(o => o.key);
@@ -126,10 +125,6 @@ Item {
                     label: "Notes"
                 },
                 {
-                    key: "classes",
-                    label: "Classes"
-                },
-                {
                     key: "work",
                     label: "Assessment"
                 },
@@ -151,7 +146,7 @@ Item {
 
             Empty {
                 anchors.centerIn: parent
-                visible: !Moodle.detailReady && !root.excluded && Moodle.tab !== "classes" && Moodle.tab !== "notes"
+                visible: !Moodle.detailReady && !root.excluded && Moodle.tab !== "notes"
                 glyph: "hourglass_empty"
                 title: "Fetching this course"
                 detail: "It will appear here as soon as the first sync finishes."
@@ -220,12 +215,7 @@ Item {
                     readonly property bool submitted: work.modelData.state === "submitted"
 
                     function primary(): void {
-                        if (work.modelData.kind !== "deadline")
-                            Moodle.browse(work.modelData.url);
-                        else if (work.modelData.file)
-                            Moodle.openNote(work.modelData.file);
-                        else
-                            Moodle.open(work.modelData.url);
+                        Moodle.browse(work.modelData.url);
                     }
 
                     width: ListView.view.width
@@ -463,31 +453,6 @@ Item {
                             text: post.modelData.html
                         }
                     }
-                }
-            }
-
-            Empty {
-                anchors.centerIn: parent
-                visible: Moodle.tab === "classes" && root.lectures.length === 0
-                glyph: "event_busy"
-                title: "No classes scheduled"
-                detail: "Classes come from Google Calendar events titled with this course's code."
-            }
-
-            ListView {
-                id: classList
-                anchors.fill: parent
-                visible: Moodle.tab === "classes"
-                clip: true
-                spacing: 6
-                model: root.lectures
-                boundsBehavior: Flickable.StopAtBounds
-
-                delegate: ClassRow {
-                    required property var modelData
-                    width: ListView.view.width
-                    lecture: modelData
-                    showCourse: false
                 }
             }
 

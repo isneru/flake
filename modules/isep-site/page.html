@@ -1,18 +1,19 @@
 {{- $cur := trimSuffix "/" (ph "http.request.orig_uri.path")}}
-{{- if not (fileExists $cur)}}{{httpError 404}}{{end}}
+{{- $missing := ph "http.vars.missing"}}
+{{- if and (not $missing) (not (fileExists $cur))}}{{httpError 404}}{{end}}
 {{- $here := ""}}
 {{- range rest (splitList "/" $cur)}}{{$here = print $here "/" (pathEscape .)}}{{end}}
-{{- $stat := fileStat $cur}}
+{{- $dir := false}}
+{{- if not $missing}}{{$dir = (fileStat $cur).IsDir}}{{end}}
+{{- $file := and (not $missing) (not $dir)}}
 {{- $doc := dict}}
-{{- if not $stat.IsDir}}{{$doc = splitFrontMatter (readFile $cur)}}{{end}}
-{{- $editing := ph "http.vars.edit"}}
-{{- $editable := and $editing (not $stat.IsDir) (hasSuffix ".md" $cur) (not (regexMatch "^/[^/]+/materials/" $cur))}}
+{{- if $file}}{{$doc = splitFrontMatter (readFile $cur)}}{{end}}
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{{if $cur}}{{html (base $cur)}} · {{end}}ISEP</title>
+    <title>{{if $missing}}Not found - {{else if $cur}}{{html (base $cur)}} - {{end}}ISEP</title>
     <link rel="stylesheet" href="/.site/theme.css" />
     <style>
       * {
@@ -28,7 +29,7 @@
         min-height: 100vh;
         background: var(--bg);
         color: var(--fg);
-        font: 1rem/1.65 var(--mono), ui-monospace, monospace;
+        font: 1rem/1.65 var(--sans), var(--mono), sans-serif;
       }
       ::selection {
         background: var(--accent);
@@ -65,7 +66,7 @@
         display: block;
         margin: 0 0.5rem 1rem;
         color: var(--fg);
-        font: 24px/1 var(--chrome), var(--mono), monospace;
+        font: 24px/1 var(--mono), monospace;
       }
       .home:hover {
         color: var(--accent);
@@ -85,7 +86,6 @@
         color: var(--muted);
       }
       #filter:focus {
-        outline: 0;
         border-color: var(--accent);
       }
       #tree ul {
@@ -126,7 +126,7 @@
         color: var(--accent);
       }
       #tree a {
-        color: var(--muted);
+        color: var(--soft);
       }
       #tree summary:hover,
       #tree a:hover {
@@ -160,15 +160,20 @@
         scrollbar-width: thin;
         scrollbar-color: var(--line) transparent;
       }
-      #toc p {
+      #toc summary {
         margin: 0 0.5rem 0.75rem;
         color: var(--muted);
+        list-style: none;
+        cursor: default;
+      }
+      #toc summary::-webkit-details-marker {
+        display: none;
       }
       #toc a {
         display: block;
         padding: 0.15rem 0.5rem 0.15rem calc(0.5rem + var(--depth) * 0.9rem);
         border-left: 2px solid transparent;
-        color: var(--muted);
+        color: var(--soft);
         overflow-wrap: anywhere;
       }
       #toc a:hover {
@@ -197,7 +202,7 @@
         font: 0.87rem/1.5 var(--mono), monospace;
       }
       h1.path {
-        font: 22px/1.35 var(--chrome), var(--mono), monospace;
+        font: 22px/1.35 var(--mono), monospace;
       }
       .path a {
         color: var(--muted);
@@ -211,7 +216,7 @@
       }
       .path span {
         margin: 0 0.5ch;
-        color: var(--line);
+        color: var(--muted);
       }
       .save {
         flex-shrink: 0;
@@ -236,101 +241,6 @@
         display: flex;
         flex-shrink: 0;
         gap: 0.6rem;
-      }
-      button.save,
-      #editor button {
-        background: none;
-        font: inherit;
-        font-size: 0.87rem;
-        cursor: pointer;
-      }
-      #edit::before {
-        content: "\f040";
-      }
-      #review {
-        display: block;
-        margin: 0 0.5rem 1rem;
-        text-align: center;
-      }
-      #review::before {
-        content: "\f046";
-      }
-      #review[hidden],
-      #edit[hidden] {
-        display: none;
-      }
-      #editor {
-        display: grid;
-        gap: 0.75rem;
-      }
-      #editor[hidden] {
-        display: none;
-      }
-      .tabs {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        gap: 0.6rem;
-      }
-      #tools {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.25rem;
-        padding-left: 0.6rem;
-        border-left: 1px solid var(--line);
-      }
-      #tools[hidden] {
-        display: none;
-      }
-      #tools button {
-        min-width: 2.2rem;
-        padding: 0.1rem 0.5rem;
-        font-size: 1.07rem;
-      }
-      body:has(#editor:not([hidden])) {
-        grid-template-columns: 19rem minmax(0, 1fr);
-      }
-      body:has(#editor:not([hidden])) main {
-        max-width: none;
-      }
-      body:has(#editor:not([hidden])) #toc {
-        display: none;
-      }
-      #editor button {
-        padding: 0.2rem 0.7rem;
-        border: 1px solid var(--line);
-        border-radius: 0;
-        color: var(--soft);
-      }
-      #editor button:hover,
-      #editor button[aria-pressed="true"] {
-        border-color: var(--accent);
-        color: var(--accent);
-      }
-      #editor textarea {
-        width: 100%;
-        min-height: 70vh;
-        padding: 0.9rem 1.1rem;
-        border: 1px solid var(--line);
-        border-radius: 0;
-        background: var(--side);
-        color: var(--fg);
-        font: inherit;
-        font-size: 0.93rem;
-        line-height: 1.55;
-        resize: vertical;
-        tab-size: 4;
-      }
-      #editor textarea:focus {
-        outline: 0;
-        border-color: var(--accent);
-      }
-      #editor textarea[hidden] {
-        display: none;
-      }
-      .status {
-        color: var(--muted);
-        font-size: 0.87rem;
       }
       .list {
         margin: 0;
@@ -420,23 +330,33 @@
       article > :first-child {
         margin-top: 0;
       }
-      article :is(h1, h2, h3, h4) {
+      article > :is(p, ul, ol, dl, blockquote) {
+        max-width: 80ch;
+      }
+      article :is(h1, h2, h3, h4, h5, h6) {
         margin: 2.2em 0 0.6em;
         line-height: 1.3;
         scroll-margin-top: 1.5rem;
       }
-      article :is(h1, h2) {
-        font-family: var(--chrome), var(--mono), monospace;
+      article :is([data-rank="1"], [data-rank="2"]) {
+        font-family: var(--mono), monospace;
         font-weight: 400;
       }
-      article h1 {
+      article [data-rank="1"] {
         font-size: 33px;
       }
-      article h2 {
+      article [data-rank="2"] {
         font-size: 22px;
       }
-      article :is(h3, h4) {
+      article [data-rank="3"] {
+        font-size: 1.2rem;
+      }
+      article [data-rank="4"] {
+        font-size: 1.07rem;
+      }
+      article :is([data-rank="5"], [data-rank="6"]) {
         font-size: 1rem;
+        color: var(--soft);
       }
       article :is(h1, h2, h3)::before {
         color: var(--accent);
@@ -506,6 +426,7 @@
       }
       code {
         font: inherit;
+        font-family: var(--mono), monospace;
       }
       :not(pre) > code {
         padding: 0.1rem 0.35rem;
@@ -516,6 +437,7 @@
         padding: 0.9rem 1.1rem;
         border: 1px solid var(--line);
         background: var(--side);
+        font-family: var(--mono), monospace;
         font-size: 0.93rem;
         line-height: 1.55;
         scrollbar-width: thin;
@@ -623,8 +545,44 @@
         body:has(#toc:not([hidden])) {
           grid-template-columns: 19rem minmax(0, 1fr);
         }
+        body:has(#toc:not([hidden])) main {
+          padding-bottom: 6rem;
+        }
         #toc {
-          display: none;
+          position: fixed;
+          top: auto;
+          right: 1rem;
+          bottom: 1rem;
+          width: min(22rem, calc(100vw - 2rem));
+          height: auto;
+          max-height: calc(100dvh - 2rem);
+          padding: 0 0.5rem 0.5rem;
+          border: 1px solid var(--line);
+          background: var(--side);
+        }
+        #toc:has(details:not([open])) {
+          width: auto;
+          padding: 0;
+        }
+        #toc summary {
+          position: sticky;
+          top: 0;
+          margin: 0 -0.5rem 0.5rem;
+          padding: 0.5rem 0.9rem;
+          background: var(--side);
+          color: var(--soft);
+          cursor: pointer;
+        }
+        #toc details:not([open]) summary {
+          margin: 0;
+        }
+        #toc summary::before {
+          content: "\f03a";
+          margin-right: 1ch;
+          color: var(--accent);
+        }
+        #toc summary:hover {
+          color: var(--fg);
         }
       }
       @media (max-width: 50rem) {
@@ -654,7 +612,7 @@
         }
       }
     </style>
-    {{- if not $stat.IsDir}}
+    {{- if $file}}
     <link rel="stylesheet" href="/.site/lib/katex/katex.min.css" />
     <script defer src="/.site/lib/markdown-it.min.js"></script>
     <script defer src="/.site/lib/markdown-it-footnote.min.js"></script>
@@ -667,9 +625,6 @@
   <body>
     <aside>
       <a class="home" href="/">ISEP</a>
-      {{- if $editing}}
-      <a id="review" class="save" href="/.edit/review" hidden>Review</a>
-      {{- end}}
       <details id="side" open>
         <summary>Files</summary>
         <input id="filter" type="search" placeholder="Filter files  /" autocomplete="off" />
@@ -678,20 +633,25 @@
     </aside>
     <main>
       <header class="top">
-        {{- if $stat.IsDir}}
+        {{- if $missing}}
+        <h1 class="path">not found</h1>
+        {{- else if $dir}}
         <h1 class="path">{{template "path" $cur}}</h1>
         {{- else}}
         <nav class="path">{{template "path" $cur}}</nav>
         <div class="acts">
-          {{- if $editable}}
-          <button id="edit" class="save" type="button" hidden>Edit</button>
-          {{- end}}
           <a class="save" href="{{html $here}}?download">Download</a>
         </div>
         {{- end}}
       </header>
-      {{- if $stat.IsDir}}
-      {{- $names := sortAlpha (listFiles $cur)}}
+      {{- if $missing}}
+      <p class="empty">There is nothing at <code>{{html $cur}}</code>. Only the current courses, listed on the left, are published; past courses are not.</p>
+      <p><a href="/">Go to the course list</a></p>
+      {{- else if $dir}}
+      {{- $keyed := list}}
+      {{- range listFiles $cur}}{{$keyed = append $keyed (print (regexReplaceAll `^([0-9]{2})\.([0-9]{2})\.([0-9]{4})$` . "${3}.${2}.${1}") "/" .)}}{{end}}
+      {{- $names := list}}
+      {{- range sortAlpha $keyed}}{{$names = append $names (regexReplaceAll `^[^/]*/` . "")}}{{end}}
       {{- $shown := 0}}
       <ul class="list">
         {{- range $names}}
@@ -719,39 +679,7 @@
       <p class="empty">This folder is empty.</p>
       {{- end}}
       {{- else}}
-      <article><pre id="src">{{html $doc.Body}}</pre></article>
-      {{- if $editable}}
-      <form id="editor" hidden>
-        <div class="tabs">
-          <button type="button" data-tab="write" aria-pressed="true">Write</button>
-          <button type="button" data-tab="preview" aria-pressed="false">Preview</button>
-          <div id="tools" role="toolbar" aria-label="Formatting">
-            <button type="button" data-tool="heading" title="Heading" aria-label="Heading">&#xf1dc;</button>
-            <button type="button" data-tool="bold" title="Bold (Ctrl+B)" aria-label="Bold (Ctrl+B)">&#xf032;</button>
-            <button type="button" data-tool="italic" title="Italic (Ctrl+I)" aria-label="Italic (Ctrl+I)">&#xf033;</button>
-            <button type="button" data-tool="strike" title="Strikethrough" aria-label="Strikethrough">&#xf0cc;</button>
-            <button type="button" data-tool="code" title="Inline code" aria-label="Inline code">&#xf121;</button>
-            <button type="button" data-tool="math" title="Math" aria-label="Math">&#x2211;</button>
-            <button type="button" data-tool="link" title="Link (Ctrl+K)" aria-label="Link (Ctrl+K)">&#xf0c1;</button>
-            <button type="button" data-tool="quote" title="Quote" aria-label="Quote">&#xf10d;</button>
-            <button type="button" data-tool="ul" title="Bulleted list" aria-label="Bulleted list">&#xf0ca;</button>
-            <button type="button" data-tool="ol" title="Numbered list" aria-label="Numbered list">&#xf0cb;</button>
-            <button type="button" data-tool="task" title="Task list" aria-label="Task list">&#xf046;</button>
-            <button type="button" data-tool="block" title="Code block" aria-label="Code block">&#xf1c9;</button>
-            <button type="button" data-tool="table" title="Table" aria-label="Table">&#xf0ce;</button>
-            <button type="button" data-tool="tidy" title="Format: align tables (Shift+Alt+F)" aria-label="Format: align tables">&#xf0d0;</button>
-            <button type="button" data-wrap aria-pressed="false" title="Wrap long lines" aria-label="Wrap long lines">&#xf035;</button>
-          </div>
-        </div>
-        <textarea spellcheck="false" wrap="off" aria-label="Note source"></textarea>
-        <article id="preview" hidden></article>
-        <div class="tabs">
-          <button type="submit">Save</button>
-          <button type="button" data-cancel>Cancel</button>
-          <span class="status"></span>
-        </div>
-      </form>
-      {{- end}}
+      <article lang="pt"><pre id="src">{{html $doc.Body}}</pre></article>
       <dialog id="zoom" aria-label="Zoomed view">
         <div id="stage"></div>
         <menu>
@@ -763,15 +691,12 @@
       </dialog>
       {{- end}}
     </main>
-    {{- if not $stat.IsDir}}
-    <nav id="toc" aria-label="Outline" hidden><p>Outline</p></nav>
+    {{- if $file}}
+    <nav id="toc" aria-label="Outline" hidden><details><summary>Outline</summary></details></nav>
     {{- end}}
     <script src="/.site/tree.js"></script>
-    {{- if not $stat.IsDir}}
+    {{- if $file}}
     <script type="module" src="/.site/note.js"></script>
-    {{- end}}
-    {{- if $editing}}
-    <script type="module" src="/.site/edit.js"></script>
     {{- end}}
   </body>
 </html>
@@ -782,7 +707,10 @@
 {{- end}}
 {{- end}}
 {{- define "tree"}}
-{{- $names := sortAlpha (listFiles .dir)}}
+{{- $keyed := list}}
+{{- range listFiles .dir}}{{$keyed = append $keyed (print (regexReplaceAll `^([0-9]{2})\.([0-9]{2})\.([0-9]{4})$` . "${3}.${2}.${1}") "/" .)}}{{end}}
+{{- $names := list}}
+{{- range sortAlpha $keyed}}{{$names = append $names (regexReplaceAll `^[^/]*/` . "")}}{{end}}
 <ul>
   {{- range $names}}
   {{- if or (hasPrefix "." .) (eq . "node_modules")}}{{continue}}{{end}}

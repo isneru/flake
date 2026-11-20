@@ -129,10 +129,11 @@ func (a *App) writeList(ctx context.Context, state string) error {
 			c.Archived = settings.Archived
 		}
 		var l last
-		var sender string
-		err := a.db.QueryRow(`SELECT from_me, sender, kind, text, file_name, deleted FROM messages
-			WHERE chat = ? ORDER BY ts DESC LIMIT 1`, c.JID).Scan(&l.Me, &sender, &l.Kind, &l.Text, new(string), &l.Deleted)
+		var sender, mentions string
+		err := a.db.QueryRow(`SELECT from_me, sender, kind, text, file_name, deleted, mentions FROM messages
+			WHERE chat = ? ORDER BY ts DESC LIMIT 1`, c.JID).Scan(&l.Me, &sender, &l.Kind, &l.Text, new(string), &l.Deleted, &mentions)
 		if err == nil {
+			l.Text = named(l.Text, mentions, a.nameFor(ctx))
 			if c.Group && !l.Me {
 				who, _ := types.ParseJID(sender)
 				l.Who = a.nameOf(ctx, who)
@@ -161,7 +162,7 @@ func (a *App) writeList(ctx context.Context, state string) error {
 
 func (a *App) writeChat(ctx context.Context, chat string) error {
 	rows, err := a.db.Query(`SELECT id, from_me, sender, ts, kind, text, path, file_name, mime, size,
-			status, edited, deleted, quote_sender, quote_text, raw
+			status, edited, deleted, quote_sender, quote_text, raw, mentions
 		FROM messages WHERE chat = ? ORDER BY ts DESC LIMIT ?`, chat, keep)
 	if err != nil {
 		return err
@@ -184,12 +185,13 @@ func (a *App) writeChat(ctx context.Context, chat string) error {
 	messages := []messageRow{}
 	for rows.Next() {
 		var m messageRow
-		var sender, quoteSender, quoteText string
+		var sender, quoteSender, quoteText, mentions string
 		var raw []byte
 		if err := rows.Scan(&m.ID, &m.Me, &sender, &m.TS, &m.Kind, &m.Text, &m.File, &m.Name, &m.Mime, &m.Size,
-			&m.Status, &m.Edited, &m.Deleted, &quoteSender, &quoteText, &raw); err != nil {
+			&m.Status, &m.Edited, &m.Deleted, &quoteSender, &quoteText, &raw, &mentions); err != nil {
 			return err
 		}
+		m.Text = named(m.Text, mentions, name)
 		m.Thumb, m.Width, m.Height = preview(m.Kind, raw)
 		m.TS *= 1000
 		if group && !m.Me {
@@ -208,10 +210,17 @@ func (a *App) writeChat(ctx context.Context, chat string) error {
 	for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
 		messages[i], messages[j] = messages[j], messages[i]
 	}
+	a.mu.Lock()
+	members := a.members[chat]
+	a.mu.Unlock()
+	if members == nil {
+		members = []member{}
+	}
 	return writeJSON(filepath.Join(stateDir, "chat", chat+".json"), map[string]any{
 		"jid":      chat,
 		"name":     a.nameOf(ctx, jid),
 		"group":    group,
+		"members":  members,
 		"messages": messages,
 	})
 }

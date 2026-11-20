@@ -1,43 +1,36 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 
 Singleton {
     id: root
 
-    readonly property string appId: "org.qutebrowser.qutebrowser"
+    readonly property bool vela: Hyprland.activeToplevel?.wayland?.appId === "vela"
+    readonly property string appId: vela ? "vela" : "org.qutebrowser.qutebrowser"
 
-    property var state: ({})
+    property var quteState: ({})
+    property var velaState: ({})
+    readonly property var state: vela ? velaState : quteState
     property var queue: []
 
     readonly property bool running: state.running === true
     readonly property string mode: state.mode ?? "normal"
-    readonly property string modeCode: {
+    readonly property string modeName: {
         switch (mode) {
-        case "normal":
-            return "NOR";
-        case "insert":
-            return "INS";
-        case "passthrough":
-            return "PAS";
-        case "command":
-            return "CMD";
-        case "hint":
-            return "HNT";
         case "caret":
-            return state.selection ? "SEL" : "CAR";
-        case "prompt":
+            return state.selection ? "SELECT" : "CARET";
         case "yesno":
-            return "PRM";
+            return "PROMPT";
         case "set_mark":
         case "jump_mark":
-            return "MRK";
+            return "MARK";
         case "record_macro":
         case "run_macro":
-            return "REG";
+            return "MACRO";
         }
-        return mode.slice(0, 3).toUpperCase();
+        return mode.toUpperCase();
     }
     readonly property string url: state.url ?? ""
     readonly property string keys: state.keys ?? ""
@@ -47,24 +40,27 @@ Singleton {
 
     readonly property string scrollLabel: {
         if (scroll === null)
-            return "[???]";
+            return "???";
         if (scroll <= 0)
-            return "[top]";
+            return "top";
         if (scroll >= 100)
-            return "[bot]";
-        return `[${String(scroll).padStart(2, "0")}%]`;
+            return "bot";
+        return `${String(scroll).padStart(2, "0")}%`;
     }
 
     readonly property color modeColor: {
         switch (mode) {
         case "insert":
-            return Theme.ansiGreen;
+            return Theme.success;
+        case "caret":
+            return Theme.ansiBrightMagenta;
         case "passthrough":
             return Theme.info;
-        case "caret":
-            return state.selection ? Theme.accent : Theme.ansiYellow;
+        case "command":
         case "hint":
-            return Theme.ansiYellow;
+        case "prompt":
+        case "yesno":
+            return Theme.warning;
         }
         return Theme.accent;
     }
@@ -124,13 +120,23 @@ Singleton {
         path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/quickshell/qute.json`
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: root.apply(text())
-        onLoadFailed: root.state = {}
+        onLoaded: {
+            try {
+                root.quteState = JSON.parse(text());
+            } catch (e) {}
+        }
+        onLoadFailed: root.quteState = {}
     }
 
-    function apply(txt) {
-        try {
-            state = JSON.parse(txt);
-        } catch (e) {}
+    FileView {
+        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/quickshell/vela.json`
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                root.velaState = JSON.parse(text());
+            } catch (e) {}
+        }
+        onLoadFailed: root.velaState = {}
     }
 }

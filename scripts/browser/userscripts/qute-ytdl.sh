@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 url="${QUTE_URL:?no URL in the environment}"
-dest="${XDG_VIDEOS_DIR:-$HOME/videos}/qutebrowser"
+dest="${XDG_VIDEOS_DIR:-$HOME/media/videos}/qutebrowser"
 mkdir -p "$dest"
 
 if [[ -n ${QUTE_FIFO:-} ]]; then

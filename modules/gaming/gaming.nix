@@ -1,7 +1,12 @@
 { ... }:
 {
   flake.modules.nixos.gaming =
-    { config, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     {
       services.xserver.videoDrivers = [ "nvidia" ];
 
@@ -34,12 +39,41 @@
         capSysNice = true;
       };
 
-      programs.gamemode = {
-        enable = true;
-        settings.custom = {
-          start = "${pkgs.power-profiles-daemon}/bin/powerprofilesctl set performance";
-          end = "${pkgs.power-profiles-daemon}/bin/powerprofilesctl set balanced";
+      programs.gamemode =
+        let
+          hook = lib.getExe (
+            pkgs.writeShellApplication {
+              name = "gamehook";
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.power-profiles-daemon
+                pkgs.systemd
+              ];
+              text = builtins.readFile ../../scripts/gaming/gamehook.sh;
+            }
+          );
+        in
+        {
+          enable = true;
+          settings.custom = {
+            start = [ "${hook} start" ];
+            end = [ "${hook} end" ];
+          };
         };
+
+      services.udev.extraRules = ''
+        ACTION=="add", SUBSYSTEM=="hwmon", ATTR{name}=="hp", RUN+="${pkgs.coreutils}/bin/chgrp users /sys%p/pwm1_enable", RUN+="${pkgs.coreutils}/bin/chmod g+w /sys%p/pwm1_enable"
+      '';
+
+      systemd.user.services.gamefan = {
+        description = "Full fan speed while a game runs hot";
+        serviceConfig.ExecStart = lib.getExe (
+          pkgs.writeShellApplication {
+            name = "gamefan";
+            runtimeInputs = [ pkgs.coreutils ];
+            text = builtins.readFile ../../scripts/gaming/gamefan.sh;
+          }
+        );
       };
 
       services.ananicy = {

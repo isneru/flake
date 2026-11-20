@@ -3,7 +3,8 @@ rendered="${XDG_DATA_HOME:-$HOME/.local/share}/theme-engine"
 pushed="$state/phone-sync/pushed"
 mkdir -p "${pushed%/*}"
 crop=$(mktemp)
-trap 'rm -f "$crop"' EXIT
+theme=$(mktemp)
+trap 'rm -f "$crop" "$theme"' EXIT
 
 push() {
   what=$1 file=$2
@@ -37,6 +38,8 @@ while :; do
   sync termux -termux "$rendered/phone-termux.properties"
   family=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["font"])' "$rendered/phone.json" 2>/dev/null || true)
   sync font -font "$(fc-match -f '%{file}' "$family:style=Regular" 2>/dev/null || true)"
-  sync theme -theme "$rendered/phone.json"
+  if python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); d["look"] = sys.argv[2]; json.dump(d, open(sys.argv[3], "w"))' "$rendered/phone.json" "$(cat "$state/quickshell/look" 2>/dev/null || echo flat)" "$theme" 2>/dev/null; then
+    sync theme -theme "$theme"
+  fi
   [ -n "$changed" ] || exit 0
 done

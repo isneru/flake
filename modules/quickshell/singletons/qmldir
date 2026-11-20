@@ -32,3 +32,9 @@ singleton Weather 1.0 Weather.qml
 singleton LocalSend 1.0 LocalSend.qml
 singleton Bt 1.0 Bt.qml
 singleton Discord 1.0 Discord.qml
+singleton PaletteState 1.0 PaletteState.qml
+singleton PaletteSources 1.0 PaletteSources.qml
+singleton Motion 1.0 Motion.qml
+singleton Fans 1.0 Fans.qml
+singleton Music 1.0 Music.qml
+singleton Peripherals 1.0 Peripherals.qml

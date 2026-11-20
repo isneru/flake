@@ -21,6 +21,7 @@ PanelWindow {
     readonly property var tints: [Theme.ansiBlue, Theme.ansiGreen, Theme.ansiMagenta, Theme.ansiCyan, Theme.ansiYellow]
     property var slots: ({})
     property var shown: []
+    property var dismissed: []
     property string tintText: ""
     readonly property int stage: 20 * root.px
     readonly property real stripX: strip.x
@@ -60,10 +61,11 @@ PanelWindow {
             const age = now - s.updatedAt;
             if (s.isEnded || age > root.goneMs) {
                 file.isGone = true;
+                root.dismissed = root.dismissed.filter(p => p !== file.path);
                 Quickshell.execDetached(["rm", "-f", file.path]);
                 continue;
             }
-            if (age <= root.staleMs)
+            if (age <= root.staleMs && !root.dismissed.includes(file.path))
                 live.push({ path: file.path, session: s });
         }
         const slots = {};
@@ -103,8 +105,20 @@ PanelWindow {
         });
     }
 
+    function entryAt(x: real): var {
+        return root.shown[Math.floor((strip.width - x) / (root.stage + root.gap))];
+    }
+
     function clickAt(x: real): void {
-        root.focusSession(root.shown[Math.floor((strip.width - x) / (root.stage + root.gap))]?.session);
+        root.focusSession(root.entryAt(x)?.session);
+    }
+
+    function dismissAt(x: real): void {
+        const entry = root.entryAt(x);
+        if (!entry)
+            return;
+        root.dismissed = root.dismissed.concat([entry.path]);
+        root.refresh();
     }
 
     function focusSession(s): void {

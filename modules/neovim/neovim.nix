@@ -115,7 +115,7 @@
           termguicolors = true;
           updatetime = 200;
           title = true;
-          titlestring = "%{%get(b:, 'scratch') ? 'scratch' : '%t'%}";
+          titlestring = "%{%get(b:, 'scratch') ? 'scratch' : get(b:, 'term') ? 'term' : '%t'%}";
         };
 
         extraFiles = builtins.listToAttrs (
@@ -137,6 +137,7 @@
               "read"
               "scratch"
               "statusline"
+              "term"
               "tree"
               "ui"
               # keep-sorted end
@@ -176,6 +177,10 @@
             };
           };
           guess-indent.enable = true;
+          nvim-autopairs = {
+            enable = true;
+            settings.check_ts = true;
+          };
 
           multicursor.enable = true;
           flash = {
@@ -329,9 +334,16 @@
                   max_items = 5;
                 };
                 snippets.score_offset = 0;
+                latex-symbols = {
+                  module = "blink-cmp-latex";
+                  name = "LaTeX";
+                  opts.insert_command = true;
+                };
               };
+              sources.per_filetype.markdown.__raw = ''{ inherit_defaults = true, "latex-symbols" }'';
             };
           };
+          blink-cmp-latex.enable = true;
 
           conform-nvim = {
             enable = true;
@@ -370,12 +382,13 @@
           telescope = {
             enable = true;
             extensions.fzf-native.enable = true;
+            settings.defaults.path_display = [ "filename_first" ];
           };
 
           neo-tree = {
             enable = true;
             settings = {
-              window.width = 40;
+              window.width = 30;
               default_component_configs.container = {
                 enable_character_fade = false;
               };
@@ -404,6 +417,12 @@
                 window.mappings.O = "system_open";
               };
               commands.system_open.__raw = ''require("neru.tree").system_open'';
+              event_handlers = [
+                {
+                  event = "after_render";
+                  handler.__raw = ''function(state) require("neru.tree").fit(state) end'';
+                }
+              ];
               renderers = {
                 directory = [
                   { __unkeyed-1 = "indent"; }
@@ -862,6 +881,7 @@
                 wcwidth
               ]
             ))
+            pkgs.imagemagick
           ];
           text = ''exec python3 ${../../scripts/neovim/md-read.py} "$@"'';
         })

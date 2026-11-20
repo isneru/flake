@@ -22,7 +22,7 @@ Singleton {
     property bool seeded: false
     property string lastDone: ""
     function finished(list) {
-        return list.find(x => x.state === "done" || x.state === "declined" || x.state === "failed") ?? null;
+        return list.find(x => ["done", "declined", "failed", "cancelled", "expired"].includes(x.state)) ?? null;
     }
 
     onTransfersChanged: {
@@ -30,21 +30,149 @@ Singleton {
         if (!t || t.id === lastDone)
             return;
         lastDone = t.id;
-        const many = t.count > 1;
-        if (t.state !== "done") {
-            BareState.showOsd("lsdone", {
-                label: t.state === "declined" ? t.peer + " declined" : "Transfer failed",
-                sub: t.error || t.name,
-                bad: true
-            });
+        if (t.dir === "in" && t.state === "done" && (t.files ?? []).length) {
+            arrival = t;
+            if (t.id === hiddenId) {
+                unseen = true;
+                unseenTimer.restart();
+            } else
+                show(t);
             return;
         }
-        BareState.showOsd("lsdone", {
-            label: t.dir === "in"
-                ? (many ? "Received " + t.count + " files" : "Received " + t.name)
-                : (many ? "Sent " + t.count + " files to " + t.peer : "Sent " + t.name + " to " + t.peer),
-            sub: t.dir === "in" ? dest : ""
-        });
+        if (t.id === hiddenId && t.state === "done")
+            return;
+        show(t);
+    }
+
+    readonly property var trusted: Persist.trusted
+    readonly property var targets: trusted.map(d => {
+        const live = peers.find(p => p.fingerprint === d.fingerprint);
+        return { fingerprint: d.fingerprint, alias: live?.alias ?? d.alias, visible: !!live };
+    })
+
+    function isTrusted(fingerprint) {
+        return trusted.some(d => d.fingerprint === fingerprint);
+    }
+
+    function trust(fingerprint, alias) {
+        if (fingerprint && !isTrusted(fingerprint))
+            Persist.setTrusted(trusted.concat([{ fingerprint: fingerprint, alias: alias }]));
+    }
+
+    function untrust(fingerprint) {
+        Persist.setTrusted(trusted.filter(d => d.fingerprint !== fingerprint));
+    }
+
+    function toggleTrust(fingerprint) {
+        if (isTrusted(fingerprint))
+            untrust(fingerprint);
+        else
+            trust(fingerprint, peers.find(p => p.fingerprint === fingerprint)?.alias ?? fingerprint);
+    }
+
+    readonly property var waiting: transfers.find(t => t.dir === "out" && t.state === "asking") ?? null
+
+    function beam(urls, text, fingerprint) {
+        const target = targets.find(d => d.fingerprint === fingerprint);
+        if (!target)
+            return false;
+        if (!target.visible) {
+            BareState.showOsd("lsdone", { label: target.alias + " is not visible", sub: "open LocalSend on it", bad: true });
+            scan();
+            return false;
+        }
+        const paths = decodeAll(urls);
+        const body = paths.length ? "" : (text || urls.map(String).join("\n")).trim();
+        if (!paths.length && !body)
+            return false;
+        if (paths.length)
+            send({ cmd: "send", peer: fingerprint, paths: paths });
+        else
+            send({ cmd: "send", peer: fingerprint, text: body });
+        return true;
+    }
+
+    property var arrival: null
+    property var outcome: null
+    property string hiddenId: ""
+    property var offered: []
+    property string offeredFrom: ""
+    property bool unseen: false
+    property bool stripHovered: false
+
+    readonly property var inRun: running?.dir === "in" ? running : null
+    readonly property var outT: transfers.find(t => t.dir === "out" && (t.state === "asking" || t.state === "running")) ?? null
+    readonly property string stripMode: ask ? "ask"
+        : inRun && inRun.id !== hiddenId ? "receiving"
+        : outT && outT.id !== hiddenId ? (outT.state === "asking" ? "waiting" : "sending")
+        : outcome ? "outcome" : ""
+
+    function show(t) {
+        outcome = t;
+        outcomeTimer.interval = t.dir === "in" && t.state === "done" ? 60000 : 4000;
+        outcomeTimer.restart();
+    }
+
+    function hideStrip() {
+        if (stripMode === "receiving")
+            hiddenId = inRun.id;
+        else if (stripMode === "waiting" || stripMode === "sending")
+            hiddenId = outT.id;
+        else if (stripMode === "outcome")
+            outcome = null;
+    }
+
+    function openStrip() {
+        if (inRun || outT) {
+            hiddenId = "";
+            return;
+        }
+        if (unseen && arrival) {
+            unseen = false;
+            show(arrival);
+        }
+    }
+
+    Timer {
+        id: outcomeTimer
+        onTriggered: {
+            if (root.stripHovered) {
+                restart();
+                return;
+            }
+            const t = root.outcome;
+            if (t?.dir === "in" && t.state === "done") {
+                root.unseen = true;
+                unseenTimer.restart();
+            }
+            root.outcome = null;
+        }
+    }
+
+    Timer {
+        id: unseenTimer
+        interval: 300000
+        onTriggered: root.unseen = false
+    }
+
+    function openFile(path) {
+        Quickshell.execDetached(["xdg-open", path]);
+    }
+
+    function showInYazi(path) {
+        Menu.spawn(["env", "YAZI_BAR=1", "kitty", "--class", "yazi", "yazi", path]);
+    }
+
+    function copyPaths(paths) {
+        Quickshell.execDetached(["sh", "-c", 'printf %s "$1" | wl-copy', "sh", paths.join("\n")]);
+    }
+
+    function copyFiles(paths) {
+        Quickshell.execDetached(["sh", "-c", 'printf %s "$1" | wl-copy --type x-special/gnome-copied-files', "sh", "copy\n" + paths.map(Shelf.uri).join("\n")]);
+    }
+
+    function copyText(path) {
+        Quickshell.execDetached(["sh", "-c", 'wl-copy < "$1"', "sh", path]);
     }
 
     function deviceIcon(kind) {
@@ -273,7 +401,13 @@ Singleton {
         onTriggered: root.scanning = false
     }
 
-    function accept(id) { send({ cmd: "accept", id: id }); }
+    function accept(id) {
+        const req = incoming.find(r => r.id === id);
+        offered = req?.files ?? [];
+        offeredFrom = req?.alias ?? "";
+        hiddenId = "";
+        send({ cmd: "accept", id: id });
+    }
     function deny(id) { send({ cmd: "deny", id: id }); }
     function cancel(id) { send({ cmd: "cancel", id: id }); }
 

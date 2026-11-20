@@ -45,6 +45,7 @@ let
       runtimeInputs = with pkgs; [
         slurp
         wf-recorder
+        jq
         libnotify
         pipewire
         procps
@@ -101,7 +102,7 @@ in
         ocr
       ];
 
-      neru.commands = {
+      system-manager.commands = {
         qr = {
           package = scripts.qrscan;
           desc = "read a QR code in a region";

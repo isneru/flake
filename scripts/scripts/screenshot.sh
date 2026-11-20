@@ -1,5 +1,5 @@
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell/screenshots"
-LIBRARY="${XDG_PICTURES_DIR:-$HOME/pictures}/screenshots"
+LIBRARY="${XDG_PICTURES_DIR:-$HOME/media/images}/screenshots"
 KEEP=20
 
 bare() { quickshell ipc call bare "$@" >/dev/null 2>&1 || true; }

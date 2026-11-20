@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/proto/waWeb"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -72,6 +75,7 @@ type App struct {
 	missed      map[string]int
 	asked       map[string]bool
 	fetching    map[string]bool
+	members     map[string][]member
 	gotHistory  bool
 	lastHistory time.Time
 }
@@ -104,6 +108,7 @@ func open(ctx context.Context) *App {
 	if _, err := db.Exec(schema); err != nil {
 		die("message store: %v", err)
 	}
+	db.Exec(`ALTER TABLE messages ADD COLUMN mentions TEXT NOT NULL DEFAULT ''`)
 	app := &App{
 		cli:      whatsmeow.NewClient(device, waLog.Stdout("client", "WARN", true)),
 		db:       db,
@@ -113,6 +118,7 @@ func open(ctx context.Context) *App {
 		missed:   map[string]int{},
 		asked:    map[string]bool{},
 		fetching: map[string]bool{},
+		members:  map[string][]member{},
 	}
 	app.cli.AddEventHandler(app.handle)
 	return app
@@ -202,6 +208,11 @@ func (a *App) handle(evt any) {
 		if e.Name != nil {
 			a.db.Exec(`UPDATE chats SET name = ? WHERE jid = ?`, e.Name.Name, e.JID.String())
 			a.touch()
+		}
+		if len(e.Join) > 0 || len(e.Leave) > 0 {
+			a.mu.Lock()
+			delete(a.members, e.JID.String())
+			a.mu.Unlock()
 		}
 	case *events.JoinedGroup:
 		a.upsertChat(e.JID.String(), e.GroupInfo.Name, 0)
@@ -319,13 +330,16 @@ func (a *App) message(ctx context.Context, e *events.Message, live bool) {
 	if skip(chat) {
 		return
 	}
+	if id, edited := a.edit(ctx, e); edited != nil {
+		d := describe(edited)
+		a.db.Exec(`UPDATE messages SET edited = 1, text = ?, mentions = ? WHERE chat = ? AND id = ?`,
+			d.text, strings.Join(d.ctx.GetMentionedJID(), " "), chat.String(), id)
+		a.touch(chat.String())
+		return
+	}
 	if p := e.Message.GetProtocolMessage(); p != nil {
-		id := p.GetKey().GetID()
-		switch p.GetType() {
-		case waE2E.ProtocolMessage_REVOKE:
-			a.db.Exec(`UPDATE messages SET deleted = 1, text = '', raw = NULL WHERE chat = ? AND id = ?`, chat.String(), id)
-		case waE2E.ProtocolMessage_MESSAGE_EDIT:
-			a.db.Exec(`UPDATE messages SET edited = 1, text = ? WHERE chat = ? AND id = ?`, describe(p.GetEditedMessage()).text, chat.String(), id)
+		if p.GetType() == waE2E.ProtocolMessage_REVOKE {
+			a.db.Exec(`UPDATE messages SET deleted = 1, text = '', raw = NULL WHERE chat = ? AND id = ?`, chat.String(), p.GetKey().GetID())
 		}
 		a.touch(chat.String())
 		return
@@ -353,11 +367,12 @@ func (a *App) message(ctx context.Context, e *events.Message, live bool) {
 	}
 	sender := a.normalize(ctx, e.Info.Sender)
 	ts := e.Info.Timestamp.Unix()
+	mentions := strings.Join(m.ctx.GetMentionedJID(), " ")
 	res, err := a.db.Exec(`INSERT OR IGNORE INTO messages
-		(chat, id, sender, sender_raw, from_me, ts, kind, text, file_name, mime, size, raw, quote_sender, quote_text, status)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(chat, id, sender, sender_raw, from_me, ts, kind, text, file_name, mime, size, raw, quote_sender, quote_text, status, mentions)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		chat.String(), e.Info.ID, sender.String(), e.Info.Sender.ToNonAD().String(), e.Info.IsFromMe, ts,
-		m.kind, m.text, m.name, m.mime, m.size, raw, quoteSender, quoteText, status)
+		m.kind, m.text, m.name, m.mime, m.size, raw, quoteSender, quoteText, status, mentions)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "store message: %v\n", err)
 		return
@@ -366,13 +381,34 @@ func (a *App) message(ctx context.Context, e *events.Message, live bool) {
 	if added, _ := res.RowsAffected(); added == 1 && live {
 		if !e.Info.IsFromMe {
 			a.db.Exec(`UPDATE chats SET unread = unread + 1 WHERE jid = ?`, chat.String())
-			a.alert(ctx, chat, sender, summary(m.kind, m.text, m.name))
+			a.alert(ctx, chat, sender, summary(m.kind, named(m.text, mentions, a.nameFor(ctx)), m.name))
 		}
 		if m.kind == "sticker" && m.size < 4<<20 {
 			go a.fetch(context.Background(), chat.String(), e.Info.ID)
 		}
 	}
 	a.touch(chat.String())
+}
+
+func (a *App) edit(ctx context.Context, e *events.Message) (string, *waE2E.Message) {
+	if p := e.Message.GetProtocolMessage(); p.GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT {
+		return p.GetKey().GetID(), p.GetEditedMessage()
+	}
+	if s := e.Message.GetSecretEncryptedMessage(); s.GetSecretEncType() == waE2E.SecretEncryptedMessage_MESSAGE_EDIT {
+		m, err := a.cli.DecryptSecretEncryptedMessage(ctx, e)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "decrypt edit: %v\n", err)
+			return "", nil
+		}
+		if p := m.GetProtocolMessage(); p.GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT {
+			m = p.GetEditedMessage()
+		}
+		return s.GetTargetMessageKey().GetID(), m
+	}
+	if e.SourceWebMsg != nil && e.SourceWebMsg.GetKey().GetID() != e.Info.ID {
+		return e.Info.ID, e.Message
+	}
+	return "", nil
 }
 
 func webStatus(s waWeb.WebMessageInfo_Status) string {
@@ -396,7 +432,11 @@ func (a *App) history(ctx context.Context, e *events.HistorySync) {
 			continue
 		}
 		a.upsertChat(chat.String(), conv.GetName(), int64(conv.GetConversationTimestamp()))
-		for _, item := range conv.GetMessages() {
+		items := conv.GetMessages()
+		slices.SortStableFunc(items, func(x, y *waHistorySync.HistorySyncMsg) int {
+			return cmp.Compare(x.GetMessage().GetMessageTimestamp(), y.GetMessage().GetMessageTimestamp())
+		})
+		for _, item := range items {
 			if evt, err := a.cli.ParseWebMessage(jid, item.GetMessage()); err == nil {
 				a.message(ctx, evt, false)
 			}

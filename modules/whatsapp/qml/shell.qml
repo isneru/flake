@@ -35,6 +35,9 @@ ShellRoot {
         function attach(path: string): void {
             Chats.attach(path);
         }
+        function unload(key: string): void {
+            Chats.unload(key);
+        }
         function pick(): void {
             Chats.pick();
         }

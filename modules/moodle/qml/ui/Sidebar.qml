@@ -46,21 +46,9 @@ Rectangle {
             }
 
             IconButton {
-                glyph: "calendar_view_week"
-                active: Moodle.courseId === 0 && Moodle.week
-                onActivated: {
-                    Moodle.week = true;
-                    Moodle.courseId = 0;
-                }
-            }
-
-            IconButton {
                 glyph: "home"
-                active: Moodle.courseId === 0 && !Moodle.week
-                onActivated: {
-                    Moodle.week = false;
-                    Moodle.courseId = 0;
-                }
+                active: Moodle.courseId === 0
+                onActivated: Moodle.courseId = 0
             }
         }
 

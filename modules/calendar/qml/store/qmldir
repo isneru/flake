@@ -1,0 +1,5 @@
+module qs.calendar.store
+
+singleton Cal 1.0 Cal.qml
+singleton Style 1.0 Style.qml
+singleton Recur 1.0 Recur.qml

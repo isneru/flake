@@ -15,22 +15,25 @@
       ...
     }:
     let
-      inherit (pkgs) hyprland;
-      athanor-notch = hyprland.stdenv.mkDerivation {
-        pname = "athanor-notch";
-        inherit (hyprland) version;
-        src = ./frame-plugin;
-        nativeBuildInputs = [ pkgs.pkg-config ];
-        buildInputs = [ hyprland.dev ] ++ hyprland.buildInputs;
-        installPhase = "install -Dm755 athanor-notch.so $out/lib/athanor-notch.so";
+      wallpaper-output = pkgs.writeShellApplication {
+        name = "wallpaper-output";
+        runtimeInputs = [
+          # keep-sorted start
+          pkgs.awww
+          pkgs.coreutils
+          pkgs.gnugrep
+          # keep-sorted end
+        ];
+        text = builtins.readFile ../../scripts/hyprland/wallpaper-output.sh;
       };
     in
     {
       home.packages = [ pkgs.awww ];
 
-      xdg.configFile."hypr/frame-plugin.lua".text = ''
-        hl.plugin.load("${athanor-notch}/lib/athanor-notch.so")
-      '';
+      system-manager.commands."wallpaper output" = {
+        package = wallpaper-output;
+        desc = "paint the shown wallpaper on one output";
+      };
 
       xdg.configFile."hypr/extra.lua".text = lib.mkMerge [
         (lib.mkBefore "return function(bind, MOD, blur)")
@@ -44,15 +47,6 @@
         utils.create_symlink "${utils.dotfiles}/hyprland/xkb/rules/evdev";
       xdg.configFile."xkb/symbols/custom".source =
         utils.create_symlink "${utils.dotfiles}/hyprland/xkb/symbols/custom";
-
-      xdg.configFile."autostart/nm-applet.desktop".text = ''
-        [Desktop Entry]
-        Hidden=true
-      '';
-      xdg.configFile."autostart/blueman.desktop".text = ''
-        [Desktop Entry]
-        Hidden=true
-      '';
 
       theme-engine.apps.hyprland = {
         target = "~/.config/hypr/theme-colors.lua";

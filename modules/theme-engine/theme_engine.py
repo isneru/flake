@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -37,6 +38,7 @@ DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "sh
 PLATES_DIR = DATA_HOME / "theme-engine" / "plates"
 PLATE_CACHE_DIR = CACHE_HOME / "theme-engine" / "plates"
 RECOLOR_CACHE_DIR = CACHE_HOME / "theme-engine" / "wallpapers-recolored"
+WALLPAPER_HUES_FILE = CACHE_HOME / "theme-engine" / "wallpaper-hues.json"
 CURRENT_WALLPAPER_FILE = Path.home() / ".local" / "state" / "quickshell" / "wallpaper"
 CURRENT_WALLPAPER_SOURCE_FILE = (
     Path.home() / ".local" / "state" / "quickshell" / "wallpaper-source"
@@ -82,8 +84,8 @@ REQUIRED_TOKENS = [
 ]
 
 NUMERIC_TOKENS = ("size", "sizeUi", "radius")
-FAMILY_TOKENS = ("mono", "chrome")
-OPTIONAL_TOKENS = ("chrome", "plateInk", "platePaper")
+FAMILY_TOKENS = ("mono", "sans")
+OPTIONAL_TOKENS = ("sans", "plateInk", "platePaper")
 
 
 def warn(msg: str) -> None:
@@ -172,13 +174,12 @@ def load_theme(name: str) -> dict[str, str]:
         sys.exit(
             f"theme-set: theme '{name}' is missing required keys: {', '.join(missing)}"
         )
-    tokens.setdefault("chrome", tokens["mono"])
+    tokens.setdefault("sans", "Outfit")
     _validate(name, tokens)
     tokens["theme"] = name
     tokens["scheme"] = "light" if _luminance(tokens["bg"]) > 0.5 else "dark"
     tokens["sizePt"] = f"{float(tokens['size']) * 3 / 4:g}"
     tokens["sizeSmall"] = str(round(float(tokens["size"]) * 0.9))
-    tokens["sizeSmallPt"] = f"{float(tokens['sizeSmall']) * 3 / 4:g}"
     tokens["sizeLarge"] = str(round(float(tokens["size"]) * 1.2))
     tokens["sizeTitle"] = str(round(float(tokens["size"]) * 1.6))
     return tokens
@@ -566,15 +567,20 @@ def _reapply_wallpaper(name: str, tokens: dict[str, str]) -> None:
 
 
 def _queue_desktop_font(batch: "ReloadBatch", tokens: dict[str, str]) -> None:
-    def gvariant(size) -> str:
-        return "'" + f"{tokens['mono']} {size}".replace("'", "\\'") + "'"
+    def gvariant(family, size) -> str:
+        return "'" + f"{family} {size}".replace("'", "\\'") + "'"
 
-    for key, size in (
-        ("font-name", tokens["sizeUi"]),
-        ("monospace-font-name", tokens["sizePt"]),
+    for key, family, size in (
+        ("font-name", tokens["sans"], tokens["sizeUi"]),
+        ("monospace-font-name", tokens["mono"], tokens["sizePt"]),
     ):
         batch.launch(
-            ["dconf", "write", f"/org/gnome/desktop/interface/{key}", gvariant(size)]
+            [
+                "dconf",
+                "write",
+                f"/org/gnome/desktop/interface/{key}",
+                gvariant(family, size),
+            ]
         )
     batch.launch(
         [
@@ -678,123 +684,55 @@ def wallpaper_command(path_str: str, recolor: bool = True) -> None:
     copy_sddm_wallpaper(shown)
 
 
-PREVIEW_CODE = (
-    (("magenta", "def "), ("blue", "greet"), ("fg", "(n):")),
-    (("fgMuted", "  # say hello"),),
-    (("fg", "  s = "), ("green", '"hey"')),
-    (("magenta", "  if "), ("fg", "n > "), ("yellow", "42"), ("fg", ":")),
-    (("cyan", "    print"), ("fg", "(s)")),
-    (("magenta", "  return "), ("red", "None")),
-)
-PREVIEW_SWATCHES = (
-    ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"),
-    (
-        "brightBlack",
-        "brightRed",
-        "brightGreen",
-        "brightYellow",
-        "brightBlue",
-        "brightMagenta",
-        "brightCyan",
-        "brightWhite",
-    ),
-    ("accent", "error", "warning", "success", "info"),
-    ("bgDim", "bg", "bgAlt", "border", "fgMuted", "fgDim", "fg"),
-)
-
-
-def _preview_font(family: str, size: str):
-    from PIL import ImageFont
-
-    path = subprocess.run(
-        ["fc-match", "-f", "%{file}", family],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout
-    try:
-        return ImageFont.truetype(path, int(size))
-    except OSError:
-        return ImageFont.load_default(int(size))
-
-
-def render_preview(tokens: dict[str, str], width: int, height: int):
-    """A card of the theme: its name as a selected menu row, code, and its palette."""
-    from PIL import Image, ImageDraw
-
-    pad, gap, swatch = 8, 8, 12
-    image = Image.new("RGB", (width, height), tokens["bg"])
-    draw = ImageDraw.Draw(image)
-    draw.rectangle((0, 0, width - 1, height - 1), outline=tokens["border"])
-
-    chrome = _preview_font(tokens["chrome"], tokens["sizeSmall"])
-    bar = sum(chrome.getmetrics()) + 4
-    draw.rectangle((pad, pad, width - pad - 1, pad + bar - 1), fill=tokens["accent"])
-    draw.text(
-        (pad + pad // 2, pad + bar / 2),
-        tokens["theme"],
-        font=chrome,
-        fill=tokens["bg"],
-        anchor="lm",
+def palettes_command(_args: list[str]) -> None:
+    """Print every theme rendered through the bare shell's template, keyed by name."""
+    template = (TEMPLATES_DIR / "bare.tmpl").read_text()
+    print(
+        json.dumps(
+            {
+                name: json.loads(render(template, load_theme(name)))
+                for name in list_themes()
+            }
+        )
     )
-
-    top = height - pad - swatch * len(PREVIEW_SWATCHES)
-    term = _preview_font(tokens["chrome"], tokens["size"])
-    line = sum(term.getmetrics())
-    y = pad + bar + gap
-    for segments in PREVIEW_CODE:
-        if y + line > top - gap:
-            break
-        x = pad + pad // 2
-        for colour, text in segments:
-            draw.text((x, y), text, font=term, fill=tokens[colour])
-            x += term.getlength(text)
-        y += line
-
-    inner = width - 2 * pad
-    for row, keys in enumerate(PREVIEW_SWATCHES):
-        y = top + row * swatch
-        for i, key in enumerate(keys):
-            x0 = pad + i * inner // len(keys)
-            x1 = pad + (i + 1) * inner // len(keys)
-            draw.rectangle((x0, y, x1 - 1, y + swatch - 1), fill=tokens[key])
-    draw.rectangle(
-        (pad - 1, top - 1, width - pad, height - pad), outline=tokens["border"]
-    )
-    return image
-
-
-def previews_command(args: list[str]) -> None:
-    if len(args) != 2 or not args[1].isdigit():
-        sys.exit("theme-set: previews requires a directory and a width")
-    out = Path(os.path.expanduser(args[0]))
-    width = int(args[1])
-    height = width * 4 // 3
-    out.mkdir(parents=True, exist_ok=True)
-    stamp = out / ".stamp"
-    key = f"{__file__} {width}x{height}\n"
-    fresh = read_or_empty(stamp) == key
-    names = list_themes()
-    for old in out.iterdir():
-        if not old.name.startswith(".") and old.name not in names:
-            old.unlink()
-    floor = OVERRIDES_FILE.stat().st_mtime if OVERRIDES_FILE.is_file() else 0
-    for name in names:
-        dest = out / name
-        source = (THEMES_DIR / f"{name}.toml").stat().st_mtime
-        if fresh and dest.is_file() and dest.stat().st_mtime >= max(source, floor):
-            continue
-        tmp = out / f".{name}.tmp"
-        render_preview(load_theme(name), width, height).save(tmp, "PNG")
-        tmp.replace(dest)
-    write_rendered(stamp, key)
 
 
 USAGE = (
-    "usage: neru theme <name>|list|current|next|prev|reapply|"
+    "usage: system-manager theme <name>|list|current|next|prev|reapply|"
     "font [<family>|default]|wallpaper <path> [--no-recolor]|"
-    "wallpaper-reset|previews <dir> <width>"
+    "wallpaper-reset|palettes|wallpaper-hues <path>..."
 )
+
+
+def _wallpaper_hue(path: Path) -> tuple[float, float]:
+    from PIL import Image
+
+    with Image.open(path) as image:
+        return _weighted_hue_and_saturation(image.convert("RGB").convert("HSV"))
+
+
+def wallpaper_hues_command(args: list[str]) -> None:
+    """Print each wallpaper's weighted hue and saturation, cached by mtime."""
+    try:
+        cache = json.loads(read_or_empty(WALLPAPER_HUES_FILE) or "{}")
+    except ValueError:
+        cache = {}
+    stamps = {}
+    for arg in args:
+        try:
+            stamps[arg] = Path(arg).stat().st_mtime_ns
+        except OSError:
+            continue
+    stale = [a for a, st in stamps.items() if cache.get(a, [None])[0] != st]
+    with ThreadPoolExecutor(4) as pool:
+        for arg, (hue, sat) in zip(
+            stale, pool.map(lambda a: _wallpaper_hue(Path(a)), stale)
+        ):
+            cache[arg] = [stamps[arg], hue, sat]
+    out = {a: cache[a] for a in stamps}
+    if stale or len(out) != len(cache):
+        write_rendered(WALLPAPER_HUES_FILE, json.dumps(out))
+    print(json.dumps({a: v[1:] for a, v in out.items()}))
 
 
 def _cmd_list(_args: list[str]) -> None:
@@ -819,7 +757,8 @@ COMMANDS = {
     "font": font_command,
     "wallpaper": _cmd_wallpaper,
     "wallpaper-reset": lambda _a: reset_wallpaper(),
-    "previews": previews_command,
+    "palettes": palettes_command,
+    "wallpaper-hues": wallpaper_hues_command,
 }
 
 

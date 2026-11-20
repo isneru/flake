@@ -24,21 +24,17 @@ Singleton {
         return parts.length > 1 ? parts[parts.length - 1] : name;
     }
 
-    function apps() {
-        return DesktopEntries.applications.values
-            .filter(a => !a.noDisplay)
-            .sort((a, b) => Usage.count(b.id) - Usage.count(a.id) || a.name.localeCompare(b.name))
-            .map(a => a.id + root.sep + a.name)
-            .join("\n");
-    }
-
     function launch(id) {
         const a = DesktopEntries.applications.values.find(x => x.id === id);
         if (!a)
             return "no such app";
         Usage.bump(a.id);
-        Quickshell.execDetached(a.runInTerminal ? ["kitty", "-e"].concat(a.command) : a.command);
+        spawn(a.runInTerminal ? ["kitty", "-e"].concat(a.command) : a.command);
         return "launched " + a.name;
+    }
+
+    function spawn(argv) {
+        return Quickshell.execDetached(["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app-graphical.slice", "--"].concat(argv));
     }
 
     function open(id, order) {
@@ -135,19 +131,20 @@ Singleton {
         return "triggered";
     }
 
+    function trayBack() {
+        if (levels.length <= 1)
+            return trayClose();
+        levels[levels.length - 1].destroy();
+        levels = levels.slice(0, -1);
+        return "back";
+    }
+
     function trayClose() {
         for (const o of levels)
             o.destroy();
         levels = [];
         trayId = "";
         return "closed";
-    }
-
-    function players() {
-        return BareState.mediaPlayers
-            .map(p => (p.desktopEntry || p.identity) + root.sep
-                + `[${root.short(p.identity)}]: "${p.trackTitle || ""}"` + (p.isPlaying ? " ▸" : ""))
-            .join("\n");
     }
 
     function pin(key) {
@@ -167,12 +164,6 @@ Singleton {
 
     function sendState() {
         return LocalSend.alive ? sendWhat() : "down";
-    }
-
-    function sendPeers() {
-        return LocalSend.peers
-            .map(p => p.fingerprint + root.sep + `[${p.deviceModel || p.deviceType || "device"}]: "${p.alias}"`)
-            .join("\n");
     }
 
     function sendStage(path) {
@@ -219,13 +210,29 @@ Singleton {
         return "sending to " + peer.alias;
     }
 
+    property string focusAfterPalette: ""
+
     function focus(addr) {
-        Hyprland.dispatch(`hl.dsp.focus{ window = "address:${addr}" }`);
+        root.focusAfterPalette = addr;
         return "focused";
+    }
+
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (event.name !== "closelayer" || event.data !== "quickshell-bare-palette" || !root.focusAfterPalette)
+                return;
+            Hyprland.dispatch(`hl.dsp.focus{ window = "address:${root.focusAfterPalette}" }`);
+            root.focusAfterPalette = "";
+        }
     }
 
     function line(s) {
         return String(s ?? "").replace(/[\t\n\r]+/g, " ").trim();
+    }
+
+    function name(s) {
+        return "\u2068" + root.line(s) + "\u2069";
     }
     function box(on) {
         return on ? "[x] " : "[ ] ";
@@ -234,65 +241,9 @@ Singleton {
         return list.map(r => r[0] + root.sep + r[1]).join("\n");
     }
 
-    function controlState() {
-        return `vpn ${BareState.vpnActive ? "on" : "off"}, firewall ${BareState.firewallActive ? "on" : "off"}`;
-    }
-
-    function control() {
-        const t = BareState.toggles;
-        const net = BareState.wired ? BareState.networkName : (t.wifi ? (BareState.ssid || "not connected") : "off");
-        return root.rows([
-            ["wifi", root.box(t.wifi) + "wifi (" + root.line(net) + ")"],
-            ["bt", root.box(t.bt) + "bluetooth (" + (t.bt ? BareState.btConnected + " connected" : "off") + ")"],
-            ["dnd", root.box(t.dnd) + "do not disturb"],
-            ["night", root.box(t.night) + "night light (" + NightLight.temperature + " K)"],
-            ["idleInhibit", root.box(t.idleInhibit) + "keep the screen on"],
-            ["nightTemp", "night light temperature >"],
-            ["networks", "wifi >"],
-            ["devices", "bluetooth >"],
-            ["audio", "audio >"]
-        ]);
-    }
-
-    function controlToggle(key) {
-        if (["wifi", "bt", "dnd", "night", "idleInhibit"].indexOf(key) < 0)
-            return "not a toggle";
-        BareState.toggle(key);
-        return "toggled " + key;
-    }
-
-    function nightTemp(k) {
-        if (k > 0)
-            NightLight.setTemperature(k);
-        return NightLight.temperature + " K";
-    }
-
     function btName(d) {
         const t = Bt.tail(d);
         return root.line(Bt.display(d) + (t ? ` (${t})` : ""));
-    }
-
-    function bt() {
-        const a = Bluetooth.defaultAdapter;
-        if (!a)
-            return "";
-        const list = [["power", root.box(a.enabled) + "powered"]];
-        if (a.enabled) {
-            list.push(["scan", a.discovering ? "stop scanning" : "scan for devices"]);
-            list.push(["visible", root.box(a.discoverable) + "visible to other devices"]);
-            const all = Bluetooth.devices.values;
-            for (const d of all.filter(d => d.paired || d.bonded))
-                list.push([d.address, root.box(d.connected) + root.btName(d)
-                    + (d.batteryAvailable ? ` (${Math.round((d.battery ?? 0) * 100)}%)` : "")]);
-            for (const d of all.filter(d => !(d.paired || d.bonded)))
-                list.push([d.address, (d.pairing ? "pairing " : "pair ") + `"${root.btName(d)}"`]);
-        }
-        return root.rows(list);
-    }
-
-    function btPower() {
-        BareState.toggle("bt");
-        return "toggled";
     }
 
     function btScan() {
@@ -303,26 +254,18 @@ Singleton {
         return a.discovering ? "scanning" : "stopped";
     }
 
-    function btVisible() {
-        const a = Bluetooth.defaultAdapter;
-        if (!a)
-            return "no adapter";
-        if (!a.enabled)
-            return "bluetooth is off";
-        a.discoverableTimeout = 180;
-        a.pairable = true;
-        a.discoverable = !a.discoverable;
-        return a.discoverable ? "visible" : "hidden";
-    }
-
     function btActions(addr) {
         const d = Bluetooth.devices.values.find(x => x.address === addr);
         if (!d)
             return "";
         if (!(d.paired || d.bonded))
             return root.rows([[d.pairing ? "cancel" : "pair", d.pairing ? "cancel pairing" : "pair"]]);
+        const noise = Bt.buds?.address === d.address && Bt.ear
+            ? Bt.noiseModes.map(m => ["noise-" + m[0], root.box(Bt.ear.mode === m[0]) + "noise control " + m[1]])
+            : [];
         return root.rows([
             [d.connected ? "disconnect" : "connect", d.connected ? "disconnect" : "connect"],
+            ...noise,
             ["trust", root.box(d.trusted) + "trusted"],
             ["forget", "forget this device"]
         ]);
@@ -344,15 +287,11 @@ Singleton {
             d.trusted = !d.trusted;
         else if (what === "forget")
             d.forget();
+        else if (what.startsWith("noise-") && Bt.buds?.address === d.address)
+            Bt.setNoise(parseInt(what.slice(6)));
         else
             return "no such action";
         return what;
-    }
-
-    function btStopScan() {
-        if (Bluetooth.defaultAdapter)
-            Bluetooth.defaultAdapter.discovering = false;
-        return "stopped";
     }
 
     function btDevice(addr) {
@@ -439,31 +378,9 @@ Singleton {
         const p = BareState.mediaPlayer;
         if (!p)
             return "nothing is playing";
-        const what = p.trackTitle ? `"${root.line(p.trackTitle)}"` + (p.trackArtist ? " - " + root.line(p.trackArtist) : "") : "no track";
+        const what = p.trackTitle ? root.name(BareState.bareTitle(p.trackTitle, p.trackArtist ?? "")) + (p.trackArtist ? " - " + root.line(p.trackArtist) : "") : "no track";
         const at = p.length > 0 ? `, ${root.clock(p.position)}/${root.clock(p.length)}` : "";
         return `${root.short(p.identity)}: ${p.isPlaying ? "playing" : "paused"} ${what}${at}`;
-    }
-
-    function media() {
-        const p = BareState.mediaPlayer;
-        const list = [];
-        if (p) {
-            if (p.canTogglePlaying)
-                list.push(["toggle", p.isPlaying ? "pause" : "play"]);
-            if (p.canGoNext)
-                list.push(["next", "next"]);
-            if (p.canGoPrevious)
-                list.push(["previous", "previous"]);
-            if (p.canSeek && p.length > 0)
-                list.push(["seek", "seek >"]);
-            if (p.shuffleSupported)
-                list.push(["shuffle", root.box(p.shuffle) + "shuffle"]);
-            if (p.loopSupported)
-                list.push(["loop", "loop: " + (p.loopState === MprisLoopState.Track ? "track" : (p.loopState === MprisLoopState.Playlist ? "playlist" : "off"))]);
-        }
-        if (BareState.mediaPlayers.length)
-            list.push(["players", "players >"]);
-        return root.rows(list);
     }
 
     function mediaAct(what) {
@@ -535,7 +452,6 @@ Singleton {
     }
 
     function displays() {
-        Hyprland.refreshMonitors();
         const names = root.screens();
         const list = names.map(n => [n, `${n}: ${root.displayLabel(n)}`]);
         if (names.length > 1)
@@ -554,10 +470,6 @@ Singleton {
         else
             Display.mirrorAll(Object.keys(Display.rules), "");
         return "set";
-    }
-
-    function display(name) {
-        return `${name} [${root.displayLabel(name)}]`;
     }
 
     function displayActions(name) {
@@ -612,24 +524,12 @@ Singleton {
 
     function calState() {
         if (!Agenda.connected)
-            return "not connected, run neru cal sync";
+            return "not connected, run system-manager cal sync";
         return Agenda.syncing ? "syncing" : (Agenda.writing ? "saving" : "google calendar");
     }
 
     function calEvent(id) {
         return Agenda.events.find(e => e.id === id) ?? null;
-    }
-
-    function cal() {
-        const now = Date.now();
-        const list = [["add", "add an event"], ["sync", "sync now"]];
-        Agenda.events
-            .filter(e => new Date(e.end).getTime() > now)
-            .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
-            .slice(0, 40)
-            .forEach(e => list.push([e.id, Qt.formatDateTime(new Date(e.start), "ddd d MMM") + " "
-                + Agenda.span(e) + ` "${root.line(e.title)}"` + (e.location ? " @ " + root.line(e.location) : "")]));
-        return root.rows(list);
     }
 
     function calActions(id) {
@@ -670,19 +570,14 @@ Singleton {
         return "syncing";
     }
 
-    function netRefresh() {
-        Net.readDns();
-        return "reading";
-    }
-
     function net() {
-        const list = [["stats", "show rates and results"], ["ping", "run a ping"], ["speed", "run a speed test"]];
+        const list = [["ping", "run a ping"], ["speed", "run a speed test"]];
         const current = Net.dnsPresets.find(p => p.servers !== "" && p.servers === Net.dns) ?? Net.dnsPresets[0];
         for (const p of Net.dnsPresets)
             list.push(["dns:" + p.label, root.box(p === current) + "dns " + p.label.toLowerCase()
                 + (p.servers ? ` (${p.servers.split(",")[0]})` : "")]);
         if (BareState.ssid)
-            list.push(["qr", `share "${root.line(BareState.ssid)}" as a qr code`]);
+            list.push(["qr", `share ${root.name(BareState.ssid)} as a qr code`]);
         return root.rows(list);
     }
 
@@ -704,7 +599,7 @@ Singleton {
     }
 
     function weather() {
-        const list = [["forecast", "show the forecast"], ["refresh", "refresh now"],
+        const list = [["refresh", "refresh now"],
             ["place", "change the location" + (Weather.place ? ` (${root.line(Weather.place)})` : "")]];
         if (Weather.configured)
             list.push(["forget", "forget the location"]);
@@ -719,15 +614,6 @@ Singleton {
         else
             return "no such action";
         return what;
-    }
-
-    function weatherSearch(q) {
-        Weather.search(q);
-        return "searching";
-    }
-
-    function weatherSearching() {
-        return Weather.searching ? "yes" : "no";
     }
 
     function weatherPlaces() {

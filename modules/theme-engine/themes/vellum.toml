@@ -32,7 +32,6 @@ brightWhite = "#2b241c"
 
 [fonts]
 mono = "GeistMono Nerd Font Mono"
-chrome = "DepartureMono Nerd Font Mono"
 size = 18
 sizeUi = 11
 

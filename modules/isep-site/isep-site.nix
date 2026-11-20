@@ -1,4 +1,7 @@
-{ ... }:
+{ config, ... }:
+let
+  inherit (config.flake.lib) outfit;
+in
 {
   flake.modules.nixos.isep-site =
     {
@@ -9,17 +12,9 @@
     }:
     let
       port = 8484;
-      editPort = 8486;
-      writerPort = 8487;
-      access = {
-        team = "https://neruzt.cloudflareaccess.com";
-        aud = "ab95e63582efbf83b56ee3ff2ab4d397e12de289b48562154fda66c534b3e3cc";
-        owner = "isdiogon@gmail.com";
-      };
       tunnel = "a15e0de7-30b0-49c6-b701-06d631842ddf";
       notes = "/home/neru/notes/isep";
       page = pkgs.writeTextDir "page.html" (builtins.readFile ./page.html);
-      review = pkgs.writeTextDir "review.html" (builtins.readFile ./review.html);
       npm =
         path: hash:
         pkgs.fetchurl {
@@ -42,19 +37,6 @@
         cp mermaid/dist/mermaid.esm.min.mjs $out/mermaid/
         cp -r mermaid/dist/chunks/mermaid.esm.min $out/mermaid/chunks/
       '';
-      writer = pkgs.writeShellApplication {
-        name = "isep-edit";
-        runtimeInputs = [
-          # keep-sorted start
-          (pkgs.python3.withPackages (ps: [
-            ps.cryptography
-            ps.pyjwt
-          ]))
-          pkgs.git
-          # keep-sorted end
-        ];
-        text = ''exec python3 ${./isep_edit.py} "$@"'';
-      };
       csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
       fonts =
         pkgs.runCommand "isep-site-fonts"
@@ -73,12 +55,11 @@
               lib.concatMapStringsSep " " (p: "${p}/share/fonts/*/NerdFonts/*/*NerdFontMono-{Regular,Bold}.*") (
                 with pkgs.nerd-fonts;
                 [
-                  departure-mono
                   geist-mono
                   go-mono
                 ]
               )
-            }; do
+            } ${outfit pkgs}/share/fonts/truetype/Outfit-{Regular,Bold}.ttf; do
               name=$(basename "$f")
               name=''${name%.*}
               pyftsubset "$f" --flavor=woff2 \
@@ -86,7 +67,7 @@
                 --output-file="$out/''${name/NerdFontMono/ Nerd Font Mono}.woff2"
             done
           '';
-      routes = extra: ''
+      routes = ''
         bind 127.0.0.1
         header X-Robots-Tag "noindex, nofollow"
         header X-Content-Type-Options nosniff
@@ -112,7 +93,6 @@
         route {
           respond /robots.txt "User-agent: *
         Disallow: /"
-          ${extra}
           handle /.site/theme.css {
             root * /var/lib/isep-site
             rewrite * /theme.css
@@ -137,7 +117,7 @@
           }
           respond @blocked 404
           respond @climbing 404
-          respond @outside 404
+          error @outside 404
           handle @download {
             header Content-Disposition attachment
             file_server
@@ -156,80 +136,29 @@
             file_server
           }
         }
+        handle_errors 404 {
+          vars missing true
+          header Content-Security-Policy "${csp}"
+          root * ${page}
+          rewrite * /page.html
+          templates {
+            root /srv/isep
+          }
+          file_server {
+            status 404
+          }
+        }
       '';
     in
     {
       services.caddy = {
         enable = true;
-        virtualHosts."http://:${toString port}".extraConfig = routes "";
-        virtualHosts."http://:${toString editPort}".extraConfig = routes ''
-          vars edit true
-          handle /.edit/api/* {
-            request_body {
-              max_size 2MiB
-            }
-            reverse_proxy 127.0.0.1:${toString writerPort}
-          }
-          handle /.edit/review {
-            header Content-Security-Policy "${csp}"
-            header Cache-Control no-cache
-            root * ${review}
-            rewrite * /review.html
-            file_server
-          }
-        '';
+        virtualHosts."http://:${toString port}".extraConfig = routes;
       };
 
       systemd.services.caddy.serviceConfig.BindReadOnlyPaths = [ "-${notes}:/srv/isep" ];
 
       systemd.tmpfiles.rules = [ "d /var/lib/isep-site 0755 neru users -" ];
-
-      systemd.services.isep-edit = {
-        description = "Browser editing for isep.neru.sh";
-        wantedBy = [ "multi-user.target" ];
-        wants = [ "network-online.target" ];
-        after = [ "network-online.target" ];
-        environment = {
-          ISEP_EDIT_TEAM = access.team;
-          ISEP_EDIT_AUD = access.aud;
-          ISEP_EDIT_OWNER = access.owner;
-          ISEP_EDIT_ORIGIN = "https://isep-edit.neru.sh";
-          ISEP_EDIT_PORT = toString writerPort;
-        };
-        serviceConfig = {
-          ExecStart = lib.getExe writer;
-          User = "neru";
-          Group = "users";
-          StateDirectory = "isep-edit";
-          ProtectHome = "tmpfs";
-          BindPaths = [ "${notes}:/srv/isep" ];
-          ProtectSystem = "strict";
-          PrivateTmp = true;
-          PrivateDevices = true;
-          NoNewPrivileges = true;
-          CapabilityBoundingSet = "";
-          ProtectKernelTunables = true;
-          ProtectKernelModules = true;
-          ProtectKernelLogs = true;
-          ProtectControlGroups = true;
-          ProtectClock = true;
-          ProtectHostname = true;
-          RestrictNamespaces = true;
-          RestrictRealtime = true;
-          RestrictSUIDSGID = true;
-          LockPersonality = true;
-          SystemCallArchitectures = "native";
-          SystemCallFilter = [ "@system-service" ];
-          RestrictAddressFamilies = [
-            "AF_UNIX"
-            "AF_INET"
-            "AF_INET6"
-          ];
-          UMask = "0022";
-          Restart = "on-failure";
-          RestartSec = 2;
-        };
-      };
 
       sops.secrets.cloudflared-isep = { };
 
@@ -238,7 +167,6 @@
         tunnels.${tunnel} = {
           credentialsFile = config.sops.secrets.cloudflared-isep.path;
           ingress."isep.neru.sh" = "http://127.0.0.1:${toString port}";
-          ingress."isep-edit.neru.sh" = "http://127.0.0.1:${toString editPort}";
           default = "http_status:404";
         };
       };

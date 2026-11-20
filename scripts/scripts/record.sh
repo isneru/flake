@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-DIR="${XDG_VIDEOS_DIR:-$HOME/videos}"
+DIR="${XDG_VIDEOS_DIR:-$HOME/media/videos}"
 mkdir -p "$DIR"
 
 qs() { quickshell ipc call "$@" >/dev/null 2>&1 || true; }
@@ -12,17 +12,23 @@ if pgrep -x wf-recorder >/dev/null; then
 fi
 
 audio="${1:-none}"
+target="${2:-region}"
 
 node_name() { wpctl inspect "$1" 2>/dev/null | sed -n 's/.*node\.name = "\(.*\)"/\1/p'; }
 
 sink="$(node_name @DEFAULT_AUDIO_SINK@)"
 mic="$(node_name @DEFAULT_AUDIO_SOURCE@)"
 
-region="$(slurp -w 2 -b '#00000066' -c '#FFFFFFFF' -s '#FFFFFF26')" || exit 0
-sleep 0.2
+if [[ $target == screen ]]; then
+  where=(-o "$(hyprctl -j activeworkspace | jq -r .monitor)")
+else
+  region="$(slurp -w 2 -b '#00000066' -c '#FFFFFFFF' -s '#FFFFFF26')" || exit 0
+  sleep 0.2
+  where=(-g "$region")
+fi
 file="$DIR/recording-$(date +%Y%m%d-%H%M%S).mp4"
 
-args=(--pixel-format yuv420p -F scale=out_range=full -g "$region" -f "$file")
+args=(--pixel-format yuv420p -F scale=out_range=full "${where[@]}" -f "$file")
 case "$audio" in
 system | both)
   if [[ -n $sink ]]; then

@@ -24,7 +24,7 @@
       };
     in
     {
-      neru.commands.zathura = {
+      system-manager.commands.zathura = {
         package = zathura-mode;
         desc = "cycle zathura's colours (next, light, dark, theme, reload)";
       };
@@ -57,7 +57,7 @@
           set recolor true
           set recolor-keephue false
         '';
-        "zathura/looks/soft".text = "";
+        "zathura/looks/solid".text = "";
       };
 
       home.activation.zathuraMode = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

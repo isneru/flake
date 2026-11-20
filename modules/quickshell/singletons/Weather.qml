@@ -27,8 +27,8 @@ Singleton {
         + "?latitude=" + root.lat
         + "&longitude=" + root.lon
         + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day"
-        + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
-        + "&hourly=temperature_2m,weather_code,is_day"
+        + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+        + "&hourly=temperature_2m,weather_code,is_day,precipitation_probability"
         + "&timezone=auto&forecast_days=5"
 
     readonly property var codes: [
@@ -97,13 +97,14 @@ Singleton {
                 date: t,
                 code: d.weather_code[i],
                 max: d.temperature_2m_max[i],
-                min: d.temperature_2m_min[i]
+                min: d.temperature_2m_min[i],
+                rain: d.precipitation_probability_max?.[i] ?? 0
             }));
 
             const h = j.hourly;
             const now = Date.now();
             hourly = h.time
-                .map((t, i) => ({ time: t, temp: h.temperature_2m[i], code: h.weather_code[i], isDay: h.is_day[i] }))
+                .map((t, i) => ({ time: t, temp: h.temperature_2m[i], code: h.weather_code[i], isDay: h.is_day[i], rain: h.precipitation_probability?.[i] ?? 0 }))
                 .filter(e => new Date(e.time).getTime() >= now - 3600000)
                 .slice(0, 24);
 
@@ -180,9 +181,9 @@ Singleton {
         onLoaded: {
             try {
                 const j = JSON.parse(text());
-                root.place = j.place ?? "";
                 root.lat = j.lat ?? 0;
                 root.lon = j.lon ?? 0;
+                root.place = j.place ?? "";
             } catch (e) {
                 root.place = "";
             }

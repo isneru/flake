@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Wayland
 import "root:/singletons"
 
-PanelWindow {
+Sheet {
     id: root
 
     readonly property var groups: Bindings.groups
@@ -27,22 +27,17 @@ PanelWindow {
         return cols;
     }
 
-    visible: Mode.cheatsheet
-    color: Theme.alpha(Theme.bgDim, 0.55)
+    readonly property bool open: Mode.cheatsheet
 
-    anchors.top: true
-    anchors.bottom: true
-    anchors.left: true
-    anchors.right: true
-
-    exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.layer: WlrLayer.Overlay
+    shown: open
+    dismissable: true
+    title: "Keybindings"
     WlrLayershell.namespace: "quickshell-bare-keys"
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
-    onVisibleChanged: if (visible) {
+    onDismissed: Mode.cheatsheet = false
+    onOpenChanged: if (open) {
         Bindings.refresh();
-        card.forceActiveFocus();
+        view.forceActiveFocus();
     }
 
     TextMetrics {
@@ -52,89 +47,78 @@ PanelWindow {
         text: "M"
     }
 
-    MouseArea {
+    Flickable {
+        id: view
         anchors.fill: parent
-        onClicked: Mode.cheatsheet = false
-    }
-
-    Rectangle {
-        id: card
-        anchors.centerIn: parent
-        width: body.implicitWidth + 40
-        height: body.implicitHeight + 32
-        radius: Mode.radius
-        color: Mode.alpha(Theme.bgDim, 0.94)
-        border.width: 1
-        border.color: Theme.border
+        contentWidth: width
+        contentHeight: cols.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
         focus: true
 
         Keys.onEscapePressed: Mode.cheatsheet = false
 
-        Column {
-            id: body
-            anchors.centerIn: parent
-            spacing: 14
+        MouseArea {
+            width: cols.implicitWidth
+            height: cols.implicitHeight
+        }
 
-            Text {
-                text: "KEYBINDINGS"
-                color: Theme.accent
-                font.family: Theme.themeMono
-                font.pixelSize: Mode.barFont
-                renderType: Text.NativeRendering
-            }
+        Row {
+            id: cols
+            spacing: 64
 
-            Row {
-                spacing: 40
+            Repeater {
+                model: root.split
 
-                Repeater {
-                    model: root.split
+                Column {
+                    id: column
+                    required property var modelData
+                    width: Math.floor((view.width - cols.spacing * (root.columns - 1)) / root.columns)
+                    readonly property int keyChars: column.modelData.reduce((a, g) => g.items.reduce((b, i) => Math.max(b, i[0].length), a), 0)
+                    spacing: 18
 
-                    Column {
-                        id: column
-                        required property var modelData
-                        readonly property int keyChars: column.modelData.reduce((a, g) => g.items.reduce((b, i) => Math.max(b, i[0].length), a), 0)
-                        spacing: 14
+                    Repeater {
+                        model: column.modelData
 
-                        Repeater {
-                            model: column.modelData
+                        Column {
+                            id: group
+                            required property var modelData
+                            spacing: 4
 
-                            Column {
-                                id: group
-                                required property var modelData
-                                spacing: 3
+                            Text {
+                                text: group.modelData.title.toUpperCase()
+                                color: Theme.fgMuted
+                                font.family: Theme.themeMono
+                                font.pixelSize: Math.round(Mode.barFont * 0.8)
+                                font.letterSpacing: 1
+                                renderType: Text.NativeRendering
+                            }
 
-                                Text {
-                                    text: group.modelData.title
-                                    color: Theme.fgMuted
-                                    font.family: Theme.themeMono
-                                    font.pixelSize: Mode.barFont
-                                    renderType: Text.NativeRendering
-                                }
+                            Repeater {
+                                model: group.modelData.items
 
-                                Repeater {
-                                    model: group.modelData.items
+                                Row {
+                                    id: line
+                                    required property var modelData
+                                    spacing: 16
 
-                                    Row {
-                                        id: line
-                                        required property var modelData
-                                        spacing: 16
+                                    Text {
+                                        width: keyWidth.advanceWidth * column.keyChars
+                                        text: line.modelData[0]
+                                        color: Theme.accent
+                                        font.family: Theme.themeMono
+                                        font.pixelSize: Mode.barFont
+                                        renderType: Text.NativeRendering
+                                    }
 
-                                        Text {
-                                            width: keyWidth.advanceWidth * column.keyChars
-                                            text: line.modelData[0]
-                                            color: Theme.accent
-                                            font.family: Theme.themeMono
-                                            font.pixelSize: Mode.barFont
-                                            renderType: Text.NativeRendering
-                                        }
-
-                                        Text {
-                                            text: line.modelData[1]
-                                            color: Theme.fg
-                                            font.family: Theme.themeMono
-                                            font.pixelSize: Mode.barFont
-                                            renderType: Text.NativeRendering
-                                        }
+                                    Text {
+                                        width: column.width - keyWidth.advanceWidth * column.keyChars - 16
+                                        text: line.modelData[1]
+                                        wrapMode: Text.Wrap
+                                        color: Theme.fg
+                                        font.family: Theme.themeMono
+                                        font.pixelSize: Mode.barFont
+                                        renderType: Text.NativeRendering
                                     }
                                 }
                             }
@@ -142,14 +126,15 @@ PanelWindow {
                     }
                 }
             }
-
-            Text {
-                text: "[Esc] close    [SUPER+?] close    click anywhere to close"
-                color: Theme.fgMuted
-                font.family: Theme.themeMono
-                font.pixelSize: Mode.barFont
-                renderType: Text.NativeRendering
-            }
         }
     }
+
+    footer: [
+        Hint {
+            key: "Esc"
+            label: "close"
+            interactive: true
+            onClicked: Mode.cheatsheet = false
+        }
+    ]
 }
