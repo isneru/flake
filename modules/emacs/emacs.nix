@@ -55,6 +55,7 @@
           prettier
           prisma-language-server
           pyright
+          rassumfrassum
           ripgrep
           ruff
           rust-analyzer
@@ -63,6 +64,7 @@
           shfmt
           stylua
           svelte-language-server
+          tailwindcss-language-server
           taplo
           texlab
           tinymist
@@ -130,6 +132,7 @@
         ;;; -*- lexical-binding: t -*-
         (setq neru-nix-grammars "${grammars}/lib")
         (setq neru-nix-tools "${tools}/bin")
+        (setq neru-nix-vue-plugin "${pkgs.vue-language-server}/lib/language-tools/packages/language-server")
         (setq neru-nix-tsdk "${pkgs.typescript_5}/lib/node_modules/typescript/lib")
         (setq neru-nix-nixd
               '(:nixpkgs (:expr "${flakeExpr}.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}")

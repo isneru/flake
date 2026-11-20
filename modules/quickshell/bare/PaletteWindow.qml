@@ -571,7 +571,7 @@ PanelWindow {
                                             required property var modelData
                                             width: Math.round(Mode.barFont * 0.55)
                                             height: Math.round(Mode.barFont * 0.75)
-                                            color: PaletteState.palettes[row.modelData.name]?.[modelData] ?? "transparent"
+                                            color: PaletteSources.of("theme").palettes[row.modelData.name]?.[modelData] ?? "transparent"
                                         }
                                     }
                                 }

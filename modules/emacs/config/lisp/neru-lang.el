@@ -14,8 +14,7 @@
                  ("/go\\.mod\\'" . go-mod-ts-mode)
                  ("\\.tsx\\'" . tsx-ts-mode)
                  ("\\.ts\\'" . typescript-ts-mode)
-                 ("\\.vue\\'" . web-mode)
-                 ("Dockerfile\\'" . dockerfile-ts-mode)
+                  ("Dockerfile\\'" . dockerfile-ts-mode)
                  ("\\.md\\'" . gfm-mode)))
   (add-to-list 'auto-mode-alist entry))
 
@@ -37,28 +36,48 @@
       flymake-fringe-indicator-position nil
       flymake-margin-indicator-position nil)
 
+(define-derived-mode neru-vue-mode web-mode "Vue")
+(add-to-list 'auto-mode-alist '("\\.vue\\'" . neru-vue-mode))
+
+(defvar neru-rass-preset (expand-file-name "../rass/neru.py" (file-name-directory load-file-name)))
+
+(defun neru-rass (&rest servers)
+  (append (list "rass" "--log-level" "warn" neru-rass-preset)
+          (mapcan (lambda (server) (cons "--" (copy-sequence server))) servers)))
+
+(defvar neru-tailwind '("tailwindcss-language-server" "--stdio"))
+(defvar neru-tsdk-options `(:initializationOptions (:typescript (:tsdk ,(bound-and-true-p neru-nix-tsdk)))))
+
 (dolist (server
          `((nix-ts-mode . ("nixd"))
-           ((python-ts-mode python-mode) . ("pyright-langserver" "--stdio"))
-           ((js-ts-mode typescript-ts-mode tsx-ts-mode) . ("vtsls" "--stdio"))
-           ((html-ts-mode html-mode mhtml-mode) . ("vscode-html-language-server" "--stdio"))
-           (astro-ts-mode . ("astro-ls" "--stdio" :initializationOptions
-                             (:typescript (:tsdk ,(bound-and-true-p neru-nix-tsdk)))))
-           (svelte-mode . ("svelteserver" "--stdio"))
+           ((python-ts-mode python-mode) . ,(neru-rass '("pyright-langserver" "--stdio") '("ruff" "server")))
+           ((js-ts-mode typescript-ts-mode tsx-ts-mode) . ,(neru-rass '("vtsls" "--stdio") neru-tailwind))
+           ((html-ts-mode html-mode mhtml-mode) . ,(neru-rass '("vscode-html-language-server" "--stdio") neru-tailwind))
+           ((css-ts-mode css-mode) . ,(neru-rass '("vscode-css-language-server" "--stdio") neru-tailwind))
+           (astro-ts-mode . ,(append (neru-rass '("astro-ls" "--stdio") neru-tailwind) neru-tsdk-options))
+           (svelte-mode . ,(neru-rass '("svelteserver" "--stdio") neru-tailwind))
+           (((neru-vue-mode :language-id "vue")) . ,(append (neru-rass '("vue-language-server" "--stdio") '("vtsls" "--stdio") neru-tailwind)
+                                                     neru-tsdk-options))
            (prisma-ts-mode . ("prisma-language-server" "--stdio"))
            (typst-ts-mode . ("tinymist"))
            ((LaTeX-mode latex-mode) . ("texlab"))
-           ((markdown-mode gfm-mode) . ("marksman" "server"))))
+           ((markdown-mode gfm-mode) . ,(neru-rass '("marksman" "server") neru-tailwind))))
   (add-to-list 'eglot-server-programs server))
 
 (setq-default eglot-workspace-configuration
-              `(:nixd ,(bound-and-true-p neru-nix-nixd)))
+              `(:nixd ,(bound-and-true-p neru-nix-nixd)
+                :vtsls (:tsserver (:globalPlugins
+                                   [(:name "@vue/typescript-plugin"
+                                     :location ,(bound-and-true-p neru-nix-vue-plugin)
+                                     :languages ["vue"]
+                                     :configNamespace "typescript"
+                                     :enableForWorkspaceTypeScriptVersions t)]))))
 
 (dolist (hook '(python-ts-mode-hook c-ts-mode-hook c++-ts-mode-hook go-ts-mode-hook rust-ts-mode-hook
                 lua-ts-mode-hook nix-ts-mode-hook java-ts-mode-hook css-ts-mode-hook html-ts-mode-hook
                 js-ts-mode-hook typescript-ts-mode-hook tsx-ts-mode-hook json-ts-mode-hook bash-ts-mode-hook
                 yaml-ts-mode-hook toml-ts-mode-hook gfm-mode-hook markdown-mode-hook LaTeX-mode-hook
-                typst-ts-mode-hook astro-ts-mode-hook svelte-mode-hook prisma-ts-mode-hook))
+                typst-ts-mode-hook astro-ts-mode-hook svelte-mode-hook prisma-ts-mode-hook neru-vue-mode-hook))
   (add-hook hook #'eglot-ensure))
 
 (with-eval-after-load 'flymake

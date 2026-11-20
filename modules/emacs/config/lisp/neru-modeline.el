@@ -7,7 +7,7 @@
     (lua . "Lua") (markdown . "Markdown") (gfm . "Markdown") (nix . "Nix") (prisma . "Prisma")
     (python . "Python") (rust . "Rust") (scss . "SCSS") (bash . "Shell Script") (sh . "Shell Script")
     (sql . "SQL") (svelte . "Svelte") (latex . "LaTeX") (LaTeX . "LaTeX") (toml . "TOML")
-    (typescript . "TypeScript") (typst . "Typst") (web . "HTML") (xml . "XML") (nxml . "XML")
+    (typescript . "TypeScript") (typst . "Typst") (web . "HTML") (neru-vue . "Vue") (xml . "XML") (nxml . "XML")
     (yaml . "YAML") (emacs-lisp . "Emacs Lisp") (lisp-interaction . "Emacs Lisp")
     (text . "Plain Text") (fundamental . "Plain Text") (conf-toml . "TOML")))
 
@@ -17,7 +17,7 @@
     (c . c-ts-mode-indent-offset) (c++ . c-ts-mode-indent-offset) (go . go-ts-mode-indent-offset)
     (rust . rust-ts-mode-indent-offset) (lua . lua-ts-indent-offset) (nix . nix-ts-mode-indent-offset)
     (java . java-ts-mode-indent-offset) (css . css-indent-offset) (bash . sh-basic-offset)
-    (sh . sh-basic-offset) (web . web-mode-code-indent-offset) (svelte . web-mode-code-indent-offset)
+    (sh . sh-basic-offset) (web . web-mode-code-indent-offset) (svelte . web-mode-code-indent-offset) (neru-vue . web-mode-code-indent-offset)
     (typst . typst-ts-indent-offset) (LaTeX . LaTeX-indent-level)))
 
 (defun neru-ml-mode ()

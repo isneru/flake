@@ -22,30 +22,16 @@ Singleton {
     property double movedAt: 0
     property int moveDir: 0
 
-    property var palettes: ({})
-    property string pendingTheme: ""
-    property var fonts: []
-    property string fontOverride: ""
-    property string fontDefault: ""
-    property string pendingFont: ""
-    property var walls: []
-    property var hues: ({})
-    property bool recolor: true
     property string calc: ""
     property string calcFor: ""
 
     readonly property string home: Quickshell.env("HOME")
-    readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || home + "/.local/state") + "/quickshell"
-    readonly property string wallDir: home + "/media/images/wallpapers"
-    readonly property string recolorShader: "file://" + (Quickshell.env("XDG_DATA_HOME") || home + "/.local/share") + "/quickshell/recolor.frag.qsb"
-    readonly property string plateDir: (Quickshell.env("XDG_DATA_HOME") || home + "/.local/share") + "/theme-engine/plates"
-    readonly property string thumbDir: (Quickshell.env("XDG_CACHE_HOME") || home + "/.cache") + "/palette/wall"
 
     readonly property var level: stack.length ? stack[stack.length - 1] : ({ key: "root", title: "menu" })
     readonly property string q: query.trim().toLowerCase()
-    readonly property bool grid: (level.key === "wall" || (levelGroup?.grid ?? []).includes(level.key)) && q === ""
+    readonly property bool grid: (levelGroup?.grid ?? []).includes(level.key) && q === ""
     readonly property var levelGroup: PaletteSources.of(level.key)
-    readonly property int cardWidth: levelGroup?.width?.[level.key] ?? ({ wall: 900 })[level.key] ?? 760
+    readonly property int cardWidth: levelGroup?.width?.[level.key] ?? 760
     readonly property string visual: levelGroup?.visual?.[level.key] ?? ""
     readonly property bool password: level.key === "password"
 
@@ -85,32 +71,6 @@ Singleton {
     ]
     readonly property var scopeInfo: root.scopes.find(s => s.key === root.scope) ?? null
 
-    function themeRows() {
-        const cur = Theme.loaded.theme ?? "";
-        return Object.keys(root.palettes).sort().map(n => ({ key: "theme:" + n, name: n, kind: "theme", label: "theme: " + n, short: n, aliases: ["colours", "colors", "scheme"], cat: "theme", detail: n === cur ? "current" : "" }));
-    }
-
-    function fontRows() {
-        const def = { key: "font:", name: root.fontDefault, kind: "font", label: "font: theme default", short: "theme default", aliases: ["typeface", "reset"], cat: "font",
-            box: "radio", on: !root.fontOverride, detail: root.fontDefault.replace(/ Nerd Font Mono$/, "") };
-        return [def].concat(root.fonts.map(f => {
-            const n = f.replace(/ Nerd Font Mono$/, "");
-            return { key: "font:" + f, name: f, kind: "font", label: "font: " + n, short: n, aliases: ["typeface"], cat: "font", box: "radio", on: root.fontOverride === f };
-        }));
-    }
-
-    function wallRows() {
-        return root.walls.map(w => ({ key: "wall:" + w.name, name: w.name, path: w.path, thumb: w.thumb, kind: "wall", label: "wallpaper: " + w.name, short: w.name, aliases: ["wall", "background", "bg"], cat: "wallpaper" }));
-    }
-
-    readonly property var apps: DesktopEntries.applications.values
-        .filter(a => !a.noDisplay)
-        .map(a => ({ id: a.id, name: a.name, aliases: [a.genericName || "", ...(a.keywords || [])].filter(x => x), icon: a.icon ? Quickshell.iconPath(a.icon, true) : "" }))
-
-    function appRows() {
-        return root.apps.map(a => ({ key: "app:" + a.id, label: a.name, aliases: a.aliases, icon: a.icon, cat: "app", uses: Usage.count(a.id) }));
-    }
-
     function shellRows(line) {
         const l = line.toLowerCase();
         const term = "[Shift+Enter] in a terminal";
@@ -135,15 +95,11 @@ Singleton {
 
     function levelRows() {
         switch (root.level.key) {
-        case "theme": return root.themeRows();
-        case "font": return root.fontRows();
-        case "wall": return root.wallRows();
-        case "apps": return root.appRows().sort((a, b) => b.uses - a.uses || a.label.localeCompare(b.label));
         case "root": break;
         default: return PaletteSources.rows(root.level);
         }
         return root.menuRows()
-            .concat(...["control", "monitor", "power", "fans"].map(k => PaletteSources.of(k).rootRows()), root.themeRows(), root.fontRows(), root.wallRows(), root.appRows());
+            .concat(...["control", "monitor", "power", "fans", "theme", "wall", "apps"].map(k => PaletteSources.of(k).rootRows()));
     }
 
     readonly property var sep: /[\s:\-_.(\/\["\u2068]/
@@ -291,12 +247,7 @@ Singleton {
     }
 
     function headerRows() {
-        const k = root.level.key;
-        if (PaletteSources.handles(k))
-            return PaletteSources.header(root.level);
-        if (k === "wall")
-            return [{ type: "check", key: "recolor", label: "recolor", on: root.recolor }];
-        return [];
+        return PaletteSources.handles(root.level.key) ? PaletteSources.header(root.level) : [];
     }
     readonly property var controls: root.header.filter(c => c.type !== "text")
 
@@ -341,56 +292,7 @@ Singleton {
 
     readonly property string backdrop: root.current?.kind === "wall" ? root.current.path : ""
 
-    onCurrentChanged: root.syncPreview()
-    function syncPreview() {
-        const cur = root.open ? root.current : null;
-        const name = cur?.kind === "theme" ? cur.name : root.pendingTheme;
-        const font = cur?.kind === "font" ? cur.name : root.pendingFont;
-        const base = name && root.palettes[name] ? root.palettes[name] : null;
-        Theme.preview = font ? Object.assign({}, base ?? Theme.loaded, { mono: font }) : base;
-    }
-
-    Connections {
-        target: Theme
-        function onLoadedChanged() {
-            if (root.pendingTheme && Theme.loaded.theme === root.pendingTheme) {
-                root.pendingTheme = "";
-                themeGiveUp.stop();
-                root.syncPreview();
-            }
-            if (root.pendingFont && Theme.loaded.mono === root.pendingFont) {
-                root.pendingFont = "";
-                fontGiveUp.stop();
-                palettesProc.running = true;
-                root.syncPreview();
-            }
-        }
-    }
-
-    Timer {
-        id: themeGiveUp
-        interval: 10000
-        onTriggered: {
-            if (!root.pendingTheme)
-                return;
-            BareState.showOsd("msg", { label: "Theme unchanged", sub: Menu.line(root.pendingTheme) + " did not apply", color: Theme.error });
-            root.pendingTheme = "";
-            root.syncPreview();
-        }
-    }
-
-    Timer {
-        id: fontGiveUp
-        interval: 10000
-        onTriggered: {
-            if (!root.pendingFont)
-                return;
-            BareState.showOsd("msg", { label: "Font unchanged", sub: Menu.line(root.pendingFont) + " did not apply", color: Theme.error });
-            root.pendingFont = "";
-            fontsProc.running = true;
-            root.syncPreview();
-        }
-    }
+    onCurrentChanged: PaletteSources.of("theme").syncPreview()
 
     readonly property ListModel rows: ListModel {}
     property var lastItems: []
@@ -484,11 +386,6 @@ Singleton {
         root.screen = Hyprland.focusedMonitor?.name ?? "";
         Hyprland.refreshToplevels();
         PaletteSources.show();
-        if (!Object.keys(root.palettes).length)
-            palettesProc.running = true;
-        fontsProc.running = true;
-        wallsProc.running = true;
-        thumbsProc.running = true;
         scriptsProc.running = true;
         settle.stop();
         root.moveDir = 0;
@@ -516,7 +413,7 @@ Singleton {
         root.open = false;
         settle.restart();
         PaletteSources.hide();
-        root.syncPreview();
+        PaletteSources.of("theme").syncPreview();
     }
 
     function push(lv) {
@@ -530,16 +427,6 @@ Singleton {
         root.sel = 0;
         root.selKey = "";
         root.head = -1;
-        if (lv.key === "theme") {
-            palettesProc.running = true;
-            root.selKey = "theme:" + (Theme.loaded.theme ?? "");
-            root.sel = Math.max(0, root.items.findIndex(x => x.key === root.selKey));
-        }
-        if (lv.key === "font") {
-            fontsProc.running = true;
-            root.selKey = "font:" + root.fontOverride;
-            root.sel = Math.max(0, root.items.findIndex(x => x.key === root.selKey));
-        }
         PaletteSources.enter(lv);
     }
 
@@ -615,10 +502,6 @@ Singleton {
             return;
         if (PaletteSources.handles(root.level.key))
             PaletteSources.headAct(root.level, c);
-        else if (c.key === "recolor")
-            root.setRecolor(!root.recolor);
-        else if (c.type === "check")
-            root.flip(c.key);
     }
 
     function bump(it) {
@@ -699,41 +582,6 @@ Singleton {
         if (g)
             return g.act(kind, arg, key, fresh);
         switch (kind) {
-        case "theme":
-            if (arg !== Theme.loaded.theme) {
-                root.pendingTheme = arg;
-                themeGiveUp.restart();
-            }
-            Quickshell.execDetached(["system-manager", "theme", arg]);
-            return;
-        case "font": {
-            const want = arg || root.fontDefault;
-            root.fontOverride = arg;
-            if (want && want !== Theme.loaded.mono) {
-                root.pendingFont = want;
-                fontGiveUp.restart();
-            }
-            Quickshell.execDetached(["system-manager", "theme", "font", arg || "default"]);
-            return;
-        }
-        case "wall": {
-            const w = root.walls.find(x => x.name === arg);
-            root.close();
-            if (w)
-                Quickshell.execDetached(["system-manager", "theme", "wallpaper", w.path].concat(root.recolor ? [] : ["--no-recolor"]));
-            return;
-        }
-        case "app": {
-            root.close();
-            if (fresh)
-                return Menu.launch(arg);
-            const order = Hyprland.toplevels.values
-                .map(t => t.lastIpcObject)
-                .filter(o => o?.address)
-                .sort((a, b) => (a.focusHistoryID === 0) - (b.focusHistoryID === 0) || (a.focusHistoryID < 0) - (b.focusHistoryID < 0) || a.focusHistoryID - b.focusHistoryID)
-                .map(o => o.address).join(" ");
-            return Menu.open(arg, order);
-        }
         case "web": {
             const text = root.query.trim().replace(/^\?\s*/, "");
             root.close();
@@ -752,30 +600,6 @@ Singleton {
         }
     }
 
-    function tint(path) {
-        const src = root.recolor ? root.hues[path] : undefined;
-        if (!src)
-            return null;
-        const r = Theme.accent.r, g = Theme.accent.g, b = Theme.accent.b;
-        const v = Math.max(r, g, b), d = v - Math.min(r, g, b);
-        const sat = v > 0 ? d / v : 0;
-        let hue = 0;
-        if (d > 0)
-            hue = (v === r ? (g - b) / d : v === g ? (b - r) / d + 2 : (r - g) / d + 4) / 6;
-        hue = ((hue % 1) + 1) % 1;
-        return {
-            shift: sat > 0.05 ? ((Math.round((hue - src[0]) * 256) % 256) + 256) % 256 : 0,
-            ratio: src[1] > 0.02 ? Math.min(1.6, sat / src[1]) : 1
-        };
-    }
-
-    function setRecolor(on) {
-        root.recolor = on;
-        Quickshell.execDetached(["sh", "-c", 'src=$(cat "$1/wallpaper-source" 2>/dev/null) || src=; '
-            + 'if [ -n "$src" ]; then if [ "$2" = 1 ]; then system-manager theme wallpaper "$src"; else system-manager theme wallpaper "$src" --no-recolor; fi; '
-            + 'else mkdir -p "$1" && echo "$2" >"$1/wallpaper-recolor"; fi', "sh", root.stateDir, on ? "1" : "0"]);
-    }
-
     Process {
         id: qalc
         stdout: StdioCollector {
@@ -786,75 +610,6 @@ Singleton {
                 root.calc = text.slice(nl + 1).trim().replace(/\n+/g, " ");
                 root.calcFor = text.slice(0, nl).trim().toLowerCase();
             }
-        }
-    }
-
-    Process {
-        id: palettesProc
-        command: ["system-manager", "theme", "palettes"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.palettes = JSON.parse(text);
-                } catch (e) {}
-            }
-        }
-    }
-
-    Process {
-        id: fontsProc
-        command: ["sh", "-c", 'system-manager theme font; grep -h "^mono = " "$1/themes/$(cat "$1/current").toml"; '
-            + 'fc-list : family | tr , "\\n" | grep " Nerd Font Mono$" | sort -u', "sh", (Quickshell.env("XDG_CONFIG_HOME") || root.home + "/.config") + "/theme-engine"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const lines = text.split("\n").filter(l => l);
-                const def = lines.map(l => /^mono = "(.*)"$/.exec(l)).find(m => m);
-                const over = lines[0] && lines[0] !== "(theme default)" && !lines[0].startsWith("mono = ") ? lines[0] : "";
-                root.fontOverride = over;
-                root.fontDefault = def?.[1] ?? "";
-                root.fonts = [...new Set(lines.slice(1).filter(l => l.endsWith(" Nerd Font Mono")).concat(over ? [over] : []))].sort();
-            }
-        }
-    }
-
-    Process {
-        id: wallsProc
-        command: ["sh", "-c", 'find -L "$1" -maxdepth 1 -type f -printf "%f\\n" 2>/dev/null | sort; '
-            + 'find -L "$2" -maxdepth 1 -type f -name "*.jpg" -printf "plates/%f\\n" 2>/dev/null | sort; '
-            + 'echo "recolor $(cat "$3/wallpaper-recolor" 2>/dev/null)"', "sh", root.wallDir, root.plateDir, root.stateDir]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const lines = text.split("\n").filter(l => l);
-                const rec = lines.find(l => l.startsWith("recolor "));
-                root.recolor = rec?.slice(8).trim() !== "0";
-                root.walls = lines.filter(l => !l.startsWith("recolor ")).map(n => ({
-                    name: n,
-                    path: n.startsWith("plates/") ? root.plateDir + "/" + n.slice(7) : root.wallDir + "/" + n,
-                    thumb: root.thumbDir + "/" + n
-                }));
-                huesProc.command = ["system-manager", "theme", "wallpaper-hues"]
-                    .concat(root.walls.filter(w => !w.name.startsWith("plates/")).map(w => w.path));
-                huesProc.running = true;
-            }
-        }
-    }
-
-    Process {
-        id: huesProc
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.hues = JSON.parse(text);
-                } catch (e) {}
-            }
-        }
-    }
-
-    Process {
-        id: thumbsProc
-        command: ["system-manager", "wall-thumbs"]
-        stdout: StdioCollector {
-            onStreamFinished: if (text.trim()) wallsProc.running = true
         }
     }
 

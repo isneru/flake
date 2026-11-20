@@ -9,7 +9,7 @@ Singleton {
 
     property int rev: 0
 
-    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, recordMenu, reposMenu, timerMenu, clipboardMenu, notesMenu, savedNetworksMenu, windowsMenu, displaysMenu, audioMenu, deadlinesMenu, musicMenu, calcMenu, bluetoothMenu, sendAndShelfMenu, monitorMenu, inputMenu, wifiMenu, nightMenu, powerMenu, fansMenu, controlMenu]
+    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, recordMenu, reposMenu, timerMenu, clipboardMenu, notesMenu, savedNetworksMenu, windowsMenu, displaysMenu, audioMenu, deadlinesMenu, musicMenu, calcMenu, bluetoothMenu, sendAndShelfMenu, monitorMenu, inputMenu, wifiMenu, nightMenu, powerMenu, fansMenu, controlMenu, themeMenu, wallpaperMenu, appsMenu]
 
     M.WeatherMenu {
         id: weatherMenu
@@ -85,6 +85,15 @@ Singleton {
     }
     M.ControlMenu {
         id: controlMenu
+    }
+    M.ThemeMenu {
+        id: themeMenu
+    }
+    M.WallpaperMenu {
+        id: wallpaperMenu
+    }
+    M.AppsMenu {
+        id: appsMenu
     }
 
     function of(key) {
