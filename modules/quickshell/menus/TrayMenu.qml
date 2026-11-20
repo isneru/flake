@@ -65,10 +65,11 @@ Scope {
                 return PaletteState.push({ key: "traymenu", title: it.label });
             return PaletteState.close();
         }
-        PaletteState.close();
         if (it.key === "activate")
-            return root.activate(root.trayId);
-        root.trigger(parseInt(it.key));
+            root.activate(root.trayId);
+        else
+            root.trigger(parseInt(it.key));
+        PaletteState.close();
     }
 
     function activate(id) {
