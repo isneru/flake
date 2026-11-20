@@ -318,7 +318,7 @@ PanelWindow {
                                                         MouseArea {
                                                             anchors.fill: parent
                                                             cursorShape: Qt.PointingHandCursor
-                                                            onClicked: PaletteState.setProfile(opt.index)
+                                                            onClicked: PaletteSources.of("power").setProfile(opt.index)
                                                         }
                                                     }
                                                 }

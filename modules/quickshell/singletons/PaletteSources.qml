@@ -9,7 +9,7 @@ Singleton {
 
     property int rev: 0
 
-    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, recordMenu, reposMenu, timerMenu, clipboardMenu, notesMenu, savedNetworksMenu, windowsMenu, displaysMenu, audioMenu, deadlinesMenu, musicMenu, calcMenu, bluetoothMenu, sendAndShelfMenu, monitorMenu, inputMenu]
+    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, recordMenu, reposMenu, timerMenu, clipboardMenu, notesMenu, savedNetworksMenu, windowsMenu, displaysMenu, audioMenu, deadlinesMenu, musicMenu, calcMenu, bluetoothMenu, sendAndShelfMenu, monitorMenu, inputMenu, wifiMenu, nightMenu, powerMenu, fansMenu, controlMenu]
 
     M.WeatherMenu {
         id: weatherMenu
@@ -71,6 +71,21 @@ Singleton {
     M.InputMenu {
         id: inputMenu
     }
+    M.WifiMenu {
+        id: wifiMenu
+    }
+    M.NightMenu {
+        id: nightMenu
+    }
+    M.PowerMenu {
+        id: powerMenu
+    }
+    M.FansMenu {
+        id: fansMenu
+    }
+    M.ControlMenu {
+        id: controlMenu
+    }
 
     function of(key) {
         return root.groups.find(g => g.levels.includes(key)) ?? null;
@@ -78,6 +93,18 @@ Singleton {
 
     function handles(key) {
         return root.of(key) !== null;
+    }
+
+    function show() {
+        for (const g of root.groups)
+            if (g.show)
+                g.show();
+    }
+
+    function hide() {
+        for (const g of root.groups)
+            if (g.hide)
+                g.hide();
     }
 
     function info(label) {

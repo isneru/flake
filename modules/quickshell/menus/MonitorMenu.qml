@@ -10,4 +10,8 @@ Scope {
     function rows(lv) {
         return [];
     }
+
+    function rootRows() {
+        return [{ key: "monitor", label: "system monitor", aliases: ["cpu", "ram", "btop", "temps"], cat: "monitor", menu: "monitor", title: "system monitor" }];
+    }
 }

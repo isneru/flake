@@ -78,34 +78,6 @@ Singleton {
         return list.map(r => Object.assign({ key: r[0], label: r[1], cat: "" }, r[2]));
     }
 
-    function btName(d) {
-        const t = Bt.tail(d);
-        return root.line(Bt.display(d) + (t ? ` (${t})` : ""));
-    }
-
-    function btScan() {
-        const a = Bluetooth.defaultAdapter;
-        if (!a)
-            return "no adapter";
-        a.discovering = !a.discovering;
-        return a.discovering ? "scanning" : "stopped";
-    }
-
-    function btDevice(addr) {
-        const d = Bluetooth.devices.values.find(x => x.address === addr);
-        if (!d)
-            return "no such device";
-        if (!(d.paired || d.bonded)) {
-            d.pair();
-            return "pairing";
-        }
-        if (d.connected)
-            d.disconnect();
-        else
-            d.connect();
-        return "toggled";
-    }
-
     readonly property var audioNodes: Pipewire.nodes.values.filter(n => n.audio)
     PwObjectTracker {
         objects: root.audioNodes

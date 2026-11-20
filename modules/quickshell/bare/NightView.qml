@@ -6,7 +6,7 @@ Column {
 
     readonly property int lo: NightLight.minTemp
     readonly property int hi: NightLight.maxTemp
-    readonly property var marks: PaletteState.temps
+    readonly property var marks: PaletteSources.of("night").temps
 
     spacing: 8
 
