@@ -64,6 +64,7 @@
           utils.create_symlink "${utils.dotfiles}/quickshell/components";
         "quickshell/whatsapp/singletons".source =
           utils.create_symlink "${utils.dotfiles}/quickshell/singletons";
+        "quickshell/whatsapp/menus".source = utils.create_symlink "${utils.dotfiles}/quickshell/menus";
       };
 
       xdg.desktopEntries.whatsapp = {

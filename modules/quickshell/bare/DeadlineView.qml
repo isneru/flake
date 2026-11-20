@@ -6,7 +6,8 @@ Item {
 
     readonly property real day: 86400000
     property real now: Date.now()
-    readonly property var items: PaletteSources.deadlines.filter(d => d.state !== "unparsed").map(d => ({ file: d.file, title: d.title, course: d.course, due: PaletteSources.dueTime(d.when) }))
+    readonly property var source: PaletteSources.of("dltimeline")
+    readonly property var items: source.deadlines.filter(d => d.state !== "unparsed").map(d => ({ file: d.file, title: d.title, course: d.course, due: source.dueTime(d.when) }))
         .filter(d => d.due > 0).sort((a, b) => a.due - b.due)
     readonly property real start: Math.min(now, ...items.map(d => d.due)) - day
     readonly property real last: Math.max(now + 14 * day, ...items.map(d => d.due))

@@ -1,0 +1,121 @@
+import QtQuick
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Services.Pipewire
+import "root:/singletons"
+
+Scope {
+    id: root
+
+    readonly property var levels: ["audio", "audiolevel"]
+    readonly property var width: ({ audio: 1000 })
+
+    function rows(lv) {
+        if (lv.key === "audio")
+            return root.mixerRows();
+        const n = root.node(lv.node);
+        return [{ key: "mute", label: "muted", box: "check", on: !!n?.audio?.muted }]
+            .concat([100, 75, 50, 25].map(v => ({ key: "lvl:" + v, label: v + "%", box: "radio", on: Math.round((n?.audio?.volume ?? 0) * 100) === v })));
+    }
+
+    function typed(lv, q) {
+        if (lv.key !== "audiolevel")
+            return [];
+        const text = q.trim();
+        return /^\d+%?$/.test(text) ? [{ key: "lvl:" + parseInt(text), label: "set to " + parseInt(text) + "%" }] : [];
+    }
+
+    function header(lv) {
+        return lv.key === "audiolevel" ? [{ type: "text", label: root.levelText(root.node(lv.node)) }] : [];
+    }
+
+    function adjust(lv, it, d) {
+        if (lv.key !== "audio" || !it.adjust)
+            return false;
+        const n = root.node(it.key);
+        if (n?.audio)
+            root.setLevel(it.key, Math.round(n.audio.volume * 100) + d * 5);
+        return true;
+    }
+
+    function run(lv, it) {
+        const k = it.key;
+        if (lv.key === "audio")
+            return root.setDefault(k);
+        if (k === "mute")
+            return root.toggleMute(lv.node);
+        root.setLevel(lv.node, parseInt(k.slice(4)));
+    }
+
+    function mixerRows() {
+        const level = (key, label, n, section) => ({ key: key, label: label, cat: "", section: section, menu: "audiolevel", title: label, args: { node: key }, adjust: true,
+            hint: "[Left/Right] 5% steps", meter: n?.audio?.volume ?? 0, muted: !!n?.audio?.muted,
+            right: n?.audio?.muted ? "muted" : Math.round((n?.audio?.volume ?? 0) * 100) + "%" });
+        const devs = Menu.audioNodes.filter(n => !n.isStream);
+        const device = (list, current, section) => {
+            const names = root.shortNames(list.map(n => root.nodeName(n)));
+            return list.map((n, i) => ({ key: "dev:" + n.id, label: names[i], cat: "", box: "radio", on: current === n }))
+                .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }))
+                .map((r, i) => i === 0 ? Object.assign(r, { section: section }) : r);
+        };
+        const streams = Menu.audioNodes.filter(n => n.isStream && n.isSink);
+        const external = Hyprland.monitors.values.some(m => !m.name.startsWith("eDP"));
+        return [level("volume", "volume", Audio.sink, "levels"), level("mic", "microphone", Audio.micNode)]
+            .concat(device(devs.filter(n => n.isSink && (external || n === Pipewire.defaultAudioSink || !/HDMI|DisplayPort/.test(n.description ?? ""))), Pipewire.defaultAudioSink, "outputs"))
+            .concat(device(devs.filter(n => !n.isSink), Pipewire.defaultAudioSource, "inputs"))
+            .concat(streams.map((n, i) => level("stream:" + n.id, Menu.line(Apps.nameFor(n)), n, i === 0 ? "apps" : undefined)));
+    }
+
+    function shortNames(names) {
+        const words = names.map(n => n.split(" "));
+        const head = w => w.slice(0, 3).join(" ");
+        return words.map(w => {
+            const group = words.filter(o => head(o) === head(w));
+            if (group.length < 2 || w.length < 4)
+                return w.join(" ");
+            let k = 0;
+            while (group.every(o => k < o.length - 1 && o[k] === w[k]))
+                k++;
+            return k >= 3 ? w.slice(k).join(" ") : w.join(" ");
+        });
+    }
+
+    function nodeName(n) {
+        return Menu.line(n.description || n.nickname || n.name);
+    }
+
+    function levelText(n) {
+        return Math.round((n?.audio?.volume ?? 0) * 100) + "%" + (n?.audio?.muted ? " muted" : "");
+    }
+
+    function node(key) {
+        if (key === "volume")
+            return Audio.sink;
+        if (key === "mic")
+            return Audio.micNode;
+        const id = parseInt(key.split(":")[1]);
+        return Pipewire.nodes.values.find(n => n.id === id) ?? null;
+    }
+
+    function setDefault(key) {
+        const n = root.node(key);
+        if (!n || n.isStream)
+            return;
+        if (n.isSink)
+            Pipewire.preferredDefaultAudioSink = n;
+        else
+            Pipewire.preferredDefaultAudioSource = n;
+    }
+
+    function setLevel(key, v) {
+        const n = root.node(key);
+        if (n?.audio)
+            n.audio.volume = Math.max(0, Math.min(100, v)) / 100;
+    }
+
+    function toggleMute(key) {
+        const n = root.node(key);
+        if (n?.audio)
+            n.audio.muted = !n.audio.muted;
+    }
+}

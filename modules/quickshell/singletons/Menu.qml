@@ -214,49 +214,6 @@ Singleton {
         objects: root.audioNodes
     }
 
-    function nodeName(n) {
-        return root.line(n.description || n.nickname || n.name);
-    }
-    function level(n) {
-        return Math.round((n?.audio?.volume ?? 0) * 100) + "%" + (n?.audio?.muted ? " muted" : "");
-    }
-
-    function audioNode(key) {
-        if (key === "volume")
-            return Audio.sink;
-        if (key === "mic")
-            return Audio.micNode;
-        const id = parseInt(key.split(":")[1]);
-        return Pipewire.nodes.values.find(n => n.id === id) ?? null;
-    }
-
-    function audioDefault(key) {
-        const n = root.audioNode(key);
-        if (!n || n.isStream)
-            return "not a device";
-        if (n.isSink)
-            Pipewire.preferredDefaultAudioSink = n;
-        else
-            Pipewire.preferredDefaultAudioSource = n;
-        return "default " + root.nodeName(n);
-    }
-
-    function audioLevel(key, v) {
-        const n = root.audioNode(key);
-        if (!n?.audio)
-            return "no such node";
-        n.audio.volume = Math.max(0, Math.min(100, v)) / 100;
-        return root.level(n);
-    }
-
-    function audioMute(key) {
-        const n = root.audioNode(key);
-        if (!n?.audio)
-            return "no such node";
-        n.audio.muted = !n.audio.muted;
-        return root.level(n);
-    }
-
     function clock(sec) {
         const t = Math.max(0, Math.floor(sec || 0));
         return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
@@ -312,20 +269,6 @@ Singleton {
         return root.clock(p.position);
     }
 
-    function monitor(name) {
-        return Hyprland.monitors.values.find(m => m.name === name) ?? null;
-    }
-
-    function displayLabel(name) {
-        const g = root.monitor(name)?.lastIpcObject;
-        if (!g)
-            return Display.ruleFor(name).mirror ? "mirroring " + Display.ruleFor(name).mirror : "disabled";
-        const vrr = Display.ruleFor(name).vrr ?? "0";
-        return `${g.width ?? 0}x${g.height ?? 0} @ ${Math.round(g.refreshRate ?? 0)} Hz, scale ${(g.scale ?? 1).toFixed(2)}, `
-            + `rotated ${90 * ((g.transform ?? 0) % 4)}°, vrr ${vrr === "1" ? "on" : (vrr === "2" ? "fullscreen" : "off")}`
-            + (Display.ruleFor(name).mirror ? ", mirroring " + Display.ruleFor(name).mirror : "");
-    }
-
     function screens() {
         const names = Hyprland.monitors.values.map(m => m.name);
         for (const n of Object.keys(Display.rules))
@@ -333,81 +276,4 @@ Singleton {
                 names.push(n);
         return names;
     }
-
-    function mirrored() {
-        const others = root.screens().filter(n => n !== "eDP-1");
-        return others.length > 0 && others.every(n => Display.ruleFor(n).mirror === "eDP-1");
-    }
-
-    function displays() {
-        const names = root.screens();
-        const list = names.map(n => [n, `${n}: ${root.displayLabel(n)}`]);
-        if (names.length > 1)
-            list.unshift(["mode", `mode: ${root.mirrored() ? "mirror" : "extend"}`, { sub: true }]);
-        return root.rows(list);
-    }
-
-    function displayModes() {
-        const on = root.mirrored();
-        return root.rows([["extend", "extend", root.check(!on)], ["mirror", "mirror eDP-1", root.check(on)]]);
-    }
-
-    function displayMode(mode) {
-        if (mode === "mirror")
-            Display.mirrorAll(root.screens(), "eDP-1");
-        else
-            Display.mirrorAll(Object.keys(Display.rules), "");
-        return "set";
-    }
-
-    function displayActions(name) {
-        const on = (Display.ruleFor(name).disabled ?? "") !== "1";
-        const list = [];
-        if (on && root.monitor(name)) {
-            list.push(["mode", "resolution and refresh", { sub: true }], ["scale", "scale", { sub: true }],
-                ["transform", "rotation", { sub: true }], ["vrr", "variable refresh", { sub: true }]);
-            if (Hyprland.monitors.values.length > 1)
-                list.push(["mirror", "mirror", { sub: true }]);
-        }
-        list.push(["disabled", "enabled", root.check(on)], ["reset", "reset to defaults"]);
-        return root.rows(list);
-    }
-
-    function displayOptions(name, key) {
-        const g = root.monitor(name)?.lastIpcObject ?? {};
-        const rule = Display.ruleFor(name);
-        let opts = [];
-        if (key === "mode") {
-            const here = `${g.width}x${g.height}@${Math.round(g.refreshRate ?? 0)}`;
-            opts = (g.availableModes ?? []).map(m => m.replace("Hz", ""))
-                .filter((m, i, all) => all.indexOf(m) === i)
-                .map(m => [m, m.replace(/@(\d+)\.\d+$/, (_, hz) => ` @ ${hz} Hz`), m.startsWith(here)]);
-        } else if (key === "scale") {
-            const now = parseFloat((g.scale ?? 1).toFixed(2));
-            opts = ["1", "1.25", "1.5", "1.75", "2"].map(v => [v, v, parseFloat(v) === now]);
-        } else if (key === "transform") {
-            opts = ["0", "1", "2", "3"].map(v => [v, 90 * parseInt(v) + "°", parseInt(v) === (g.transform ?? 0) % 4]);
-        } else if (key === "vrr") {
-            const now = rule.vrr ?? "0";
-            opts = [["0", "off"], ["1", "on"], ["2", "fullscreen only"]].map(o => [o[0], o[1], o[0] === now]);
-        } else if (key === "mirror") {
-            const now = rule.mirror ?? "";
-            opts = [["", "none"]].concat(Hyprland.monitors.values.filter(m => m.name !== name).map(m => [m.name, m.name]))
-                .map(o => [o[0] || "none", o[1], o[0] === now]);
-        }
-        return root.rows(opts.map(o => [o[0], o[1], root.check(o[2])]));
-    }
-
-    function displaySet(name, key, value) {
-        if (key === "reset") {
-            Display.reset(name);
-            return "reset";
-        }
-        if (key === "disabled")
-            value = (Display.ruleFor(name).disabled ?? "") === "1" ? "" : "1";
-        if (key === "mirror" && value === "none")
-            value = "";
-        return Display.set(name, key, value) ? "set" : "refused, it is the last screen on";
-    }
-
 }

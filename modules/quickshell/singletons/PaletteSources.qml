@@ -15,20 +15,17 @@ Singleton {
     property int rev: 0
     property var dirs: ({})
     property var calcLog: []
-    property var deadlines: []
-    property var courses: []
     property var calcVars: []
     property string calcLast: ""
     property string calcLive: ""
     property string calcLiveFor: ""
 
     readonly property string home: Quickshell.env("HOME")
-    readonly property var levels: ["audio", "audiolevel", "displays", "display", "displayopt", "displaymode",
-        "seek", "players", "send", "peers", "trusted", "browse", "input", "shelf", "shelfitem",
-        "calc", "device", "deadlines", "deadline", "dlcourse", "dltimeline", "monitor", "music", "musicqueue"]
+    readonly property var levels: ["seek", "players", "send", "peers", "trusted", "browse", "input", "shelf", "shelfitem",
+        "calc", "device", "monitor", "music", "musicqueue"]
     readonly property var imageExts: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif"]
 
-    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, recordMenu, reposMenu, timerMenu, clipboardMenu, notesMenu, savedNetworksMenu, windowsMenu]
+    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, recordMenu, reposMenu, timerMenu, clipboardMenu, notesMenu, savedNetworksMenu, windowsMenu, displaysMenu, audioMenu, deadlinesMenu]
 
     M.WeatherMenu {
         id: weatherMenu
@@ -63,6 +60,15 @@ Singleton {
     M.WindowsMenu {
         id: windowsMenu
     }
+    M.DisplaysMenu {
+        id: displaysMenu
+    }
+    M.AudioMenu {
+        id: audioMenu
+    }
+    M.DeadlinesMenu {
+        id: deadlinesMenu
+    }
 
     function of(key) {
         return root.groups.find(g => g.levels.includes(key)) ?? null;
@@ -82,22 +88,6 @@ Singleton {
         if (g)
             return g.rows(lv);
         switch (lv.key) {
-        case "audio": return root.audioRows();
-        case "audiolevel": {
-            const n = Menu.audioNode(lv.node);
-            return [{ key: "mute", label: "muted", box: "check", on: !!n?.audio?.muted }]
-                .concat([100, 75, 50, 25].map(v => ({ key: "lvl:" + v, label: v + "%", box: "radio", on: Math.round((n?.audio?.volume ?? 0) * 100) === v })));
-        }
-        case "displays": {
-            const all = Menu.displays();
-            if (all.length === 1)
-                return root.displayRows(all[0].key);
-            return all.map(r => r.key === "mode" ? Object.assign(r, { menu: "displaymode", title: "displays mode" })
-                : Object.assign(r, { menu: "display", title: r.key, args: { name: r.key } }));
-        }
-        case "display": return root.displayRows(lv.name);
-        case "displayopt": return Menu.displayOptions(lv.name, lv.opt).map(r => Object.assign(r, { box: "radio" }));
-        case "displaymode": return Menu.displayModes().map(r => Object.assign(r, { box: "radio" }));
         case "monitor": return [];
         case "seek": return ["-10s", "+10s", "-30s", "+30s", "start"].map(s => ({ key: s, label: s }));
         case "players": return BareState.mediaPlayers.map(p => ({ key: p.desktopEntry || p.identity, label: Menu.line(p.trackTitle || p.identity),
@@ -111,11 +101,6 @@ Singleton {
         case "shelf": return root.shelfRows();
         case "shelfitem": return [["open", "open"], ["reveal", "reveal"], ["copy", "copy the file"], ["copyPath", "copy the path"], ["send", "send"], ["remove", "remove"]]
             .map(r => ({ key: r[0], label: r[1] }));
-        case "deadlines": return [{ key: "new", label: "add a deadline", menu: "dlcourse", title: "course" }, { key: "timeline", label: "see the timeline", menu: "dltimeline", title: "timeline" }]
-            .concat(root.deadlineRows());
-        case "dltimeline": return root.deadlineRows();
-        case "deadline": return [{ key: "open", label: "open" }, { key: "done", label: "mark done" }];
-        case "dlcourse": return root.courses.map(c => ({ key: c, label: c, menu: "input", title: c.toUpperCase() + " deadline title", args: { target: "dltitle", course: c } }));
         case "calc": return root.calcLog.map((c, i) => ({ key: "log:" + i, label: c.text }));
         case "music": return root.musicRows();
         case "musicqueue": return Music.queue.map((t, i) => ({ key: "q:" + i, label: Menu.line(t.title), right: Menu.line(t.artist) + (i === Music.pos ? " ▸" : ""), icon: t.thumb }));
@@ -134,8 +119,6 @@ Singleton {
         if (g)
             return g.typed ? g.typed(lv, q) : [];
         switch (lv.key) {
-        case "audiolevel":
-            return /^\d+%?$/.test(text) ? [{ key: "lvl:" + parseInt(text), label: "set to " + parseInt(text) + "%" }] : [];
         case "seek":
             return [{ key: text, label: "seek to " + text }];
         case "calc":
@@ -158,13 +141,11 @@ Singleton {
         if (g)
             return g.header ? g.header(lv) : [];
         switch (lv.key) {
-        case "audiolevel": return [{ type: "text", label: Menu.level(Menu.audioNode(lv.node)) }];
         case "seek": return [{ type: "text", label: "or type a position (1:30, 50%, -5s)" }];
         case "send": {
             const s = Menu.sendState();
             return s && s !== "down" ? [{ type: "text", label: "staged: " + s }] : [];
         }
-        case "display": return [{ type: "text", label: Menu.displayLabel(lv.name) }];
         case "calc": return [{ type: "text", label: "name = expr stores a variable, _ is the last result" }];
         case "music": {
             const cur = Music.current;
@@ -238,69 +219,6 @@ Singleton {
         return rows;
     }
 
-    function deadlineRows() {
-        return root.deadlines.map(d => ({ key: d.file, lead: d.when, label: Menu.line(d.title), right: d.course, late: d.state === "overdue",
-            detail: d.state === "unparsed" ? "(due not understood)" : "",
-            menu: "deadline", title: Menu.name(d.title), args: { file: d.file } }));
-    }
-
-    function dueTime(when) {
-        const m = /^\w+\s+(\d+)\s+(\w+)\s+(\d+):(\d+)$/.exec(String(when).trim());
-        if (!m)
-            return 0;
-        const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].indexOf(m[2]);
-        if (month < 0)
-            return 0;
-        const now = new Date();
-        const d = new Date(now.getFullYear(), month, parseInt(m[1]), parseInt(m[3]), parseInt(m[4]));
-        if (d.getTime() < now.getTime() - 180 * 86400000)
-            d.setFullYear(d.getFullYear() + 1);
-        return d.getTime();
-    }
-
-    function loadDeadlines() {
-        dlProc.running = true;
-    }
-
-    function audioRows() {
-        const level = (key, label, n, section) => ({ key: key, label: label, cat: "", section: section, menu: "audiolevel", title: label, args: { node: key }, adjust: true,
-            hint: "[Left/Right] 5% steps", meter: n?.audio?.volume ?? 0, muted: !!n?.audio?.muted,
-            right: n?.audio?.muted ? "muted" : Math.round((n?.audio?.volume ?? 0) * 100) + "%" });
-        const devs = Menu.audioNodes.filter(n => !n.isStream);
-        const device = (list, current, section) => {
-            const names = root.shortNames(list.map(n => Menu.nodeName(n)));
-            return list.map((n, i) => ({ key: "dev:" + n.id, label: names[i], cat: "", box: "radio", on: current === n }))
-                .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }))
-                .map((r, i) => i === 0 ? Object.assign(r, { section: section }) : r);
-        };
-        const streams = Menu.audioNodes.filter(n => n.isStream && n.isSink);
-        const external = Hyprland.monitors.values.some(m => !m.name.startsWith("eDP"));
-        return [level("volume", "volume", Audio.sink, "levels"), level("mic", "microphone", Audio.micNode)]
-            .concat(device(devs.filter(n => n.isSink && (external || n === Pipewire.defaultAudioSink || !/HDMI|DisplayPort/.test(n.description ?? ""))), Pipewire.defaultAudioSink, "outputs"))
-            .concat(device(devs.filter(n => !n.isSink), Pipewire.defaultAudioSource, "inputs"))
-            .concat(streams.map((n, i) => level("stream:" + n.id, Menu.line(Apps.nameFor(n)), n, i === 0 ? "apps" : undefined)));
-    }
-
-    function shortNames(names) {
-        const words = names.map(n => n.split(" "));
-        const head = w => w.slice(0, 3).join(" ");
-        return words.map(w => {
-            const group = words.filter(o => head(o) === head(w));
-            if (group.length < 2 || w.length < 4)
-                return w.join(" ");
-            let k = 0;
-            while (group.every(o => k < o.length - 1 && o[k] === w[k]))
-                k++;
-            return k >= 3 ? w.slice(k).join(" ") : w.join(" ");
-        });
-    }
-
-    function displayRows(name) {
-        return Menu.displayActions(name).map(r => r.sub
-            ? Object.assign(r, { menu: "displayopt", title: name + " " + r.label, args: { name: name, opt: r.key } })
-            : Object.assign(r, { name: name }));
-    }
-
     function sendRows() {
         const state = Menu.sendState();
         if (state === "down")
@@ -372,23 +290,12 @@ Singleton {
         case "browse":
             root.list(lv.dir);
             break;
-        case "deadlines":
-        case "dltimeline":
-            dlProc.running = true;
-            break;
-        case "dlcourse":
-            coursesProc.running = true;
-            break;
         case "music":
             Music.refresh();
             break;
         case "musicqueue":
             PaletteState.selKey = "q:" + Music.pos;
             PaletteState.sel = Math.max(0, Music.pos);
-            break;
-        case "displays":
-            Hyprland.refreshMonitors();
-            settle.restart();
             break;
         }
     }
@@ -429,12 +336,7 @@ Singleton {
         const g = root.of(lv.key);
         if (g)
             return g.adjust ? g.adjust(lv, it, d) : false;
-        if (lv.key !== "audio" || !it.adjust)
-            return false;
-        const n = Menu.audioNode(it.key);
-        if (n?.audio)
-            Menu.audioLevel(it.key, Math.round(n.audio.volume * 100) + d * 5);
-        return true;
+        return false;
     }
 
     function run(lv, it, fresh) {
@@ -446,23 +348,6 @@ Singleton {
             return;
         }
         switch (lv.key) {
-        case "audio":
-            return Menu.audioDefault(k);
-        case "audiolevel":
-            if (k === "mute")
-                return Menu.audioMute(lv.node);
-            return Menu.audioLevel(lv.node, parseInt(k.slice(4)));
-        case "displays":
-        case "display":
-            return root.applyDisplay(it.name ?? lv.name, k, "");
-        case "displayopt":
-            root.applyDisplay(lv.name, lv.opt, k);
-            return S.back();
-        case "displaymode":
-            Menu.displayMode(k);
-            root.busy("Displays", "applying");
-            settle.restart();
-            return S.back();
         case "seek": {
             const s = k.replace(/\s/g, "");
             const spec = s === "start" ? "0" : s.startsWith("-") ? "back:" + s.replace(/\D/g, "") : s.startsWith("+") ? "ahead:" + s.replace(/\D/g, "") : s;
@@ -520,14 +405,6 @@ Singleton {
             }
             return k === "copy" ? Shelf.copyFile(path) : Shelf.copyPath(path);
         }
-        case "deadline":
-            if (k === "done") {
-                Quickshell.execDetached(["system-manager", "cal", "done", lv.file]);
-                root.deadlines = root.deadlines.filter(d => d.file !== lv.file);
-                return S.back();
-            }
-            S.close();
-            return Quickshell.execDetached(["system-manager", "deadline", "open", lv.file]);
         case "music":
             if (k === ":radio") {
                 Music.radio();
@@ -571,14 +448,6 @@ Singleton {
             Menu.sendCompose(t);
             return S.back();
         }
-        if (lv.target === "dltitle")
-            return S.push({ key: "input", title: "due (20/10/2026 23:59, 20/10 23:59, fri 23:59)", target: "dldue", course: lv.course, name: t });
-        if (lv.target === "dldue") {
-            dueProc.lv = lv;
-            dueProc.text = t;
-            dueProc.running = true;
-            return;
-        }
     }
 
     function busy(label, sub) {
@@ -587,22 +456,6 @@ Singleton {
 
     function settleSoon() {
         idle.restart();
-    }
-
-    function applyDisplay(name, key, value) {
-        if (Menu.displaySet(name, key, value).startsWith("refused"))
-            return BareState.showOsd("msg", { label: "Displays", sub: name + " is the last screen on, it stays enabled", color: Theme.warning });
-        root.busy("Displays", "applying");
-        settle.restart();
-    }
-
-    Timer {
-        id: settle
-        interval: 1000
-        onTriggered: {
-            Hyprland.refreshMonitors();
-            idle.restart();
-        }
     }
 
     Timer {
@@ -705,41 +558,6 @@ Singleton {
                 root.calcLog = [{ text: (calcKeep.name || calcKeep.text) + " = " + (result || "?"), result: result }].concat(root.calcLog);
                 PaletteState.query = "";
             }
-        }
-    }
-
-    Process {
-        id: dlProc
-        command: ["system-manager", "deadline", "list"]
-        stdout: StdioCollector {
-            onStreamFinished: root.deadlines = text.split("\n").filter(l => l).map(l => {
-                const f = l.split("\t");
-                return { file: f[0], when: f[1], course: f[2], title: f[3], state: f[4] ?? "" };
-            })
-        }
-    }
-
-    Process {
-        id: coursesProc
-        command: ["system-manager", "deadline", "courses"]
-        stdout: StdioCollector {
-            onStreamFinished: root.courses = text.split("\n").filter(l => l)
-        }
-    }
-
-    Process {
-        id: dueProc
-        property var lv: null
-        property string text: ""
-        command: ["system-manager", "deadline", "due", text]
-        onExited: code => {
-            const S = PaletteState, lv = dueProc.lv;
-            if (code === 0) {
-                S.close();
-                return Quickshell.execDetached(["system-manager", "deadline", "add", lv.course, lv.name, dueProc.text]);
-            }
-            if (S.level === lv)
-                S.stack = S.stack.slice(0, -1).concat([Object.assign({}, lv, { title: `due (${Menu.name(dueProc.text)} not understood)` })]);
         }
     }
 

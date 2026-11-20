@@ -1,0 +1,65 @@
+;;; -*- lexical-binding: t -*-
+
+(add-hook 'emacs-startup-hook (lambda () (setq gc-cons-threshold (* 64 1024 1024))))
+
+(when (bound-and-true-p neru-nix-tools)
+  (add-to-list 'exec-path neru-nix-tools)
+  (setenv "PATH" (concat neru-nix-tools path-separator (getenv "PATH"))))
+
+(setq custom-file (locate-user-emacs-file "custom.el")
+      make-backup-files nil
+      auto-save-default nil
+      create-lockfiles nil
+      ring-bell-function #'ignore
+      confirm-kill-processes nil
+      kill-buffer-query-functions (delq 'process-kill-buffer-query-function kill-buffer-query-functions)
+      require-final-newline t
+      sentence-end-double-space nil
+      case-fold-search t
+      isearch-lazy-count t
+      lazy-count-prefix-format "%s of %s "
+      scroll-margin 8
+      scroll-conservatively 101
+      scroll-preserve-screen-position t
+      hscroll-margin 8
+      hscroll-step 1
+      auto-window-vscroll nil
+      split-width-threshold 120
+      eldoc-idle-delay 0.2
+      select-enable-clipboard t
+      save-interprogram-paste-before-kill t
+      undo-limit (* 64 1024 1024))
+
+(setq-default indent-tabs-mode nil
+              tab-width 4
+              truncate-lines t
+              fill-column 100)
+
+(global-auto-revert-mode 1)
+(recentf-mode 1)
+(savehist-mode 1)
+(save-place-mode 1)
+(delete-selection-mode 1)
+(electric-pair-mode 1)
+(pixel-scroll-precision-mode 1)
+
+(require 'undo-fu-session)
+(undo-fu-session-global-mode 1)
+
+(require 'dtrt-indent)
+(dtrt-indent-global-mode 1)
+(setq dtrt-indent-verbosity 0)
+
+(require 'envrc)
+(add-hook 'after-init-hook #'envrc-global-mode)
+
+(defun neru-title ()
+  (cond ((equal (buffer-name) "*scratch*") "scratch")
+        ((derived-mode-p 'eat-mode) "term")
+        (buffer-file-name (file-name-nondirectory buffer-file-name))
+        (t (buffer-name))))
+
+(setq frame-title-format '(:eval (neru-title))
+      icon-title-format frame-title-format)
+
+(provide 'neru-core)
