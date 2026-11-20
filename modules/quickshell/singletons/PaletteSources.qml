@@ -16,7 +16,6 @@ Singleton {
     property var clip: []
     property bool clipLoaded: false
     property var clipReady: []
-    property var repos: []
     property var saved: []
     property var books: []
     property var topics: ({})
@@ -30,15 +29,30 @@ Singleton {
     property string calcLiveFor: ""
 
     readonly property string home: Quickshell.env("HOME")
-    readonly property var levels: ["windows", "clip", "clipdel", "timer", "audio", "audiolevel", "repos", "displays", "display", "displayopt", "displaymode",
-        "net", "seek", "players", "record", "send", "peers", "trusted", "browse", "input", "shelf", "shelfitem", "calendar", "event", "notes", "topics",
-        "tray", "traymenu", "calc", "saved", "device", "deadlines", "deadline", "dlcourse", "dltimeline", "wifiqr", "monitor", "music", "musicqueue"]
+    readonly property var levels: ["windows", "clip", "clipdel", "timer", "audio", "audiolevel", "displays", "display", "displayopt", "displaymode",
+        "seek", "players", "send", "peers", "trusted", "browse", "input", "shelf", "shelfitem", "notes", "topics",
+        "calc", "saved", "device", "deadlines", "deadline", "dlcourse", "dltimeline", "monitor", "music", "musicqueue"]
     readonly property var imageExts: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif"]
 
-    readonly property var groups: [weatherMenu]
+    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, recordMenu, reposMenu]
 
     M.WeatherMenu {
         id: weatherMenu
+    }
+    M.TrayMenu {
+        id: trayMenu
+    }
+    M.NetMenu {
+        id: netMenu
+    }
+    M.CalendarMenu {
+        id: calendarMenu
+    }
+    M.RecordMenu {
+        id: recordMenu
+    }
+    M.ReposMenu {
+        id: reposMenu
     }
 
     function of(key) {
@@ -82,7 +96,6 @@ Singleton {
             return [{ key: "mute", label: "muted", box: "check", on: !!n?.audio?.muted }]
                 .concat([100, 75, 50, 25].map(v => ({ key: "lvl:" + v, label: v + "%", box: "radio", on: Math.round((n?.audio?.volume ?? 0) * 100) === v })));
         }
-        case "repos": return root.repos.map(r => ({ key: r, label: r.split("/").pop() }));
         case "displays": {
             const all = Menu.displays();
             if (all.length === 1)
@@ -93,15 +106,10 @@ Singleton {
         case "display": return root.displayRows(lv.name);
         case "displayopt": return Menu.displayOptions(lv.name, lv.opt).map(r => Object.assign(r, { box: "radio" }));
         case "displaymode": return Menu.displayModes().map(r => Object.assign(r, { box: "radio" }));
-        case "net": return Menu.net().map(r => r.key.startsWith("dns:") ? Object.assign(r, { box: "radio" })
-            : r.key === "qr" ? Object.assign(r, { menu: "wifiqr", title: "wifi qr code" }) : r);
-        case "wifiqr": return [];
         case "monitor": return [];
         case "seek": return ["-10s", "+10s", "-30s", "+30s", "start"].map(s => ({ key: s, label: s }));
         case "players": return BareState.mediaPlayers.map(p => ({ key: p.desktopEntry || p.identity, label: Menu.line(p.trackTitle || p.identity),
                 right: Menu.short(p.identity) + (p.isPlaying ? " ▸" : "") }));
-        case "record": return [["none", "no audio"], ["system", "system audio"], ["mic", "microphone"], ["both", "system audio and microphone"]]
-            .map(r => ({ key: r[0], label: r[1] }));
         case "send": return root.sendRows();
         case "peers": return LocalSend.peers.map(p => ({ key: p.fingerprint, label: Menu.line(p.alias), right: p.deviceModel || p.deviceType || "device" }))
             .concat([{ key: ":rescan", label: "rescan" }]);
@@ -111,16 +119,8 @@ Singleton {
         case "shelf": return root.shelfRows();
         case "shelfitem": return [["open", "open"], ["reveal", "reveal"], ["copy", "copy the file"], ["copyPath", "copy the path"], ["send", "send"], ["remove", "remove"]]
             .map(r => ({ key: r[0], label: r[1] }));
-        case "calendar": return [{ key: "add", label: "add an event", menu: "input", title: "new event (gym tomorrow 7pm)", args: { target: "cal" } }, { key: "sync", label: "sync now" }]
-            .concat(root.calRows());
-        case "event": return Menu.calActions(lv.id).map(r => r.key === "delete" ? Object.assign(r, { label: "delete the event", ask: true }) : r);
         case "notes": return root.books.map(b => ({ key: b, label: b, menu: "topics", title: b + " topic", args: { book: b } }));
         case "topics": return (root.topics[lv.book] ?? []).map(t => ({ key: t, label: t }));
-        case "tray": {
-            const all = Menu.tray();
-            return all.length ? all : root.info("Nothing is in the tray.");
-        }
-        case "traymenu": return Menu.trayRows().map(r => r.sub ? Object.assign(r, { menu: "traymenu", title: r.label, args: { sub: parseInt(r.key.slice(4)) } }) : r);
         case "deadlines": return [{ key: "new", label: "add a deadline", menu: "dlcourse", title: "course" }, { key: "timeline", label: "see the timeline", menu: "dltimeline", title: "timeline" }]
             .concat(root.deadlineRows());
         case "dltimeline": return root.deadlineRows();
@@ -188,7 +188,6 @@ Singleton {
             const s = Menu.sendState();
             return s && s !== "down" ? [{ type: "text", label: "staged: " + s }] : [];
         }
-        case "calendar": return [{ type: "text", label: Menu.calState() }];
         case "display": return [{ type: "text", label: Menu.displayLabel(lv.name) }];
         case "calc": return [{ type: "text", label: "name = expr stores a variable, _ is the last result" }];
         case "music": {
@@ -298,15 +297,6 @@ Singleton {
         dlProc.running = true;
     }
 
-    function calRows() {
-        const now = Date.now();
-        const day = d => Qt.formatDateTime(d, "ddd") + " " + String(d.getDate()).padStart(2) + " " + Qt.formatDateTime(d, "MMM");
-        return Agenda.events
-            .filter(e => new Date(e.end).getTime() > now)
-            .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
-            .map(e => ({ key: e.id, lead: day(new Date(e.start)) + "  " + (!e.allDay && e.start === e.end ? Agenda.hhmm(e.start) : Agenda.span(e)), label: Menu.line(e.title), right: e.location && !e.title.includes(e.location) ? Menu.line(e.location) : "",
-                menu: "event", title: Menu.name(e.title), args: { id: e.id } }));
-    }
 
     function windowRows() {
         return Hyprland.toplevels.values
@@ -438,12 +428,6 @@ Singleton {
         case "clipdel":
             clipProc.running = true;
             break;
-        case "repos":
-            reposProc.running = true;
-            break;
-        case "net":
-            Net.readDns();
-            break;
         case "browse":
             root.list(lv.dir);
             break;
@@ -461,9 +445,6 @@ Singleton {
         case "dltimeline":
             dlProc.running = true;
             break;
-        case "wifiqr":
-            Net.makeQr();
-            break;
         case "dlcourse":
             coursesProc.running = true;
             break;
@@ -473,10 +454,6 @@ Singleton {
         case "musicqueue":
             PaletteState.selKey = "q:" + Music.pos;
             PaletteState.sel = Math.max(0, Music.pos);
-            break;
-        case "traymenu":
-            if (lv.sub !== undefined)
-                Menu.traySub(lv.sub);
             break;
         case "displays":
             Hyprland.refreshMonitors();
@@ -492,13 +469,7 @@ Singleton {
                 g.leave(lv);
             return;
         }
-        if (lv.key === "wifiqr")
-            Net.clearQr();
-        else if (lv.key === "traymenu")
-            Menu.trayBack();
-        else if (lv.key === "tray")
-            Menu.trayClose();
-        else if (lv.key === "music")
+        if (lv.key === "music")
             Music.search("");
     }
 
@@ -576,9 +547,6 @@ Singleton {
             if (k === "mute")
                 return Menu.audioMute(lv.node);
             return Menu.audioLevel(lv.node, parseInt(k.slice(4)));
-        case "repos":
-            S.close();
-            return Menu.spawn(["kitty", "--directory", k, "-e", "nvim", "."]);
         case "displays":
         case "display":
             return root.applyDisplay(it.name ?? lv.name, k, "");
@@ -590,8 +558,6 @@ Singleton {
             root.busy("Displays", "applying");
             settle.restart();
             return S.back();
-        case "net":
-            return Menu.netAct(k);
         case "seek": {
             const s = k.replace(/\s/g, "");
             const spec = s === "start" ? "0" : s.startsWith("-") ? "back:" + s.replace(/\D/g, "") : s.startsWith("+") ? "ahead:" + s.replace(/\D/g, "") : s;
@@ -600,9 +566,6 @@ Singleton {
         case "players":
             Menu.pin(k);
             return S.back();
-        case "record":
-            S.close();
-            return Quickshell.execDetached(["system-manager", "rec", k]);
         case "send":
             if (k === "clipboard")
                 return Menu.sendPaste();
@@ -652,20 +615,6 @@ Singleton {
             }
             return k === "copy" ? Shelf.copyFile(path) : Shelf.copyPath(path);
         }
-        case "calendar":
-            if (k === "sync") {
-                Menu.calSync();
-                root.busy("Calendar", "syncing");
-                idle.restart();
-            }
-            return;
-        case "event":
-            if (k === "delete") {
-                Menu.calAct(lv.id, "delete");
-                return S.back();
-            }
-            S.close();
-            return Menu.calAct(lv.id, k);
         case "deadline":
             if (k === "done") {
                 Quickshell.execDetached(["system-manager", "cal", "done", lv.file]);
@@ -677,15 +626,6 @@ Singleton {
         case "topics":
             S.close();
             return Quickshell.execDetached(["system-manager", "note", lv.book, k.startsWith("new:") ? k.slice(4) : k]);
-        case "tray":
-            if (Menu.trayOpen(k) === "menu")
-                return S.push({ key: "traymenu", title: it.label });
-            return S.close();
-        case "traymenu":
-            S.close();
-            if (k === "activate")
-                return Menu.trayActivate(Menu.trayId);
-            return Menu.trayTrigger(parseInt(k));
         case "music":
             if (k === ":radio") {
                 Music.radio();
@@ -733,10 +673,6 @@ Singleton {
             Menu.sendCompose(t);
             return S.back();
         }
-        if (lv.target === "cal") {
-            Menu.calAdd(t);
-            return S.close();
-        }
         if (lv.target === "dltitle")
             return S.push({ key: "input", title: "due (20/10/2026 23:59, 20/10 23:59, fri 23:59)", target: "dldue", course: lv.course, name: t });
         if (lv.target === "dldue") {
@@ -749,6 +685,10 @@ Singleton {
 
     function busy(label, sub) {
         BareState.showOsd("busy", { label: label, sub: sub });
+    }
+
+    function settleSoon() {
+        idle.restart();
     }
 
     function applyDisplay(name, key, value) {
@@ -891,14 +831,6 @@ Singleton {
         id: clipThumbs
         stdout: StdioCollector {
             onStreamFinished: root.clipReady = text.split("\n").filter(l => l)
-        }
-    }
-
-    Process {
-        id: reposProc
-        command: ["sh", "-c", 'find -L "$HOME/repos" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort']
-        stdout: StdioCollector {
-            onStreamFinished: root.repos = text.split("\n").filter(l => l)
         }
     }
 

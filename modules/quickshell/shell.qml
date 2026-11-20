@@ -10,7 +10,7 @@ import "root:/bare"
 
 ShellRoot {
     Component.onCompleted: {
-        Menu.trayId;
+        Menu.line;
         Polkit.registered;
         Notifs.strip;
         Tray.items;
