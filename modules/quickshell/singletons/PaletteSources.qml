@@ -7,6 +7,7 @@ import Quickshell.Io
 import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
 import "root:/singletons"
+import "root:/menus" as M
 
 Singleton {
     id: root
@@ -31,11 +32,21 @@ Singleton {
     readonly property string home: Quickshell.env("HOME")
     readonly property var levels: ["windows", "clip", "clipdel", "timer", "audio", "audiolevel", "repos", "displays", "display", "displayopt", "displaymode",
         "net", "seek", "players", "record", "send", "peers", "trusted", "browse", "input", "shelf", "shelfitem", "calendar", "event", "notes", "topics",
-        "weather", "places", "tray", "traymenu", "calc", "saved", "device", "deadlines", "deadline", "dlcourse", "dltimeline", "wifiqr", "monitor", "music", "musicqueue"]
+        "tray", "traymenu", "calc", "saved", "device", "deadlines", "deadline", "dlcourse", "dltimeline", "wifiqr", "monitor", "music", "musicqueue"]
     readonly property var imageExts: ["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif"]
 
+    readonly property var groups: [weatherMenu]
+
+    M.WeatherMenu {
+        id: weatherMenu
+    }
+
+    function of(key) {
+        return root.groups.find(g => g.levels.includes(key)) ?? null;
+    }
+
     function handles(key) {
-        return root.levels.indexOf(key) >= 0;
+        return root.levels.indexOf(key) >= 0 || root.of(key) !== null;
     }
 
     function info(label) {
@@ -56,6 +67,9 @@ Singleton {
 
     function rows(lv) {
         root.rev;
+        const g = root.of(lv.key);
+        if (g)
+            return g.rows(lv);
         switch (lv.key) {
         case "windows": return root.windowRows();
         case "clip": return !root.clipLoaded ? root.info("Reading the clipboard.") : root.clip.map(c => root.clipRow(c))
@@ -102,12 +116,6 @@ Singleton {
         case "event": return Menu.calActions(lv.id).map(r => r.key === "delete" ? Object.assign(r, { label: "delete the event", ask: true }) : r);
         case "notes": return root.books.map(b => ({ key: b, label: b, menu: "topics", title: b + " topic", args: { book: b } }));
         case "topics": return (root.topics[lv.book] ?? []).map(t => ({ key: t, label: t }));
-        case "weather": return Menu.weather().map(r => r.key === "place" ? Object.assign(r, { menu: "input", title: "city", args: { target: "weather" } })
-            : r);
-        case "places":
-            if (Weather.searching)
-                return root.info(`Looking for ${Menu.name(lv.q)}.`);
-            return Weather.places.length ? Menu.weatherPlaces() : root.info(`Found no place called ${Menu.name(lv.q)}.`);
         case "tray": {
             const all = Menu.tray();
             return all.length ? all : root.info("Nothing is in the tray.");
@@ -135,6 +143,9 @@ Singleton {
         const text = q.trim();
         if (!text)
             return [];
+        const g = root.of(lv.key);
+        if (g)
+            return g.typed ? g.typed(lv, q) : [];
         switch (lv.key) {
         case "timer": {
             const secs = root.dur(text);
@@ -166,6 +177,9 @@ Singleton {
     }
 
     function header(lv) {
+        const g = root.of(lv.key);
+        if (g)
+            return g.header ? g.header(lv) : [];
         switch (lv.key) {
         case "timer": return [{ type: "text", label: Countdown.active ? `${Countdown.title.toLowerCase()} ${Countdown.label}${Countdown.paused ? " (paused)" : ""}` : "no timer running, type a length (12m, 1h30, 90s)" }];
         case "audiolevel": return [{ type: "text", label: Menu.level(Menu.audioNode(lv.node)) }];
@@ -192,6 +206,9 @@ Singleton {
     }
 
     function emptyText(lv) {
+        const g = root.of(lv.key);
+        if (g)
+            return g.emptyText ? g.emptyText(lv) : "";
         if (lv.key === "notes" || lv.key === "topics")
             return "type a name to start a new one";
         if (lv.key === "calc")
@@ -410,6 +427,12 @@ Singleton {
     }
 
     function enter(lv) {
+        const g = root.of(lv.key);
+        if (g) {
+            if (g.enter)
+                g.enter(lv);
+            return;
+        }
         switch (lv.key) {
         case "clip":
         case "clipdel":
@@ -463,6 +486,12 @@ Singleton {
     }
 
     function leave(lv) {
+        const g = root.of(lv.key);
+        if (g) {
+            if (g.leave)
+                g.leave(lv);
+            return;
+        }
         if (lv.key === "wifiqr")
             Net.clearQr();
         else if (lv.key === "traymenu")
@@ -474,6 +503,12 @@ Singleton {
     }
 
     function headAct(lv, c) {
+        const g = root.of(lv.key);
+        if (g) {
+            if (g.headAct)
+                g.headAct(lv, c);
+            return;
+        }
         if (lv.key === "music") {
             if (c.key === "seek" || c.key === "players")
                 return PaletteState.push({ key: c.key, title: c.key });
@@ -489,6 +524,9 @@ Singleton {
     }
 
     function adjust(lv, it, d) {
+        const g = root.of(lv.key);
+        if (g)
+            return g.adjust ? g.adjust(lv, it, d) : false;
         if (lv.key !== "audio" || !it.adjust)
             return false;
         const n = Menu.audioNode(it.key);
@@ -499,6 +537,12 @@ Singleton {
 
     function run(lv, it, fresh) {
         const S = PaletteState, k = it.key;
+        const g = root.of(lv.key);
+        if (g) {
+            if (g.run)
+                g.run(lv, it, fresh);
+            return;
+        }
         switch (lv.key) {
         case "windows":
             S.close();
@@ -633,11 +677,6 @@ Singleton {
         case "topics":
             S.close();
             return Quickshell.execDetached(["system-manager", "note", lv.book, k.startsWith("new:") ? k.slice(4) : k]);
-        case "weather":
-            return Menu.weatherAct(k);
-        case "places":
-            S.close();
-            return Menu.weatherPick(parseInt(k));
         case "tray":
             if (Menu.trayOpen(k) === "menu")
                 return S.push({ key: "traymenu", title: it.label });
@@ -687,6 +726,9 @@ Singleton {
         const S = PaletteState, t = text.trim();
         if (!t)
             return;
+        const g = root.groups.find(x => (x.targets ?? []).includes(lv.target));
+        if (g)
+            return g.submit(lv, t);
         if (lv.target === "send") {
             Menu.sendCompose(t);
             return S.back();
@@ -702,11 +744,6 @@ Singleton {
             dueProc.text = t;
             dueProc.running = true;
             return;
-        }
-        if (lv.target === "weather") {
-            Weather.search(t);
-            S.back();
-            return S.push({ key: "places", title: "place", q: t });
         }
     }
 

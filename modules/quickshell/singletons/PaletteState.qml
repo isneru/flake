@@ -50,8 +50,9 @@ Singleton {
     readonly property var level: stack.length ? stack[stack.length - 1] : ({ key: "root", title: "menu" })
     readonly property string q: query.trim().toLowerCase()
     readonly property bool grid: ["wall", "clip", "clipdel"].includes(level.key) && q === ""
-    readonly property int cardWidth: ({ wall: 900, fans: 1120, audio: 1000, clip: 1000, clipdel: 1000, calendar: 900, weather: 1000, music: 900, musicqueue: 900, displays: 900, dltimeline: 1000, power: 900, monitor: 1000, net: 900 })[level.key] ?? 760
-    readonly property string visual: ({ fans: "FanGraph", weather: "WeatherView", music: BareState.mediaPlayer && root.q === "" ? "MediaView" : "", displays: "DisplayView", dltimeline: "DeadlineView", power: "PowerView", night: "NightView", monitor: "MonitorView", net: "NetView", wifiqr: "QrView" })[level.key] ?? ""
+    readonly property var levelGroup: PaletteSources.of(level.key)
+    readonly property int cardWidth: levelGroup?.width?.[level.key] ?? ({ wall: 900, fans: 1120, audio: 1000, clip: 1000, clipdel: 1000, calendar: 900, music: 900, musicqueue: 900, displays: 900, dltimeline: 1000, power: 900, monitor: 1000, net: 900 })[level.key] ?? 760
+    readonly property string visual: levelGroup?.visual?.[level.key] ?? ({ fans: "FanGraph", music: BareState.mediaPlayer && root.q === "" ? "MediaView" : "", displays: "DisplayView", dltimeline: "DeadlineView", power: "PowerView", night: "NightView", monitor: "MonitorView", net: "NetView", wifiqr: "QrView" })[level.key] ?? ""
     readonly property bool password: level.key === "password"
 
     readonly property var wifiDevice: Networking.devices.values.find(d => d.type === DeviceType.Wifi) ?? null

@@ -318,7 +318,6 @@ Singleton {
         return Math.round((n?.audio?.volume ?? 0) * 100) + "%" + (n?.audio?.muted ? " muted" : "");
     }
 
-
     function audioNode(key) {
         if (key === "volume")
             return Audio.sink;
@@ -584,33 +583,4 @@ Singleton {
         return what;
     }
 
-    function weather() {
-        const list = [["refresh", "refresh now"],
-            ["place", "change the location" + (Weather.place ? ` (${root.line(Weather.place)})` : "")]];
-        if (Weather.configured)
-            list.push(["forget", "forget the location"]);
-        return root.rows(list);
-    }
-
-    function weatherAct(what) {
-        if (what === "refresh")
-            Weather.refresh();
-        else if (what === "forget")
-            Weather.forget();
-        else
-            return "no such action";
-        return what;
-    }
-
-    function weatherPlaces() {
-        return root.rows(Weather.places.map((p, i) => [String(i), root.line(p.name + (p.detail ? ", " + p.detail : ""))]));
-    }
-
-    function weatherPick(i) {
-        const p = Weather.places[i];
-        if (!p)
-            return "no such place";
-        Weather.pick(p);
-        return "set " + p.name;
-    }
 }
