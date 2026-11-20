@@ -734,7 +734,7 @@ hl.window_rule({
 })
 
 hl.window_rule({
-	match = { class = "^(mpv|org\\.qutebrowser\\.qutebrowser)$" },
+	match = { class = "^mpv$" },
 	idle_inhibit = "fullscreen",
 })
 

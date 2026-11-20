@@ -193,7 +193,7 @@ Singleton {
         }
     }
 
-    readonly property var mediaPriority: ["mpd", "vela", "qutebrowser"]
+    readonly property var mediaPriority: ["mpd", "vela"]
 
     function playerRank(p) {
         const key = ((p?.desktopEntry ?? "") + " " + (p?.identity ?? "")).toLowerCase();

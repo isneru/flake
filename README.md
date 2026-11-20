@@ -76,7 +76,7 @@ scripts/                                       # every shell and Python script, 
 ## The shell
 
 `modules/quickshell/` is a Quickshell/QML shell with one status line along the
-bottom: workspaces, the focused app (or qutebrowser's and yazi's own status
+bottom: workspaces, the focused app (or Vela's and yazi's own status
 line while they have focus), and on the right whatever is going on - a
 recording, a transfer, a download, the next event, the timer, muted, do not
 disturb, night light - then weather, battery, network and the

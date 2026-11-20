@@ -20,8 +20,6 @@ fi
 
 hyprctl reload >/dev/null
 
-system-manager qute reload >/dev/null 2>&1 || true
-
 system-manager zathura reload >/dev/null 2>&1 || true
 
 for sock in /tmp/kitty-*; do

@@ -20,8 +20,7 @@ Sheet {
             out.push({ sel: "screen:" + s.name, label: s.name, right: `screen, ${s.width}×${s.height}`, source: s });
         for (const w of Screencast.windows) {
             const app = Menu.short(w.appId) || "unknown app";
-            const title = app === "qutebrowser" ? w.title.replace(/ - qutebrowser$/, "") : w.title;
-            out.push({ sel: "window:" + w.handle, label: Menu.line(title) || "untitled", right: app, source: Screencast.toplevelFor(w) });
+            out.push({ sel: "window:" + w.handle, label: Menu.line(w.title) || "untitled", right: app, source: Screencast.toplevelFor(w) });
         }
         return out;
     }

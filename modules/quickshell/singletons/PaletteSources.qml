@@ -318,9 +318,8 @@ Singleton {
             .sort((a, b) => (a.focusHistoryID === 0) - (b.focusHistoryID === 0) || (a.focusHistoryID < 0) - (b.focusHistoryID < 0) || a.focusHistoryID - b.focusHistoryID)
             .map(o => {
                 const cls = Menu.short(o.class || "?");
-                const title = cls === "qutebrowser" ? (o.title ?? "").replace(/ - qutebrowser$/, "") : (o.title ?? "");
                 const icon = DesktopEntries.heuristicLookup(o.class ?? "")?.icon || (o.class ?? "").toLowerCase();
-                return { key: o.address, label: Menu.line(title), right: cls + " - " + o.workspace.name, icon: icon ? Quickshell.iconPath(icon, true) : "" };
+                return { key: o.address, label: Menu.line(o.title ?? ""), right: cls + " - " + o.workspace.name, icon: icon ? Quickshell.iconPath(icon, true) : "" };
             });
     }
 

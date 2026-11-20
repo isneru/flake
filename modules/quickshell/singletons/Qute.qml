@@ -1,18 +1,14 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 
 Singleton {
     id: root
 
-    readonly property bool vela: Hyprland.activeToplevel?.wayland?.appId === "vela"
-    readonly property string appId: vela ? "vela" : "org.qutebrowser.qutebrowser"
+    readonly property string appId: "vela"
 
-    property var quteState: ({})
-    property var velaState: ({})
-    readonly property var state: vela ? velaState : quteState
+    property var state: ({})
     property var queue: []
 
     readonly property bool running: state.running === true
@@ -117,26 +113,14 @@ Singleton {
     }
 
     FileView {
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/quickshell/qute.json`
-        watchChanges: true
-        onFileChanged: reload()
-        onLoaded: {
-            try {
-                root.quteState = JSON.parse(text());
-            } catch (e) {}
-        }
-        onLoadFailed: root.quteState = {}
-    }
-
-    FileView {
         path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/quickshell/vela.json`
         watchChanges: true
         onFileChanged: reload()
         onLoaded: {
             try {
-                root.velaState = JSON.parse(text());
+                root.state = JSON.parse(text());
             } catch (e) {}
         }
-        onLoadFailed: root.velaState = {}
+        onLoadFailed: root.state = {}
     }
 }

@@ -14,7 +14,7 @@ let
         ps.pyqt6-webengine
       ]);
       resources = pkgs.runCommand "vela-qtwebengine-resources" { } ''
-        ${pkgs.python3.interpreter} ${../browser/cell-cursor.py} ${qt.qtwebengine}/resources $out
+        ${pkgs.python3.interpreter} ${./cell-cursor.py} ${qt.qtwebengine}/resources $out
       '';
       readability = pkgs.fetchurl {
         url = "https://cdn.jsdelivr.net/npm/@mozilla/readability@0.6.0/Readability.js";
@@ -79,32 +79,86 @@ in
   };
 
   flake.modules.homeManager.vela =
-    { pkgs, utils, ... }:
+    {
+      lib,
+      pkgs,
+      utils,
+      ...
+    }:
     let
       vela = mkVela {
         inherit pkgs;
         src = "${utils.dotfiles}/vela/app";
         widevine = true;
       };
+
+      mkUserscript =
+        name: runtimeInputs:
+        pkgs.writeShellApplication {
+          inherit name runtimeInputs;
+          text = builtins.readFile (../../scripts/vela/userscripts + "/${name}.sh");
+        };
+
+      userscripts = {
+        qute-clone = mkUserscript "qute-clone" (
+          with pkgs;
+          [
+            git
+            libnotify
+            util-linux
+          ]
+        );
+        qute-mpv = mkUserscript "qute-mpv" (
+          with pkgs;
+          [
+            systemd
+            util-linux
+          ]
+        );
+        qute-ytdl = mkUserscript "qute-ytdl" (
+          with pkgs;
+          [
+            libnotify
+            util-linux
+            yt-dlp
+          ]
+        );
+      };
+
+      isep-login = pkgs.writeShellApplication {
+        name = "isep-login";
+        runtimeInputs = [ pkgs.libsecret ];
+        text = builtins.readFile ../../scripts/vela/isep-login.sh;
+      };
     in
     {
       home.packages = [ vela ];
+
+      system-manager.commands."isep login" = {
+        package = isep-login;
+        desc = "store the ISEP login in the keyring";
+      };
 
       xdg.configFile."hypr/extra.lua".text = ''
         table.insert(blur, "vela")
         hl.window_rule({ match = { class = "^vela$" }, idle_inhibit = "fullscreen" })
       '';
 
-      xdg.dataFile = {
-        "vela/greasemonkey/gh-wide.js".source =
-          utils.create_symlink "${utils.dotfiles}/browser/greasemonkey/gh-wide.js";
-        "vela/greasemonkey/x-fixup.js".source =
-          utils.create_symlink "${utils.dotfiles}/browser/greasemonkey/x-fixup.js";
-        "vela/greasemonkey/x-minimal.js".source =
-          utils.create_symlink "${utils.dotfiles}/browser/greasemonkey/x-minimal.js";
-        "vela/greasemonkey/yt-tweaks.js".source =
-          utils.create_symlink "${utils.dotfiles}/browser/greasemonkey/yt-tweaks.js";
-      };
+      xdg.dataFile =
+        lib.mapAttrs' (name: drv: {
+          name = "vela/userscripts/${name}";
+          value.source = "${drv}/bin/${name}";
+        }) userscripts
+        // {
+          "vela/greasemonkey/gh-wide.js".source =
+            utils.create_symlink "${utils.dotfiles}/vela/greasemonkey/gh-wide.js";
+          "vela/greasemonkey/x-fixup.js".source =
+            utils.create_symlink "${utils.dotfiles}/vela/greasemonkey/x-fixup.js";
+          "vela/greasemonkey/x-minimal.js".source =
+            utils.create_symlink "${utils.dotfiles}/vela/greasemonkey/x-minimal.js";
+          "vela/greasemonkey/yt-tweaks.js".source =
+            utils.create_symlink "${utils.dotfiles}/vela/greasemonkey/yt-tweaks.js";
+        };
 
       theme-engine.apps.vela-icon = {
         target = "~/.local/share/icons/hicolor/scalable/apps/vela.svg";

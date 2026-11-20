@@ -51,11 +51,6 @@ detect_browsers() {
   if [ -e "$root/Cookies" ]; then
     printf '%s\t%s\n' "vela" "chromium:$root"
   fi
-
-  root="${XDG_DATA_HOME:-$HOME/.local/share}/qutebrowser/webengine"
-  if [ -e "$root/Cookies" ]; then
-    printf '%s\t%s\n' "qutebrowser" "chromium:$root"
-  fi
 }
 
 xdg_preferred() {
