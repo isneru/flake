@@ -51,8 +51,8 @@ Singleton {
     readonly property string q: query.trim().toLowerCase()
     readonly property bool grid: (level.key === "wall" || (levelGroup?.grid ?? []).includes(level.key)) && q === ""
     readonly property var levelGroup: PaletteSources.of(level.key)
-    readonly property int cardWidth: levelGroup?.width?.[level.key] ?? ({ wall: 900, fans: 1120, music: 900, musicqueue: 900, power: 900, monitor: 1000 })[level.key] ?? 760
-    readonly property string visual: levelGroup?.visual?.[level.key] ?? ({ fans: "FanGraph", music: BareState.mediaPlayer && root.q === "" ? "MediaView" : "", power: "PowerView", night: "NightView", monitor: "MonitorView" })[level.key] ?? ""
+    readonly property int cardWidth: levelGroup?.width?.[level.key] ?? ({ wall: 900, fans: 1120, power: 900 })[level.key] ?? 760
+    readonly property string visual: levelGroup?.visual?.[level.key] ?? ({ fans: "FanGraph", power: "PowerView", night: "NightView" })[level.key] ?? ""
     readonly property bool password: level.key === "password"
 
     readonly property var wifiDevice: Networking.devices.values.find(d => d.type === DeviceType.Wifi) ?? null
@@ -569,10 +569,7 @@ Singleton {
             qalc.command = ["sh", "-c", 'printf "%s\\n" "$1"; exec qalc -t "$1"', "sh", e];
             qalc.running = true;
         }
-        if (root.level.key === "calc")
-            PaletteSources.live(root.query);
-        if (root.level.key === "music")
-            Music.search(root.query);
+        PaletteSources.query(root.level, root.query);
     }
 
     Timer {
