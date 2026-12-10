@@ -5,6 +5,7 @@ import Quickshell.Services.Pam
 import Quickshell.Services.UPower
 import Quickshell.Wayland
 import "root:/singletons"
+import "root:/bare"
 
 Item {
     id: root
@@ -215,6 +216,16 @@ Item {
 
             capsLock: BareState.capsLock
             onTyped: BareState.checkCaps()
+            onStatusChanged: if (status) ribbons.pop()
+
+            decor: Portal {
+                id: ribbons
+                anchors.fill: parent
+                running: root.shown > 0
+                ink: Theme.alpha(Theme.accent, 0.5)
+                paper: "transparent"
+                heat: face.busy ? 1 : 0
+            }
             onSubmitted: password => root.submit(password)
             onMediaRequested: action => {
                 const p = action === "toggle" ? BareState.mediaToggle : BareState.mediaPlayer;

@@ -49,6 +49,7 @@ Rectangle {
     property bool solid: false
     property real drift: 0
     property bool backdrop: true
+    property alias decor: decorSlot.data
 
     function focusField(): void {
         field.forceActiveFocus();
@@ -123,6 +124,15 @@ Rectangle {
         anchors.fill: parent
         transform: Translate {
             y: root.drift
+        }
+
+        Item {
+            id: decorSlot
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 168 + root.size + 12
+            height: 200
         }
 
         Row {
