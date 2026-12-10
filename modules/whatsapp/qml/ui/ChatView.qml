@@ -61,6 +61,10 @@ Item {
             view.stick = true;
             input.text = "";
         }
+        function onSent(): void {
+            view.stick = true;
+            view.positionViewAtEnd();
+        }
         function onCompose(): void {
             input.forceActiveFocus();
         }

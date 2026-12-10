@@ -56,6 +56,8 @@ def post_form(url, data):
             return json.load(r)
     except urllib.error.HTTPError as e:
         die(f"{url} returned {e.code}: {e.read().decode(errors='replace')}")
+    except (urllib.error.URLError, TimeoutError) as e:
+        die(f"could not reach {url}: {getattr(e, 'reason', e)}")
 
 
 def api(method, path, token, params=None, body=None):
@@ -74,6 +76,10 @@ def api(method, path, token, params=None, body=None):
             return json.loads(body) if body else {}
     except urllib.error.HTTPError as e:
         die(f"{method} {path} returned {e.code}: {e.read().decode(errors='replace')}")
+    except (urllib.error.URLError, TimeoutError) as e:
+        die(
+            f"could not reach Google Calendar ({method} {path}): {getattr(e, 'reason', e)}"
+        )
 
 
 def b64(data):
@@ -542,6 +548,23 @@ def cmd_rm(calendar_id, event_id, scope="one"):
     print("deleted following")
 
 
+def lesson(code, at):
+    """The class of this course in agenda.json that is on at `at`, or None."""
+    try:
+        rows = json.loads(STATE_FILE.read_text()).get("events", [])
+    except (OSError, ValueError):
+        return None
+    name = re.compile(rf"\b{re.escape(code)}\b", re.IGNORECASE)
+    for r in rows:
+        if r.get("file") or r.get("allDay") or not name.search(r.get("title", "")):
+            continue
+        start = datetime.fromisoformat(r["start"])
+        end = datetime.fromisoformat(r["end"])
+        if start <= at < end:
+            return r
+    return None
+
+
 def deadline(path):
     match = FRONT.match(path.read_text())
     if not match:
@@ -558,14 +581,21 @@ def deadline(path):
         return None
     body = match[2].strip()
     heading = re.match(r"#[ \t]+(.+)\n*", body)
-    title = heading[1].strip() if heading else path.stem
+    title = heading[1].strip() if heading else path.parent.name
     key = str(path.relative_to(NOTES))
+    parts = path.relative_to(NOTES).parts
+    code = parts[1] if parts[0] == "archive" else parts[0]
     event = {
-        "summary": f"{path.parts[-3].upper()} - {title}",
+        "summary": f"{code.upper()} - {title}",
         "description": body[heading.end() :].strip() if heading else body,
         "start": {"dateTime": due.isoformat()},
         "end": {"dateTime": due.isoformat()},
     }
+    if meta.get("kind") in ("presentation", "test", "exam"):
+        held = lesson(code, due)
+        if held:
+            event["end"] = {"dateTime": held["end"]}
+            event["location"] = held["location"]
     digest = hashlib.sha256(json.dumps(event, sort_keys=True).encode()).hexdigest()
     event["extendedProperties"] = {"private": {"deadline": key, "hash": digest[:16]}}
     return key, event
@@ -579,7 +609,7 @@ def push(token):
     path = f"/calendars/{urllib.parse.quote(cal['id'])}/events"
 
     wanted, skipped = {}, set()
-    for file in sorted(NOTES.glob("*/deadlines/*.md")):
+    for file in notes():
         parsed = deadline(file)
         if parsed:
             wanted[parsed[0]] = parsed[1]
@@ -610,12 +640,31 @@ def push(token):
             have["extendedProperties"]["private"].get("hash")
             != event["extendedProperties"]["private"]["hash"]
         ):
+            start = event["start"]["dateTime"]
+            if (
+                "location" not in event
+                and have.get("location")
+                and have.get("start", {}).get("dateTime")
+                and datetime.fromisoformat(have["start"]["dateTime"])
+                == datetime.fromisoformat(start)
+                and datetime.fromisoformat(start) < datetime.now().astimezone()
+            ):
+                event["end"] = have["end"]
+                event["location"] = have["location"]
             api("PATCH", f"{path}/{urllib.parse.quote(have['id'])}", token, body=event)
             print(f"updated {key}")
     for key, have in existing.items():
         if key not in skipped:
             api("DELETE", f"{path}/{urllib.parse.quote(have['id'])}", token)
             print(f"removed {key}")
+
+
+def notes():
+    found = []
+    for root in ("*", "archive/*"):
+        found += sorted(NOTES.glob(f"{root}/deadlines/*/index.md"))
+        found += sorted(NOTES.glob(f"{root}/deadlines/done/*/index.md"))
+    return found
 
 
 def cmd_push():
@@ -625,28 +674,61 @@ def cmd_push():
         push(access_token())
 
 
+def is_deadline(path):
+    return (
+        path.name == "index.md"
+        and path.parent.parent.name == "deadlines"
+        and path.parent.name != "done"
+        and path.is_file()
+    )
+
+
+def is_note(path):
+    return is_deadline(path) or (
+        path.name == "index.md"
+        and path.parent.parent.name == "done"
+        and path.parent.parent.parent.name == "deadlines"
+        and path.is_file()
+    )
+
+
 def cmd_done(name):
     if not name:
         die("usage: system-manager cal done <file>")
     src = Path(name).resolve()
-    if src.suffix != ".md" or src.parent.name != "deadlines" or not src.is_file():
-        die(f"{name} is not a file in a deadlines/ folder")
-    dest = src.parent / "done" / src.name
+    if not is_deadline(src):
+        die(f"{name} is not a deadlines/<title>/index.md note")
+    dest = src.parent.parent / "done" / src.parent.name
     if dest.exists():
         die(f"{dest} already exists")
     dest.parent.mkdir(exist_ok=True)
-    src.rename(dest)
+    src.parent.rename(dest)
     print(f"done: {dest}")
     cmd_push()
     cmd_sync()
+
+
+def cmd_sweep():
+    now = datetime.now().astimezone()
+    for file in sorted(NOTES.glob("*/deadlines/*/index.md")):
+        parsed = deadline(file) if is_deadline(file) else None
+        if not parsed or datetime.fromisoformat(parsed[1]["end"]["dateTime"]) > now:
+            continue
+        dest = file.parent.parent / "done" / file.parent.name
+        if dest.exists():
+            print(f"skipped {file}: {dest} already exists", file=sys.stderr)
+            continue
+        dest.parent.mkdir(exist_ok=True)
+        file.parent.rename(dest)
+        print(f"done: {dest}")
 
 
 def cmd_note(name, text):
     if not name or not text:
         die("usage: system-manager cal note <file> '<json>'")
     src = Path(name).resolve()
-    if src.suffix != ".md" or src.parent.name != "deadlines" or not src.is_file():
-        die(f"{name} is not a file in a deadlines/ folder")
+    if not is_note(src):
+        die(f"{name} is not a deadlines/[done/]<title>/index.md note")
     try:
         got = json.loads(text)
         due = datetime.fromisoformat(got["start"]).strftime("%d/%m/%Y %H:%M")
@@ -670,6 +752,17 @@ def cmd_note(name, text):
     head = f"# {title}\n\n" if title else ""
     src.write_text("---\n" + "\n".join(lines) + "\n---\n\n" + head + body + "\n")
     print(f"saved: {src}")
+    parsed = deadline(src)
+    back = src.parent.parent.parent / src.parent.name
+    if (
+        not is_deadline(src)
+        and parsed
+        and datetime.fromisoformat(parsed[1]["end"]["dateTime"])
+        > datetime.now().astimezone()
+        and not back.exists()
+    ):
+        src.parent.rename(back)
+        print(f"reopened: {back}")
     cmd_push()
     cmd_sync()
 
@@ -713,11 +806,13 @@ def main():
         cmd_done(args[0] if args else "")
     elif cmd == "note":
         cmd_note(*(args + ["", ""])[:2])
+    elif cmd == "sweep":
+        cmd_sweep()
     else:
         die(
             'usage: system-manager cal [sync|subscribe <calendarId>|add "<text>"'
             "|rm <calendarId> <eventId> [one|following|all]|create <calendarId> '<json>'"
-            "|update <calendarId> <eventId> '<json>'|push|done <file>"
+            "|update <calendarId> <eventId> '<json>'|push|done <file>|sweep"
             "|note <file> '<json>']"
         )
 

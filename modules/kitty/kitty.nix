@@ -57,6 +57,7 @@
       background {{bg}}
       transparent_background_colors {{bgDim}} {{bgAlt}}
       foreground {{fg}}
+      dim_opacity {{dimOpacity}}
       cursor {{accent}}
       cursor_text_color {{bg}}
       selection_background {{bgAlt}}

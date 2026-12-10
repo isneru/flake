@@ -197,8 +197,7 @@ func (a *App) markRead(ctx context.Context, chat types.JID) error {
 			return err
 		}
 	}
-	a.db.Exec(`UPDATE chats SET unread = 0 WHERE jid = ?`, chat.String())
-	a.touch()
+	a.readUpTo(chat.String(), newest)
 	return nil
 }
 

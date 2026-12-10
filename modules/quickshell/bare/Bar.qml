@@ -22,6 +22,7 @@ Scope {
     readonly property bool qute: root.activeHere && Qute.running && focused?.wayland?.appId === Qute.appId
     readonly property bool nvim: root.activeHere && Nvim.running
     readonly property bool nvimStatus: root.nvim && Nvim.row === null
+    readonly property bool emacs: root.activeHere && Emacs.running
     readonly property bool yazi: root.activeHere && Yazi.running && !root.nvim
     readonly property string monName: root.mon?.name ?? ""
     property string special: root.mon?.lastIpcObject?.specialWorkspace?.name ?? ""
@@ -305,7 +306,7 @@ Scope {
                 animated: false
                 text: root.title ? root.title.slice(0, 72) : ""
                 fg: Theme.fgDim
-                shown: root.title !== "" && !root.qute && !root.yazi && !root.nvim
+                shown: root.title !== "" && !root.qute && !root.yazi && !root.nvim && !root.emacs
                 onClicked: root.pick("windows")
             }
 
@@ -464,6 +465,13 @@ Scope {
 
             Seg {
                 animated: false
+                shown: root.nvimStatus && (Nvim.state.file ?? "") !== ""
+                text: Qute.elide(Nvim.state.file ?? "", 64)
+                interactive: false
+            }
+
+            Seg {
+                animated: false
                 shown: root.nvimStatus && (Nvim.state.branch ?? "") !== ""
                 text: Nvim.state.branch ?? ""
                 fg: Nvim.modeColor
@@ -518,6 +526,59 @@ Scope {
                 interactive: Nvim.row?.cursor === null
                 onClicked: Nvim.click()
             }
+
+            Seg {
+                animated: false
+                shown: root.emacs && (Emacs.state.file ?? "") !== ""
+                text: Qute.elide(Emacs.state.file ?? "", 64)
+                interactive: false
+            }
+
+            Seg {
+                animated: false
+                shown: root.emacs && (Emacs.state.branch ?? "") !== ""
+                text: Emacs.state.branch ?? ""
+                fg: Theme.accent
+                interactive: false
+            }
+
+            Seg {
+                animated: false
+                shown: root.emacs && (Emacs.state.diagnostics ?? "") !== ""
+                text: Emacs.state.diagnostics ?? ""
+                fg: Theme.accent
+                buttons: Qt.LeftButton | Qt.RightButton
+                onClicked: button => Emacs.click("diagnostics", button)
+            }
+
+            Seg {
+                animated: false
+                shown: root.emacs && (Emacs.state.search ?? "") !== ""
+                text: Emacs.state.search ?? ""
+                fg: Theme.fgDim
+                interactive: false
+            }
+
+            Seg {
+                animated: false
+                shown: root.emacs
+                minChars: 11 + String(Emacs.state.lines ?? 0).length
+                text: Emacs.state.position ?? ""
+                fg: Theme.fgDim
+                onClicked: Emacs.click("position", Qt.LeftButton)
+            }
+
+            Repeater {
+                model: ["indent", "encoding", "eol", "language", "formatter"]
+                Seg {
+                    animated: false
+                    required property string modelData
+                    shown: root.emacs && (Emacs.state[modelData] ?? "") !== ""
+                    text: Emacs.state[modelData] ?? ""
+                    fg: Theme.fgDim
+                    interactive: false
+                }
+            }
         }
 
         MouseArea {
@@ -560,6 +621,13 @@ Scope {
             anchors.top: parent.top
             anchors.topMargin: 1
             anchors.bottom: parent.bottom
+
+            Seg {
+                shown: BareState.webcam !== ""
+                text: BareState.webcam === "front" ? "webcam front" : "webcam"
+                fg: Theme.ansiRed
+                onClicked: Quickshell.execDetached(["system-manager", "phone", "screen", "camera", "off"])
+            }
 
             Seg {
                 shown: BareState.recording
@@ -657,7 +725,7 @@ Scope {
             }
 
             Repeater {
-                model: ["headset", "mouse"]
+                model: ["headset", "earbuds", "mouse"]
                 Seg {
                     required property string modelData
                     readonly property var dev: Peripherals[modelData]

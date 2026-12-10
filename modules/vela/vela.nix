@@ -130,6 +130,18 @@ in
         runtimeInputs = [ pkgs.libsecret ];
         text = builtins.readFile ../../scripts/vela/isep-login.sh;
       };
+
+      mcp = pkgs.writeShellApplication {
+        name = "vela-mcp";
+        runtimeInputs = [
+          (pkgs.python3.withPackages (p: [
+            p.mcp
+          ]))
+          pkgs.systemd
+          vela
+        ];
+        text = ''exec python3 ${../../scripts/vela/vela_mcp.py} "$@"'';
+      };
     in
     {
       home.packages = [ vela ];
@@ -139,6 +151,10 @@ in
         desc = "store the ISEP login in the keyring";
       };
 
+      system-manager.commands."vela mcp" = {
+        package = mcp;
+        desc = "MCP server that lets Claude Code drive Vela's tabs";
+      };
       xdg.configFile."hypr/extra.lua".text = ''
         table.insert(blur, "vela")
         hl.window_rule({ match = { class = "^vela$" }, idle_inhibit = "fullscreen" })

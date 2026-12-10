@@ -1,0 +1,1174 @@
+package dev.neru.sessions
+
+import android.Manifest
+import android.app.Activity
+import android.app.Dialog
+import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Bundle
+import android.os.SystemClock
+import android.provider.MediaStore
+import android.text.Editable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StrikethroughSpan
+import android.text.TextWatcher
+import android.text.style.StyleSpan
+import android.util.Base64
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TableLayout
+import android.widget.TableRow
+import android.widget.TextView
+import android.window.OnBackInvokedDispatcher
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.time.Duration
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlin.concurrent.thread
+import kotlin.math.roundToInt
+
+private const val RESULT_LINES = 40
+private const val KEEP = 24
+private const val ATTACH = 6
+private const val SIDE = 1568
+private const val SETTLE = 1500L
+private val LIMITS = listOf("five_hour" to "Session", "seven_day" to "Weekly")
+private val HEADING = Regex("^(#{1,6})\\s+(.*)")
+private val LIST = Regex("^(\\s*)([*+-]|\\d{1,9}[.)])\\s+(.*)")
+private val RULE = Regex("^\\s{0,3}([-*_])(\\s*\\1){2,}\\s*$")
+private val DIVIDER = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
+private val INLINE = Regex(
+    "\\*\\*(.+?)\\*\\*|``\\s?(.+?)\\s?``|`([^`]+)`|\\[([^\\]]+)\\]\\([^)]+\\)|~~(.+?)~~" +
+        "|(?<![\\w*])\\*(?![\\s*])(.+?)(?<![\\s*])\\*(?![\\w*])|(?<![\\w_])_(?![\\s_])(.+?)(?<![\\s_])_(?![\\w_])",
+)
+
+class Main : Activity() {
+    private lateinit var look: Look
+    private var observer: ContentObserver? = null
+    private var key: String? = null
+    private var state: TextView? = null
+    private var rows: LinearLayout? = null
+    private var feed: LinearLayout? = null
+    private var scroller: ScrollView? = null
+    private var ask: LinearLayout? = null
+    private var action: FrameLayout? = null
+    private var ending = false
+    private var field: EditText? = null
+    private var hints: ScrollView? = null
+    private var tray: LinearLayout? = null
+    private var commands: List<JSONObject> = emptyList()
+    private val attached = mutableListOf<Pair<String, Bitmap>>()
+    private var asked = ""
+    private var stick = true
+    private var creating = false
+    private var chosen: String? = null
+    private var folders: LinearLayout? = null
+    private var prompt: EditText? = null
+    private var status: TextView? = null
+    private var dirs: List<JSONObject> = emptyList()
+    private val tools = mutableMapOf<String, Tool>()
+    private val pictures = LinkedHashMap<String, Bitmap>()
+    private val waiting = HashMap<String, MutableList<ImageView>>()
+    private val listener: (JSONObject) -> Unit = ::receive
+
+    private class Tool(val mark: TextView, val detail: LinearLayout, val result: TextView, val shots: LinearLayout)
+
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        look = Look(this)
+        Link.restore(this)
+        key = intent.getStringExtra("key")
+        observer = look.follow { recreate() }
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+            when {
+                key != null -> leave()
+                creating -> {
+                    creating = false
+                    render()
+                }
+                else -> finish()
+            }
+        }
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+        }
+        render()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("key")?.let {
+            key = it
+            render()
+            enter()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Link.listen(listener)
+        Link.hold(this)
+        enter()
+    }
+
+    override fun onStop() {
+        Link.viewing = null
+        Link.unlisten(listener)
+        Link.letGo()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        observer?.let(contentResolver::unregisterContentObserver)
+        super.onDestroy()
+    }
+
+    private fun enter() {
+        val current = key ?: return
+        Link.viewing = current
+        getSystemService(NotificationManager::class.java).cancel(current, 0)
+        Link.open(current)
+    }
+
+    private fun leave() {
+        key = null
+        Link.viewing = null
+        Link.send(JSONObject().put("t", "close"))
+        render()
+    }
+
+    private fun render() {
+        tools.clear()
+        asked = ""
+        when {
+            key != null -> chat()
+            creating -> create()
+            else -> list()
+        }
+    }
+
+    private fun fresh() = Link.state == "connecting" && Link.last.isNotEmpty() && SystemClock.elapsedRealtime() - Link.since < SETTLE
+
+    private fun stateWord() = look.say(
+        when {
+            fresh() -> if (Link.last == "tether") "Connected over USB" else "Connected over the tailnet"
+            else -> when (Link.state) {
+                "connected" -> if (Link.route == "tether") "Connected over USB" else "Connected over the tailnet"
+                "connecting" -> "Connecting"
+                "unauthorized" -> "Not allowed on the PC"
+                else -> "Offline"
+            }
+        },
+    )
+
+    private fun list() = with(look) {
+        feed = null
+        state = line(14f, "fgMuted", stateWord()).apply { setPadding(dp(if (oneui) 8 else 2), 0, 0, dp(4)) }
+        if (fresh()) state?.postDelayed({ if (key == null && Link.state == "connecting") state?.text = stateWord() }, SETTLE)
+        val start = word(say("New"), "accent") {
+            creating = true
+            render()
+        }
+        rows = column()
+        show(page(text(20f, "fg", say("Sessions")), scroll(column(state!!, rows!!)), null, start))
+        fillRows()
+    }
+
+    private fun create() = with(look) {
+        rows = null
+        feed = null
+        state = null
+        folders = group()
+        prompt = field(say("First message (optional)"))
+        status = text(13f, "fgDim").apply { visibility = View.GONE }
+        val go = word(say("Start"), "accent") { begin() }
+        val body = column(
+            section("Folder"),
+            folders!!.apply { layoutParams = wide(0) },
+            section("Message"),
+            prompt!!.apply {
+                background = if (oneui) round(color("card"), 20) else frame()
+                layoutParams = wide(0)
+            },
+            strip(go).apply {
+                gravity = Gravity.END
+                layoutParams = wide(16)
+            },
+            status!!.below(10),
+        )
+        val back = icon("arrow-left") {
+            creating = false
+            render()
+        }
+        show(page(text(20f, "fg", say("New session")), scroll(body), back))
+        fillDirs()
+        Link.send(JSONObject().put("t", "dirs"))
+    }
+
+    private fun fillDirs(): Unit = with(look) {
+        val box = folders ?: return
+        box.removeAllViews()
+        if (dirs.isEmpty()) {
+            box.addView(text(15f, "fgMuted", say(if (Link.state == "connected") "Loading" else "Not connected to the PC")).apply { setPadding(0, dp(14), 0, dp(14)) })
+            return
+        }
+        if (chosen == null || dirs.none { it.optString("full") == chosen }) chosen = dirs.first().optString("full")
+        for (dir in dirs) {
+            val full = dir.optString("full")
+            val on = full == chosen
+            val tile = strip(
+                glyph("folder", if (on) "accent" else "fgMuted", 18),
+                line(15f, if (on) "accent" else "fg", dir.optString("path")).grow().after(14),
+                glyph("check", "accent", 18).apply { visibility = if (on) View.VISIBLE else View.INVISIBLE },
+            ).apply { setPadding(0, dp(14), 0, dp(14)) }
+            box.addView(
+                press(tile, 0.98f) {
+                    chosen = full
+                    fillDirs()
+                },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
+            )
+        }
+    }
+
+    private fun begin() {
+        val cwd = chosen ?: return
+        if (status?.text?.startsWith("starting", ignoreCase = true) == true) return
+        if (Link.state != "connected") return say(look.say("Not connected to the PC"), "error")
+        Link.send(JSONObject().put("t", "new").put("cwd", cwd).put("text", prompt?.text?.toString()?.trim().orEmpty()))
+        say(look.say("Starting Claude in ") + (dirs.firstOrNull { it.optString("full") == cwd }?.optString("path") ?: cwd), "fgDim")
+    }
+
+    private fun say(text: String, key: String) {
+        val view = status ?: return
+        view.text = text
+        view.setTextColor(look.color(key))
+        view.visibility = View.VISIBLE
+    }
+
+    private fun fillRows() = with(look) {
+        val box = rows ?: return
+        box.removeAllViews()
+        if (Link.state == "unauthorized") {
+            box.addView(
+                tile(
+                    text(14f, "fg", "This phone's key is not allowed on the PC yet."),
+                    text(13f, "fgDim", "Add this key to modules/sessions/authorized_keys on the PC, or plug the phone in by USB and run system-manager phone sessions. Then just switch.").below(8),
+                    text(11f, "fgMuted", publicKey(this@Main)).apply { setTextIsSelectable(true) }.below(8),
+                    strip(
+                        word("copy key", "accent") {
+                            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("key", publicKey(this@Main)))
+                        },
+                    ).below(10),
+                ),
+                wide(8),
+            )
+            return
+        }
+        meters()?.let {
+            box.addView(section("Usage"))
+            box.addView(it, wide(0))
+        }
+        box.addView(section("On the PC"))
+        if (Link.rows.isEmpty()) {
+            if (Link.state == "connecting") return
+            val why = if (Link.state == "connected") "Nothing is running on the PC." else "Not connected to the PC."
+            box.addView(text(14f, "fgMuted", why).apply { setPadding(dp(if (oneui) 18 else 2), dp(4), 0, 0) })
+            if (Link.state != "connected" && Link.reason.isNotEmpty()) box.addView(text(13f, "fgDim", Link.reason).apply { setPadding(dp(if (oneui) 18 else 2), 0, 0, 0) }.below(8))
+            return
+        }
+        val list = group().apply { alpha = if (Link.state == "offline") 0.5f else 1f }
+        for (row in Link.rows) {
+            val status = row.optString("status")
+            val dot = View(this@Main).apply {
+                background = round(color(statusColor(status)))
+                layoutParams = LinearLayout.LayoutParams(dp(10), dp(10))
+            }
+            if (status == "busy") busy(dot)
+            val top = strip(
+                dot,
+                line(16f, "fg", row.optString("name")).apply { typeface = heavy }.grow().after(12),
+                line(13f, statusColor(status), statusWord(status)).after(8),
+            )
+            val under = line(13f, "fgMuted", row.optString("cwd") + if (row.optString("via").isEmpty()) say("  (watch only)") else "").apply { setPadding(dp(22), 0, 0, 0) }
+            val card = column(top, under.below(2)).apply { setPadding(0, dp(14), 0, dp(14)) }
+            row.optJSONObject("ask")?.let { card.addView(line(13f, "accent", "${it.optString("name")}: ${it.optString("head")}").apply { setPadding(dp(22), 0, 0, 0) }.below(6)) }
+            list.addView(press(card, 0.98f) { open(row.getString("key")) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        box.addView(list, wide(0))
+    }
+
+    private fun meters(): View? = with(look) {
+        val limits = Link.usage?.optJSONArray("limits") ?: return null
+        val found = (0 until limits.length()).map(limits::getJSONObject)
+        val box = group()
+        for ((kind, label) in LIMITS) {
+            val limit = found.firstOrNull { it.optString("kind") == kind } ?: continue
+            val percent = limit.optDouble("percent", 0.0).coerceIn(0.0, 100.0)
+            val key = if (percent >= 80) "error" else "accent"
+            val fillBar = View(this@Main).apply {
+                background = round(color(key))
+                pivotX = 0f
+                scaleX = (percent / 100).toFloat()
+            }
+            val bar = FrameLayout(this@Main).apply {
+                background = round(fill("fgMuted", 0x33))
+                clipToOutline = oneui
+                addView(fillBar, MATCH_PARENT, MATCH_PARENT)
+            }
+            box.addView(
+                column(
+                    strip(text(16f, "fg", say(label)).grow(), text(15f, key, "${percent.roundToInt()}%").apply { typeface = heavy }),
+                    bar.apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(6)).apply { topMargin = dp(10) } },
+                    line(13f, "fgMuted", resets(limit.optString("resets"), kind == "seven_day")).below(8),
+                ).apply { setPadding(0, dp(14), 0, dp(14)) },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
+            )
+        }
+        if (box.childCount == 0) null else box
+    }
+
+    private fun resets(value: String, weekly: Boolean): String {
+        val at = when {
+            value.isEmpty() -> null
+            value.all(Char::isDigit) -> value.toLong().let { Instant.ofEpochMilli(if (it < 100_000_000_000L) it * 1000 else it) }
+            else -> runCatching { Instant.parse(value) }.getOrNull() ?: runCatching { OffsetDateTime.parse(value).toInstant() }.getOrNull()
+        } ?: return ""
+        val left = Duration.between(Instant.now(), at)
+        val text = when {
+            left.isNegative -> "Resets soon"
+            weekly -> "Resets " + at.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE HH:mm"))
+            left.toHours() > 0 -> "Resets in ${left.toHours()} h ${left.toMinutesPart()} min"
+            else -> "Resets in ${left.toMinutesPart()} min"
+        }
+        return look.say(text)
+    }
+
+    private fun busy(view: View) {
+        view.animate().alpha(0.3f).setDuration(700).withEndAction {
+            if (view.isAttachedToWindow) view.animate().alpha(1f).setDuration(700).withEndAction { if (view.isAttachedToWindow) busy(view) }.start()
+        }.start()
+    }
+
+    private fun wide(top: Int) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = look.dp(top) }
+
+    private fun open(target: String) {
+        key = target
+        render()
+        enter()
+    }
+
+    private fun statusWord(status: String) = look.say(
+        when (status) {
+            "busy" -> "Working"
+            "waiting" -> "Waiting"
+            else -> "Idle"
+        },
+    )
+
+    private fun statusColor(status: String) = when (status) {
+        "busy" -> "fgDim"
+        "waiting" -> "accent"
+        else -> "fgMuted"
+    }
+
+    private fun row() = Link.rows.firstOrNull { it.optString("key") == key }
+
+    private fun chat() = with(look) {
+        rows = null
+        val row = row()
+        state = line(12f, statusColor(row?.optString("status").orEmpty()), statusWord(row?.optString("status").orEmpty())).apply { gravity = Gravity.CENTER }
+        ending = false
+        lateinit var end: TextView
+        end = word(say("End"), "error") {
+            val target = key ?: return@word
+            if (!ending) {
+                ending = true
+                end.text = say("End?")
+                end.postDelayed({
+                    ending = false
+                    end.text = say("End")
+                }, 3000)
+            } else {
+                Link.send(JSONObject().put("t", "kill").put("key", target))
+                end.text = say("Ending")
+            }
+        }
+        val title = line(17f, "fg", row?.optString("name") ?: say("Session")).apply {
+            typeface = heavy
+            gravity = Gravity.CENTER
+        }
+        val head = strip(
+            icon("arrow-left") { leave() }.apply { layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = -dp(8) } },
+            column(title, state!!).apply { gravity = Gravity.CENTER_HORIZONTAL }.grow().after(4),
+            end.after(4),
+        ).apply { minimumHeight = dp(56) }
+        feed = column().apply { setPadding(dp(4), dp(4), dp(4), dp(12)) }
+        scroller = scroll(feed!!).apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(4) } }
+        stick = true
+        scroller!!.setOnScrollChangeListener { view, _, y, _, _ -> stick = y + view.height >= feed!!.height - dp(48) }
+        feed!!.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> if (stick) scroller?.scrollTo(0, view.height) }
+        ask = column().apply { visibility = View.GONE }
+        field = field(say("Reply to Claude"))
+        action = disc("arrow-up", "bgDim", color("accent"), 40) { act() }
+        val add = icon("plus", "fgMuted") { pick() }
+        hints = ScrollView(this@Main).apply {
+            visibility = View.GONE
+            background = if (oneui) round(color("card"), 22) else frame()
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
+        }
+        tray = strip().apply {
+            visibility = View.GONE
+            setPadding(dp(10), dp(8), dp(10), 0)
+        }
+        attached.clear()
+        field!!.addTextChangedListener(
+            object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+
+                override fun afterTextChanged(s: Editable?) {
+                    flip()
+                    hint()
+                }
+            },
+        )
+        val input = strip(add, field!!.grow(), action!!.after(6)).apply { gravity = Gravity.BOTTOM }
+        val composer = column(HorizontalScrollView(this@Main).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(tray)
+        }, input).apply {
+            background = if (oneui) round(color("card"), 26) else frame()
+            setPadding(dp(2), dp(2), dp(6), dp(6))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
+        }
+        show(column(head, scroller!!, ask!!, hints!!, composer))
+        feed!!.addView(note(say("Loading")))
+        refresh()
+    }
+
+    private fun working() = row()?.optString("status") == "busy"
+
+    private fun flip() {
+        val button = action ?: return
+        val empty = field?.text.isNullOrBlank() && attached.isEmpty()
+        val stopping = working() && empty
+        look.mark(button.getChildAt(0) as ImageView, if (stopping) "square" else "arrow-up", "bgDim")
+        button.alpha = if (stopping || !empty) 1f else 0.4f
+    }
+
+    private fun act() {
+        if (working() && field?.text.isNullOrBlank() && attached.isEmpty()) key?.let { Link.keys(it, "esc") } else submit()
+    }
+
+    private fun submit() {
+        val box = field ?: return
+        val text = box.text.toString().trim()
+        val target = key ?: return
+        if (text.isEmpty() && attached.isEmpty()) return
+        Link.send(
+            JSONObject().put("t", "send").put("key", target).put("text", text).apply {
+                if (attached.isNotEmpty()) put("images", JSONArray(attached.map { JSONObject().put("data", it.first) }))
+            },
+        )
+        box.text.clear()
+        attached.clear()
+        paint()
+        append(listOf(note(look.say("Sent"))))
+    }
+
+    private fun hint(): Unit = with(look) {
+        val box = hints ?: return
+        val typed = field?.text?.toString().orEmpty()
+        val query = typed.drop(1).lowercase()
+        val matches = if (typed.startsWith("/") && typed.none(Char::isWhitespace)) {
+            commands.filter { query in it.optString("name").lowercase() }
+                .sortedBy { !it.optString("name").lowercase().startsWith(query) }
+        } else {
+            emptyList()
+        }
+        box.removeAllViews()
+        box.visibility = if (matches.isEmpty()) View.GONE else View.VISIBLE
+        if (matches.isEmpty()) return
+        val list = column().apply { setPadding(0, dp(6), 0, dp(6)) }
+        matches.forEach { command ->
+            val name = command.optString("name")
+            val desc = command.optString("desc")
+            val row = column(line(15f, "fg", "/$name").apply { typeface = mono }).apply {
+                setPadding(dp(18), dp(9), dp(18), dp(9))
+                if (desc.isNotEmpty()) addView(line(12f, "fgMuted", desc).below(2))
+            }
+            list.addView(
+                press(row, 0.98f) {
+                    field?.setText("/$name ")
+                    field?.setSelection(field!!.text.length)
+                },
+            )
+        }
+        box.addView(list)
+        box.layoutParams = (box.layoutParams as LinearLayout.LayoutParams).apply {
+            height = if (matches.size > 4) dp(236) else WRAP_CONTENT
+        }
+    }
+
+    private fun pick() {
+        val room = ATTACH - attached.size
+        if (room <= 0) return
+        val intent = Intent(MediaStore.ACTION_PICK_IMAGES)
+        if (room > 1) intent.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, room)
+        startActivityForResult(intent, 1)
+    }
+
+    @Deprecated("Activity result")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        if (request != 1 || result != RESULT_OK || data == null) return
+        val clip = data.clipData
+        val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data.data)
+        thread {
+            val ready = uris.mapNotNull(::encode)
+            runOnUiThread {
+                attached += ready.take(ATTACH - attached.size)
+                paint()
+            }
+        }
+    }
+
+    private fun encode(uri: Uri): Pair<String, Bitmap>? = runCatching {
+        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val long = maxOf(info.size.width, info.size.height)
+            if (long > SIDE) {
+                val scale = SIDE.toFloat() / long
+                decoder.setTargetSize((info.size.width * scale).roundToInt(), (info.size.height * scale).roundToInt())
+            }
+        }
+        val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        Base64.encodeToString(bytes, Base64.NO_WRAP) to bitmap
+    }.getOrNull()
+
+    private fun paint(): Unit = with(look) {
+        val box = tray ?: return
+        box.removeAllViews()
+        box.visibility = if (attached.isEmpty()) View.GONE else View.VISIBLE
+        attached.toList().forEach { entry ->
+            val thumb = ImageView(this@Main).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setImageBitmap(entry.second)
+                background = round(color("bgAlt"), 14)
+                clipToOutline = oneui
+            }
+            val drop = disc("x", "fg", color("bgAlt"), 22) {
+                attached.remove(entry)
+                paint()
+            }
+            box.addView(
+                FrameLayout(this@Main).apply {
+                    addView(thumb, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.BOTTOM or Gravity.START))
+                    addView(drop, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP or Gravity.END))
+                    layoutParams = LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginEnd = dp(6) }
+                },
+            )
+        }
+        flip()
+    }
+
+    private fun refresh() = with(look) {
+        val row = row()
+        val status = row?.optString("status").orEmpty()
+        state?.text = if (row == null) say("Ended") else statusWord(status)
+        state?.setTextColor(color(statusColor(status)))
+        flip()
+        val panel = ask ?: return
+        val pending = row?.optJSONObject("ask")
+        val signature = if (status == "waiting") "${row?.optString("waiting")}|${pending?.optString("ref")}" else ""
+        if (signature == asked) return
+        asked = signature
+        panel.removeAllViews()
+        if (status != "waiting") {
+            panel.visibility = View.GONE
+            return
+        }
+        val target = key ?: return
+        val card = column().apply {
+            background = marked()
+            if (oneui) setPadding(dp(18), dp(16), dp(18), dp(16)) else setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        card.addView(line(13f, "accent", say("Waiting for ") + row?.optString("waiting")).apply { typeface = heavy })
+        val questions = pending?.optJSONArray("questions")
+        if (pending != null && questions == null) {
+            card.addView(text(14f, "fg", "${pending.optString("name")}: ${pending.optString("head")}").below(4))
+        }
+        val options = pending?.optJSONArray("options")
+        val buttons = LinearLayout(this@Main).apply { orientation = LinearLayout.VERTICAL }
+        if (questions != null && questions.length() > 0) {
+            answers(buttons, target, (0 until questions.length()).map { questions.getJSONObject(it) })
+        } else if (options != null && options.length() > 0) {
+            for (i in 0 until options.length()) {
+                val keys = Array(i) { "down" } + "enter"
+                buttons.addView(word(options.getString(i)) { Link.keys(target, *keys) }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }.below(6))
+            }
+            buttons.addView(word(say("Dismiss"), "error") { Link.keys(target, "esc") }.below(6))
+        } else {
+            buttons.addView(strip(word(say("Allow"), "success") { Link.keys(target, "enter") }, word(say("Deny"), "error") { Link.keys(target, "esc") }.after(8)).below(8))
+        }
+        card.addView(buttons)
+        val cap = resources.displayMetrics.heightPixels / 2
+        val holder = object : ScrollView(this@Main) {
+            override fun onMeasure(width: Int, height: Int) =
+                super.onMeasure(width, View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST))
+        }.apply {
+            isVerticalScrollBarEnabled = false
+            addView(card)
+        }
+        panel.addView(holder, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        panel.visibility = View.VISIBLE
+        rise(holder)
+    }
+
+    private fun answers(box: LinearLayout, target: String, asks: List<JSONObject>) = with(look) {
+        val picks = asks.map { mutableSetOf<Int>() }
+        val quick = asks.size == 1 && !asks[0].optBoolean("multi")
+        val send = word(say("Send"), "accent") { Link.keys(target, *strokes(asks, picks)) }
+        fun ready() {
+            send.isEnabled = picks.all { it.isNotEmpty() }
+            send.alpha = if (send.isEnabled) 1f else 0.4f
+        }
+        asks.forEachIndexed { q, ask ->
+            val multi = ask.optBoolean("multi")
+            val question = ask.optString("question") + if (multi) " (pick any)" else ""
+            box.addView(text(14f, "fg", question).below(if (q == 0) 4 else 14))
+            val options = ask.getJSONArray("options")
+            val words = mutableListOf<TextView>()
+            for (i in 0 until options.length()) {
+                words += word(options.getString(i)) {
+                    if (quick) {
+                        Link.keys(target, *Array(i) { "down" }, "enter")
+                        return@word
+                    }
+                    if (multi) {
+                        if (!picks[q].remove(i)) picks[q].add(i)
+                    } else {
+                        picks[q].clear()
+                        picks[q].add(i)
+                    }
+                    words.forEachIndexed { j, w -> choice(w, j in picks[q]) }
+                    ready()
+                }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }.below(6)
+            }
+            words.forEach(box::addView)
+        }
+        val dismiss = word(say("Dismiss"), "error") { Link.keys(target, "esc") }
+        if (quick) {
+            box.addView(dismiss.below(10))
+        } else {
+            ready()
+            box.addView(strip(send, dismiss.after(8)).below(12))
+        }
+    }
+
+    private fun strokes(asks: List<JSONObject>, picks: List<Set<Int>>): Array<String> {
+        val keys = mutableListOf<String>()
+        asks.forEachIndexed { q, ask ->
+            if (ask.optBoolean("multi")) {
+                var at = 0
+                picks[q].sorted().forEach { i ->
+                    repeat(i - at) { keys += "down" }
+                    keys += "space"
+                    at = i
+                }
+                repeat(ask.getJSONArray("options").length() + 1 - at) { keys += "down" }
+            } else {
+                repeat(picks[q].first()) { keys += "down" }
+            }
+            keys += "enter"
+        }
+        keys += "enter"
+        return keys.toTypedArray()
+    }
+
+    private fun receive(message: JSONObject) {
+        val mine = message.optString("key") == key
+        when (message.optString("t")) {
+            "state" -> {
+                val settle = {
+                    state?.let { if (key == null) it.text = stateWord() }
+                    if (key == null) fillRows()
+                }
+                if (Link.state == "connecting") {
+                    state?.postDelayed({ if (Link.state == "connecting") settle() }, SETTLE)
+                } else {
+                    settle()
+                }
+            }
+            "usage" -> if (key == null && !creating) fillRows()
+            "image" -> picture(message)
+            "commands" -> if (mine) {
+                val list = message.getJSONArray("list")
+                commands = (0 until list.length()).map { list.getJSONObject(it) }
+                hint()
+            }
+            "sessions" -> if (key == null) fillRows() else refresh()
+            "history" -> if (mine) {
+                feed?.removeAllViews()
+                tools.clear()
+                val items = message.getJSONArray("items")
+                append((0 until items.length()).mapNotNull { item(items.getJSONObject(it)) }, true)
+            }
+            "items" -> if (mine) {
+                val items = message.getJSONArray("items")
+                append((0 until items.length()).mapNotNull { item(items.getJSONObject(it)) })
+            }
+            "gone" -> if (mine) append(listOf(note(look.say("This session has ended"))))
+            "note" -> if (mine) append(listOf(note(message.optString("text"))))
+            "dirs" -> {
+                val list = message.getJSONArray("list")
+                dirs = (0 until list.length()).map { list.getJSONObject(it) }
+                if (creating) fillDirs()
+            }
+            "started" -> if (creating) {
+                creating = false
+                prompt?.text?.clear()
+                open(message.getString("key"))
+            }
+            "failed" -> if (creating) say(message.optString("text"), "error")
+        }
+    }
+
+    private fun append(views: List<View>, jump: Boolean = false) {
+        val box = feed ?: return
+        val scroll = scroller ?: return
+        if (jump) stick = true
+        views.forEach(box::addView)
+        if (!jump) views.forEach(look::rise)
+        if (stick) scroll.post { scroll.scrollTo(0, box.height) }
+    }
+
+    private fun note(value: String) = look.text(12f, "fgMuted", value).apply {
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = look.dp(10) }
+    }
+
+    private fun item(item: JSONObject): View? = with(look) {
+        when (item.optString("k")) {
+            "user" -> strip(
+                text(15f, "fg", item.optString("text")).apply {
+                    setTextIsSelectable(true)
+                    setLineSpacing(0f, 1.15f)
+                    maxWidth = resources.displayMetrics.widthPixels * 4 / 5
+                    background = if (oneui) round(color("bgAlt"), 20) else marked()
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                },
+            ).apply {
+                gravity = Gravity.END
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(18) }
+            }
+            "image" -> strip(shot(item.optString("id"))).apply {
+                gravity = Gravity.END
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) }
+            }
+            "text" -> prose(item.optString("text")).apply {
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) }
+            }
+            "tool" -> tool(item)
+            "result" -> {
+                tools[item.optString("ref")]?.let { attach(it, item) }
+                null
+            }
+            "note" -> note(item.optString("text"))
+            else -> null
+        }
+    }
+
+    private fun shot(id: String): ImageView = with(look) {
+        ImageView(this@Main).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            maxHeight = dp(240)
+            maxWidth = resources.displayMetrics.widthPixels * 4 / 5
+            minimumWidth = dp(160)
+            minimumHeight = dp(120)
+            background = round(color("card"), 14)
+            clipToOutline = oneui
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+            press(this, 0.97f) { pictures[id]?.let(::viewer) }
+            load(id, this)
+        }
+    }
+
+    private fun load(id: String, view: ImageView) {
+        pictures[id]?.let { return show(view, it) }
+        val queue = waiting.getOrPut(id) {
+            key?.let { Link.image(it, id) }
+            mutableListOf()
+        }
+        queue += view
+    }
+
+    private fun show(view: ImageView, bitmap: Bitmap) {
+        view.minimumWidth = 0
+        view.minimumHeight = 0
+        view.setImageBitmap(bitmap)
+    }
+
+    private fun picture(message: JSONObject) {
+        val id = message.optString("id")
+        if (id !in waiting) return
+        val data = message.optString("data")
+        thread {
+            val bitmap = runCatching {
+                val bytes = Base64.decode(data, Base64.DEFAULT)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            }.getOrNull() ?: return@thread
+            runOnUiThread {
+                pictures[id] = bitmap
+                while (pictures.size > KEEP) pictures.remove(pictures.keys.first())
+                waiting.remove(id)?.forEach { show(it, bitmap) }
+            }
+        }
+    }
+
+    private fun viewer(bitmap: Bitmap) {
+        Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen).apply {
+            val dialog = this
+            setContentView(
+                ImageView(context).apply {
+                    setImageBitmap(bitmap)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setBackgroundColor(Color.BLACK)
+                    setOnClickListener { dialog.dismiss() }
+                },
+            )
+            show()
+        }
+    }
+
+    private fun prose(source: String): LinearLayout = with(look) {
+        val box = column()
+        val para = mutableListOf<String>()
+        fun gap() = if (box.childCount == 0) 0 else 8
+        fun add(view: View, space: Int = gap()) = box.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(space) })
+        fun flush() {
+            if (para.isNotEmpty()) add(body(joined(para)))
+            para.clear()
+        }
+        val lines = source.lines()
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i]
+            val trimmed = line.trimStart()
+            when {
+                trimmed.startsWith("```") -> {
+                    flush()
+                    val language = trimmed.removePrefix("```").trim()
+                    val code = mutableListOf<String>()
+                    i++
+                    while (i < lines.size && !lines[i].trimStart().startsWith("```")) code.add(lines[i++])
+                    i++
+                    val block = column().apply {
+                        background = if (oneui) round(color("card"), 14) else frame("border", color("bgAlt"))
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                    }
+                    if (language.isNotEmpty()) block.addView(line(11f, "fgMuted", language))
+                    block.addView(
+                        HorizontalScrollView(this@Main).apply {
+                            isHorizontalScrollBarEnabled = false
+                            addView(text(12f, "fgDim", code.joinToString("\n")).apply { typeface = mono; setTextIsSelectable(true) })
+                        },
+                    )
+                    add(block)
+                }
+                tableAt(lines, i) -> {
+                    flush()
+                    val align = cells(lines[i + 1]).map {
+                        when {
+                            it.startsWith(":") && it.endsWith(":") -> Gravity.CENTER_HORIZONTAL
+                            it.endsWith(":") -> Gravity.END
+                            else -> Gravity.START
+                        }
+                    }
+                    val rows = mutableListOf(cells(line))
+                    i += 2
+                    while (i < lines.size && lines[i].isNotBlank() && lines[i].contains('|')) rows.add(cells(lines[i++]))
+                    add(table(rows, align), if (box.childCount == 0) 0 else 10)
+                }
+                HEADING.find(line) != null -> {
+                    flush()
+                    add(text(if (oneui) 17f else 15f, if (oneui) "fg" else "accent", inline(HEADING.find(line)!!.groupValues[2])).apply { if (oneui) typeface = heavy else setTypeface(face, Typeface.BOLD) }, if (box.childCount == 0) 0 else 14)
+                    i++
+                }
+                RULE.matches(line) -> {
+                    flush()
+                    box.addView(View(this@Main).apply { setBackgroundColor(color("border")) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(2)).apply { topMargin = dp(12) })
+                    i++
+                }
+                trimmed.startsWith(">") -> {
+                    flush()
+                    val inner = mutableListOf<String>()
+                    while (i < lines.size && lines[i].trimStart().startsWith(">")) inner.add(lines[i++].trimStart().removePrefix(">").removePrefix(" "))
+                    val bar = View(this@Main).apply { setBackgroundColor(color("border")) }
+                    add(strip(bar, prose(inner.joinToString("\n")).grow().after(10)).apply { bar.layoutParams = LinearLayout.LayoutParams(dp(2), MATCH_PARENT) })
+                }
+                LIST.find(line) != null -> {
+                    flush()
+                    val items = mutableListOf<Triple<Int, String, MutableList<String>>>()
+                    while (i < lines.size) {
+                        val item = LIST.find(lines[i])
+                        if (item != null) {
+                            items.add(Triple(item.groupValues[1].length, item.groupValues[2], mutableListOf(item.groupValues[3])))
+                        } else if (lines[i].isBlank() || startsBlock(lines, i)) {
+                            break
+                        } else {
+                            items.last().third.add(lines[i])
+                        }
+                        i++
+                    }
+                    add(list(items))
+                }
+                line.isBlank() -> {
+                    flush()
+                    i++
+                }
+                else -> {
+                    para.add(line)
+                    i++
+                }
+            }
+        }
+        flush()
+        box
+    }
+
+    private fun startsBlock(lines: List<String>, i: Int): Boolean {
+        val trimmed = lines[i].trimStart()
+        return trimmed.startsWith("```") || trimmed.startsWith(">") || HEADING.containsMatchIn(lines[i]) || RULE.matches(lines[i]) || tableAt(lines, i)
+    }
+
+    private fun tableAt(lines: List<String>, i: Int) =
+        i + 1 < lines.size && lines[i].contains('|') && lines[i + 1].contains('|') && DIVIDER.matches(lines[i + 1])
+
+    private fun joined(lines: List<String>) = buildString {
+        for ((n, line) in lines.withIndex()) {
+            if (n > 0) append(if (lines[n - 1].endsWith("  ") || lines[n - 1].trimEnd().endsWith("\\")) "\n" else " ")
+            append(line.trim().removeSuffix("\\"))
+        }
+    }
+
+    private fun body(source: String) = look.text(if (look.oneui) 15f else 14f, "fg", inline(source)).apply {
+        setTextIsSelectable(true)
+        setLineSpacing(0f, if (look.oneui) 1.25f else 1.15f)
+    }
+
+    private fun list(items: List<Triple<Int, String, List<String>>>): View = with(look) {
+        val box = column()
+        val depth = mutableListOf<Int>()
+        val marks = items.map { (_, marker, _) -> text(14f, "fgMuted", if (marker[0].isDigit()) marker else "\u2022") }
+        val width = marks.maxOf { it.paint.measureText(it.text.toString()) }.toInt()
+        for ((n, item) in items.withIndex()) {
+            val (indent, _, lines) = item
+            while (depth.isNotEmpty() && depth.last() > indent) depth.removeAt(depth.lastIndex)
+            if (depth.isEmpty() || depth.last() < indent) depth.add(indent)
+            val mark = marks[n].apply { minWidth = width }
+            val row = strip(mark.after(16 * (depth.size - 1)), body(joined(lines)).grow().after(8)).apply { gravity = Gravity.TOP }
+            box.addView(row.below(if (n == 0) 0 else 4))
+        }
+        box
+    }
+
+    private fun cells(row: String): List<String> {
+        var source = row.trim().removePrefix("|")
+        if (source.endsWith("|") && !source.endsWith("\\|")) source = source.dropLast(1)
+        val out = mutableListOf<String>()
+        val cell = StringBuilder()
+        var code = false
+        var i = 0
+        while (i < source.length) {
+            val c = source[i]
+            when {
+                c == '\\' && source.getOrNull(i + 1) == '|' -> {
+                    cell.append('|')
+                    i++
+                }
+                c == '`' -> {
+                    code = !code
+                    cell.append(c)
+                }
+                c == '|' && !code -> {
+                    out.add(cell.toString().trim())
+                    cell.setLength(0)
+                }
+                else -> cell.append(c)
+            }
+            i++
+        }
+        out.add(cell.toString().trim())
+        return out
+    }
+
+    private fun table(rows: List<List<String>>, align: List<Int>): View = with(look) {
+        val rule = dp(1)
+        val grid = TableLayout(this@Main).apply {
+            setBackgroundColor(color("border"))
+            setPadding(rule, rule, 0, 0)
+            isStretchAllColumns = true
+        }
+        for ((r, cells) in rows.withIndex()) {
+            val row = TableRow(this@Main)
+            for ((c, gravity) in align.withIndex()) {
+                val cell = text(13f, "fg", inline(cells.getOrElse(c) { "" })).apply {
+                    maxWidth = dp(240)
+                    this.gravity = gravity or Gravity.TOP
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                    setLineSpacing(0f, 1.1f)
+                    setBackgroundColor(color(if (r == 0) "bgAlt" else "bgDim"))
+                    if (r == 0) setTypeface(face, Typeface.BOLD)
+                    setTextIsSelectable(true)
+                }
+                row.addView(cell, TableRow.LayoutParams(WRAP_CONTENT, MATCH_PARENT).apply { setMargins(0, 0, rule, rule) })
+            }
+            grid.addView(row)
+        }
+        HorizontalScrollView(this@Main).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            addView(grid)
+        }
+    }
+
+    private fun inline(source: String): CharSequence {
+        val out = SpannableStringBuilder()
+        var last = 0
+        for (match in INLINE.findAll(source)) {
+            out.append(source, last, match.range.first)
+            val (bold, quoted, plain, label, struck, star, under) = match.destructured
+            val code = quoted.ifEmpty { plain }
+            val start = out.length
+            val span: Any = when {
+                bold.isNotEmpty() -> StyleSpan(Typeface.BOLD).also { out.append(inline(bold)) }
+                code.isNotEmpty() -> ForegroundColorSpan(look.color("accent")).also { out.append(code) }
+                label.isNotEmpty() -> ForegroundColorSpan(look.color("accent")).also { out.append(inline(label)) }
+                struck.isNotEmpty() -> StrikethroughSpan().also { out.append(inline(struck)) }
+                else -> StyleSpan(Typeface.ITALIC).also { out.append(inline(star.ifEmpty { under })) }
+            }
+            out.setSpan(span, start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            last = match.range.last + 1
+        }
+        out.append(source, last, source.length)
+        return out
+    }
+
+    private fun sign(name: String) = when (name) {
+        "Bash" -> "terminal"
+        "Read" -> "file-text"
+        "Edit", "MultiEdit", "NotebookEdit" -> "file-pen"
+        "Write" -> "file-plus"
+        "Grep", "Glob" -> "search"
+        "WebFetch", "WebSearch" -> "globe"
+        "Agent", "Task" -> "bot"
+        "TodoWrite" -> "list-todo"
+        "AskUserQuestion" -> "sparkles"
+        else -> "wrench"
+    }
+
+    private fun tool(item: JSONObject): View = with(look) {
+        val mark = line(12f, "fgMuted", "...")
+        val name = item.optString("name")
+        val top = strip(
+            glyph(sign(name), "fgMuted", 16),
+            line(13f, "fgDim", name).apply { typeface = heavy }.after(10),
+            line(13f, "fgMuted", item.optString("head")).grow().after(8),
+            mark.after(8),
+        )
+        val detail = column().apply {
+            visibility = View.GONE
+            if (oneui) {
+                background = round(color("card"), 14)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            } else {
+                setPadding(0, dp(6), 0, 0)
+            }
+        }
+        val body = item.optString("body")
+        if (body.isNotEmpty()) detail.addView(text(12f, "fgDim", colored(body)).apply { typeface = mono; setTextIsSelectable(true) })
+        val result = text(12f, "fgMuted").apply {
+            typeface = mono
+            visibility = View.GONE
+            setTextIsSelectable(true)
+        }
+        detail.addView(result.below(6))
+        val shots = column()
+        val box = column(top, detail.below(6), shots).apply {
+            if (oneui) {
+                setPadding(dp(2), dp(6), dp(2), dp(6))
+            } else {
+                background = frame()
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+            }
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(if (oneui) 4 else 6) }
+        }
+        press(top, 0.98f) { detail.visibility = if (detail.visibility == View.GONE) View.VISIBLE else View.GONE }
+        tools[item.optString("ref")] = Tool(mark, detail, result, shots)
+        box
+    }
+
+    private fun attach(tool: Tool, item: JSONObject) {
+        val error = item.optBoolean("error")
+        tool.mark.text = look.say(if (error) "Failed" else if (look.oneui) "" else "Done")
+        tool.mark.setTextColor(look.color(if (error) "error" else "fgMuted"))
+        item.optJSONArray("images")?.let { ids ->
+            for (i in 0 until ids.length()) tool.shots.addView(with(look) { shot(ids.getString(i)).below(8) })
+        }
+        val text = item.optString("text").trimEnd()
+        if (text.isEmpty()) return
+        val lines = text.lines()
+        tool.result.text = if (lines.size > RESULT_LINES) lines.take(RESULT_LINES).joinToString("\n") + "\n(${lines.size - RESULT_LINES} more lines)" else text
+        tool.result.setTextColor(look.color(if (error) "error" else "fgMuted"))
+        tool.result.visibility = View.VISIBLE
+    }
+
+    private fun colored(body: String): CharSequence {
+        val out = SpannableStringBuilder()
+        for ((i, line) in body.lines().withIndex()) {
+            if (i > 0) out.append("\n")
+            val key = when {
+                line.startsWith("@@") -> "fgMuted"
+                line.startsWith("+") -> "success"
+                line.startsWith("-") -> "error"
+                else -> null
+            }
+            val start = out.length
+            out.append(line)
+            if (key != null) out.setSpan(ForegroundColorSpan(look.color(key)), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return out
+    }
+}

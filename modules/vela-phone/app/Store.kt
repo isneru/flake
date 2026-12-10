@@ -1,0 +1,154 @@
+package dev.neru.vela
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+data class Entry(val title: String, val url: String, val kind: String)
+
+class Store(private val context: Context) : SQLiteOpenHelper(context, "history.db", null, 1) {
+    private val prefs = context.getSharedPreferences("vela", Context.MODE_PRIVATE)
+    private val synced = File(context.filesDir, "sync.json")
+
+    var quickmarks: List<Pair<String, String>> = emptyList()
+        private set
+    var bookmarks: List<Pair<String, String>> = emptyList()
+        private set
+    var light: Set<String> = emptySet()
+        private set
+    var allowed: Set<String> = prefs.getStringSet("allowed", emptySet())!!.toSet()
+        private set
+
+    init {
+        load()
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE history (url TEXT PRIMARY KEY, title TEXT NOT NULL, atime INTEGER NOT NULL, visits INTEGER NOT NULL DEFAULT 1)")
+        db.execSQL("CREATE INDEX history_atime ON history (atime)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+
+    fun load() {
+        val data = runCatching { JSONObject(synced.readText()) }.getOrNull() ?: return
+        fun pairs(key: String) = data.optJSONArray(key)?.let { list ->
+            (0 until list.length()).mapNotNull { list.optJSONArray(it)?.let { p -> p.optString(0) to p.optString(1) } }
+        }.orEmpty()
+        quickmarks = pairs("quickmarks")
+        bookmarks = pairs("bookmarks")
+        light = data.optJSONArray("light")?.let { list -> (0 until list.length()).map(list::optString).toSet() }.orEmpty()
+    }
+
+    fun save(data: JSONObject) {
+        val tmp = File(synced.path + ".tmp")
+        tmp.writeText(data.toString())
+        tmp.renameTo(synced)
+        load()
+    }
+
+    private fun keep() {
+        fun pairs(list: List<Pair<String, String>>) = JSONArray(list.map { JSONArray(listOf(it.first, it.second)) })
+        save(JSONObject().put("quickmarks", pairs(quickmarks)).put("bookmarks", pairs(bookmarks)).put("light", JSONArray(light.toList())))
+    }
+
+    @Synchronized
+    private fun queue(change: JSONObject) {
+        prefs.edit().putString("pending", JSONArray(pending().map(JSONObject::toString) + change.toString()).toString()).apply()
+    }
+
+    fun pending(): List<JSONObject> = runCatching {
+        val list = JSONArray(prefs.getString("pending", "[]"))
+        (0 until list.length()).map { JSONObject(list.getString(it)) }
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    fun sent(count: Int) {
+        prefs.edit().putString("pending", JSONArray(pending().drop(count).map(JSONObject::toString)).toString()).apply()
+    }
+
+    fun bookmarked(url: String) = bookmarks.any { it.first == url }
+
+    fun toggleBookmark(url: String, title: String): Boolean {
+        val adding = !bookmarked(url)
+        bookmarks = bookmarks.filter { it.first != url } + if (adding) listOf(url to title) else emptyList()
+        keep()
+        queue(JSONObject().put("kind", "bookmark").put("op", if (adding) "add" else "remove").put("url", url).put("title", title))
+        return adding
+    }
+
+    fun setQuickmark(name: String, url: String) {
+        quickmarks = quickmarks.filter { it.first != name } + (name to url)
+        keep()
+        queue(JSONObject().put("kind", "quickmark").put("op", "add").put("name", name).put("url", url))
+    }
+
+    fun dropQuickmark(name: String) {
+        val url = mark(name) ?: return
+        quickmarks = quickmarks.filter { it.first != name }
+        keep()
+        queue(JSONObject().put("kind", "quickmark").put("op", "remove").put("name", name).put("url", url))
+    }
+
+    var stamp: Long
+        get() = prefs.getLong("adblock", 0)
+        set(value) = prefs.edit().putLong("adblock", value).apply()
+
+    var syncedAt: Long
+        get() = prefs.getLong("synced", 0)
+        set(value) = prefs.edit().putLong("synced", value).apply()
+
+    fun toggleAllowed(host: String) {
+        allowed = if (host in allowed) allowed - host else allowed + host
+        prefs.edit().putStringSet("allowed", allowed).apply()
+    }
+
+    fun mark(name: String) = quickmarks.firstOrNull { it.first == name }?.second
+
+    fun visit(url: String, title: String) {
+        if (!url.startsWith("http")) return
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("url", url)
+            put("title", title)
+            put("atime", System.currentTimeMillis() / 1000)
+        }
+        if (db.insertWithOnConflict("history", null, values, SQLiteDatabase.CONFLICT_IGNORE) == -1L) {
+            db.execSQL("UPDATE history SET title = CASE WHEN ? = '' THEN title ELSE ? END, atime = ?, visits = visits + 1 WHERE url = ?", arrayOf(title, title, values.getAsLong("atime"), url))
+        }
+    }
+
+    fun title(url: String, title: String) {
+        if (title.isBlank()) return
+        writableDatabase.execSQL("UPDATE history SET title = ? WHERE url = ?", arrayOf(title, url))
+    }
+
+    fun suggest(text: String, limit: Int = 8): List<Entry> {
+        val query = text.trim().lowercase()
+        val out = mutableListOf<Entry>()
+        val words = query.split(Regex("\\s+")).filter(String::isNotEmpty)
+        fun hits(vararg fields: String) = words.all { word -> fields.any { it.lowercase().contains(word) } }
+        quickmarks.filter { query.isEmpty() || it.first.startsWith(query) || hits(it.first, it.second) }
+            .forEach { out += Entry(it.first, it.second, "quickmark") }
+        bookmarks.filter { query.isNotEmpty() && hits(it.first, it.second) }.take(4)
+            .forEach { out += Entry(it.second.ifEmpty { it.first }, it.first, "bookmark") }
+        if (query.isNotEmpty()) {
+            val clause = words.joinToString(" AND ") { "(url LIKE ? OR title LIKE ?)" }
+            val args = words.flatMap { listOf("%$it%", "%$it%") }.toTypedArray()
+            readableDatabase.rawQuery("SELECT url, title FROM history WHERE $clause ORDER BY visits * 1.0 / (1 + (strftime('%s','now') - atime) / 86400.0) DESC LIMIT $limit", args).use {
+                while (it.moveToNext()) out += Entry(it.getString(1), it.getString(0), "history")
+            }
+        }
+        return out.distinctBy { it.url.trimEnd('/') }.take(limit + 4)
+    }
+
+    fun session(): JSONObject? = runCatching { JSONObject(prefs.getString("session", null)!!) }.getOrNull()
+
+    fun session(tabs: JSONArray, current: Int) {
+        prefs.edit().putString("session", JSONObject().put("tabs", tabs).put("current", current).toString()).apply()
+    }
+}

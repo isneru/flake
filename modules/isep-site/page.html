@@ -247,21 +247,109 @@
         padding: 0;
         list-style: none;
       }
-      .list li {
-        display: flex;
+      .list li,
+      .cols {
+        display: grid;
+        grid-template-columns: calc(1.6rem + var(--depth, 0) * 1.3rem) minmax(0, 1fr) 5rem 5.5rem 7rem 2.6rem;
         align-items: baseline;
-        gap: 1.5rem;
-        border-bottom: 1px solid var(--line);
+        column-gap: 0.75rem;
       }
-      .list li:hover {
+      .list [hidden],
+      .cols[hidden] {
+        display: none;
+      }
+      .list li:hover:not(:has(li:hover)) {
         background: var(--side);
       }
+      .list li:has(> .name:focus-visible) {
+        background: var(--raise);
+        box-shadow: inset 2px 0 var(--accent);
+      }
+      .list .name:focus-visible {
+        outline: 0;
+      }
+      .list .list {
+        grid-column: 1 / -1;
+      }
+      .cols {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        border-bottom: 1px solid var(--line);
+        background: var(--bg);
+      }
+      .cols button {
+        padding: 0.3rem 0;
+        border: 0;
+        border-radius: 0;
+        background: none;
+        color: var(--muted);
+        font: inherit;
+        font-size: 0.87rem;
+        text-align: right;
+        cursor: pointer;
+      }
+      .cols [data-sort="name"] {
+        text-align: left;
+      }
+      .cols button:hover,
+      .cols [aria-pressed="true"] {
+        color: var(--fg);
+      }
+      .cols [aria-pressed="true"]::after {
+        content: " \2191";
+        color: var(--accent);
+      }
+      .cols [data-dir="-1"]::after {
+        content: " \2193";
+      }
+      #here {
+        width: 12rem;
+        padding: 0.2rem 0.6rem;
+        border: 1px solid var(--line);
+        border-radius: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: inherit;
+        font-size: 0.87rem;
+      }
+      #here::placeholder {
+        color: var(--muted);
+      }
+      #here:focus {
+        border-color: var(--accent);
+      }
+      .twist {
+        justify-self: end;
+        padding: 0 0.25rem;
+        border: 0;
+        border-radius: 0;
+        background: none;
+        color: var(--muted);
+        font: 0.7rem/1 var(--mono), monospace;
+        cursor: pointer;
+      }
+      button.twist::before {
+        content: "\f054";
+      }
+      .open > .twist::before {
+        content: "\f078";
+      }
+      .twist:hover {
+        color: var(--accent);
+      }
+      .busy > .twist {
+        opacity: 0.4;
+      }
+      [data-items="0"] > .twist {
+        visibility: hidden;
+      }
       .name {
-        flex: 1;
         min-width: 0;
-        padding: 0.4rem 0.5rem;
+        padding: 0.4rem 0;
         color: var(--fg);
         overflow-wrap: anywhere;
+        scroll-margin: 3rem 0 1rem;
       }
       .name:hover {
         color: var(--accent);
@@ -306,15 +394,21 @@
       .name:is([href$=".html" i], [href$=".js" i], [href$=".ts" i], [href$=".sh" i], [href$=".sql" i], [href$=".json" i], [href$=".xml" i], [href$=".py" i], [href$=".java" i], [href$=".c" i])::before {
         content: "\f1c9";
       }
-      .size {
-        flex-shrink: 0;
+      .open > .name::before {
+        content: "\f07c";
+      }
+      .items,
+      .size,
+      .when {
         color: var(--muted);
         font-size: 0.87rem;
+        text-align: right;
+        white-space: nowrap;
       }
       .get {
-        flex-shrink: 0;
-        padding: 0.4rem 0.8rem;
+        padding: 0.4rem 0;
         color: var(--muted);
+        text-align: center;
       }
       .get:hover {
         background: var(--accent);
@@ -412,6 +506,613 @@
       }
       article blockquote > :last-child {
         margin-bottom: 0;
+      }
+      .co {
+        --c: var(--accent);
+        margin: 1.4rem 0;
+        border: 1px solid var(--line);
+        border-left: 4px solid var(--c);
+        background: var(--side);
+      }
+      article > .co:not(.co-vs, .co-cards) {
+        max-width: 80ch;
+      }
+      .co-def {
+        --c: var(--func);
+      }
+      .co-cards {
+        --c: var(--soft);
+      }
+      .co-warn {
+        --c: var(--warn);
+      }
+      .co-formula {
+        --c: var(--type);
+      }
+      .co-timeline {
+        --c: var(--string);
+      }
+      .co-q {
+        --c: var(--keyword);
+      }
+      .co-head {
+        display: flex;
+        align-items: baseline;
+        gap: 1ch;
+        padding: 0.45rem 1rem;
+        color: var(--c);
+        font-weight: 700;
+      }
+      .co-head > span {
+        min-width: 0;
+      }
+      .co-head::before {
+        content: "\f05a";
+        flex-shrink: 0;
+        font-family: var(--mono), monospace;
+        font-weight: 400;
+      }
+      .co-def > .co-head {
+        color: var(--fg);
+        font: 1.25rem/1.4 var(--mono), monospace;
+      }
+      .co-def > .co-head::before {
+        content: "\f02d";
+        color: var(--c);
+      }
+      .co-steps > .co-head::before {
+        content: "\f0cb";
+      }
+      .co-vs > .co-head::before {
+        content: "\f0db";
+      }
+      .co-cards > .co-head::before {
+        content: "\f009";
+      }
+      .co-warn > .co-head::before {
+        content: "\f071";
+      }
+      .co-formula > .co-head::before {
+        content: "\f1ec";
+      }
+      .co-timeline > .co-head::before {
+        content: "\f017";
+      }
+      .co-q > .co-head {
+        color: var(--fg);
+        cursor: pointer;
+        list-style: none;
+      }
+      .co-q > .co-head::-webkit-details-marker {
+        display: none;
+      }
+      .co-q > .co-head::before {
+        content: "\f059";
+        color: var(--c);
+      }
+      .co-q > .co-head::after {
+        content: "\f06e";
+        margin-left: auto;
+        color: var(--muted);
+        font-family: var(--mono), monospace;
+        font-weight: 400;
+      }
+      .co-q[open] > .co-head::after {
+        content: "\f070";
+      }
+      .co-q[open] > .co-head {
+        border-bottom: 1px dashed var(--line);
+      }
+      .co-body {
+        padding: 0.2rem 1rem 0.8rem;
+      }
+      .co-q > .co-body {
+        padding-top: 0.7rem;
+      }
+      .co-body > :first-child {
+        margin-top: 0;
+      }
+      .co-body > :last-child {
+        margin-bottom: 0;
+      }
+      .co-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.8rem;
+      }
+      .co-grid > :not(.co-cell) {
+        flex-basis: 100%;
+        margin: 0;
+      }
+      .co-cell {
+        --c: var(--func);
+        flex: 1 1 14rem;
+        min-width: 0;
+        padding: 0.6rem 0.9rem 0.7rem;
+        border-top: 3px solid var(--c);
+        background: var(--bg);
+      }
+      .co-cell:nth-of-type(4n + 2) {
+        --c: var(--keyword);
+      }
+      .co-cell:nth-of-type(4n + 3) {
+        --c: var(--string);
+      }
+      .co-cell:nth-of-type(4n + 4) {
+        --c: var(--number);
+      }
+      .co-cell > :last-child {
+        margin-bottom: 0;
+      }
+      .co-cell :is(ul, ol) {
+        padding-left: 1.2rem;
+      }
+      .co-cellhead {
+        margin-bottom: 0.4rem;
+        color: var(--c);
+        font: 700 1.05rem/1.4 var(--mono), monospace;
+      }
+      .co-steps > .co-body > ol {
+        margin: 0.4rem 0 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: step;
+      }
+      .co-steps > .co-body > ol > li {
+        position: relative;
+        min-height: 2.4rem;
+        padding: 0.15rem 0 0.9rem 2.7rem;
+        counter-increment: step;
+      }
+      .co-steps > .co-body > ol > li::before {
+        content: counter(step);
+        position: absolute;
+        top: 0;
+        left: 0;
+        display: grid;
+        place-items: center;
+        width: 1.9rem;
+        height: 1.9rem;
+        background: var(--c);
+        color: var(--bg);
+        font: 700 0.95rem/1 var(--mono), monospace;
+      }
+      .co-steps > .co-body > ol > li:not(:last-child)::after {
+        content: "";
+        position: absolute;
+        top: 1.9rem;
+        bottom: 0;
+        left: calc(0.95rem - 1px);
+        border-left: 2px solid var(--c);
+        opacity: 0.5;
+      }
+      .co-steps > .co-body > ol > li:last-child {
+        padding-bottom: 0;
+      }
+      .co-timeline > .co-body > ul {
+        margin: 0.5rem 0 0 0.45rem;
+        padding: 0 0 0 1.4rem;
+        border-left: 2px solid var(--c);
+        list-style: none;
+      }
+      .co-timeline > .co-body > ul > li {
+        position: relative;
+        padding-bottom: 0.8rem;
+      }
+      .co-timeline > .co-body > ul > li:last-child {
+        padding-bottom: 0;
+      }
+      .co-timeline > .co-body > ul > li::before {
+        content: "";
+        position: absolute;
+        top: 0.45rem;
+        left: calc(-1.4rem - 6px);
+        width: 10px;
+        height: 10px;
+        background: var(--c);
+      }
+      .co-timeline > .co-body > ul > li > :is(strong, code):first-child,
+      .co-timeline > .co-body > ul > li > p:first-child > :is(strong, code):first-child {
+        display: block;
+        color: var(--c);
+        font-family: var(--mono), monospace;
+      }
+      .katex-display {
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: thin;
+        scrollbar-color: var(--line) transparent;
+      }
+      .co-formula .katex-display {
+        margin: 0.6rem 0 0.9rem;
+        padding: 0.6rem 0;
+        background: var(--bg);
+      }
+      #review {
+        max-width: 80ch;
+      }
+      .rv-meta {
+        display: flex;
+        justify-content: space-between;
+        gap: 1.5rem;
+        color: var(--muted);
+        font-size: 0.87rem;
+      }
+      .rv-meta a {
+        color: var(--muted);
+        overflow-wrap: anywhere;
+      }
+      .rv-bar {
+        height: 3px;
+        margin: 0.5rem 0 1.5rem;
+        background: var(--line);
+      }
+      .rv-bar > i {
+        display: block;
+        height: 100%;
+        background: var(--keyword);
+        transition: width 0.2s;
+      }
+      .rv-card {
+        --c: var(--keyword);
+        border: 1px solid var(--line);
+        border-left: 4px solid var(--c);
+        background: var(--side);
+      }
+      .rv-q {
+        padding: 1.4rem 1.5rem;
+        font-size: 1.3rem;
+        line-height: 1.45;
+      }
+      .rv-a {
+        padding: 1.1rem 1.5rem 1.3rem;
+        border-top: 1px dashed var(--line);
+      }
+      .rv-a > :first-child {
+        margin-top: 0;
+      }
+      .rv-a > :last-child {
+        margin-bottom: 0;
+      }
+      .rv-acts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+        margin-top: 1rem;
+      }
+      .rv-acts button {
+        padding: 0.45rem 1rem;
+        border: 1px solid var(--line);
+        border-radius: 0;
+        background: none;
+        color: var(--soft);
+        font: inherit;
+        cursor: pointer;
+      }
+      .rv-acts button:hover {
+        border-color: var(--c, var(--accent));
+        color: var(--fg);
+      }
+      .rv-acts button small {
+        margin-left: 1ch;
+        color: var(--muted);
+        font-family: var(--mono), monospace;
+      }
+      .rv-acts [data-grade="0"] {
+        --c: var(--warn);
+      }
+      .rv-acts [data-grade="2"] {
+        --c: var(--string);
+      }
+      .rv-acts .main {
+        border-color: var(--keyword);
+        color: var(--fg);
+      }
+      .review::before {
+        content: "\f059";
+        margin-right: 1ch;
+      }
+      .ic {
+        margin-right: 0.2em;
+        color: var(--c, var(--accent));
+        font-family: var(--mono), monospace;
+        font-weight: 400;
+      }
+      mark {
+        padding: 0 0.2em;
+        background: color-mix(in srgb, var(--number) 30%, transparent);
+        color: var(--fg);
+      }
+      .cz {
+        padding: 0 0.15em;
+        border-bottom: 2px dotted var(--keyword);
+        background: color-mix(in srgb, var(--keyword) 12%, transparent);
+      }
+      .masked .cz:not(.shown) {
+        border-radius: 2px;
+        background: var(--keyword);
+        color: transparent;
+        cursor: pointer;
+        user-select: none;
+      }
+      .masked .cz:not(.shown) * {
+        visibility: hidden;
+      }
+      .cz-r {
+        fill: color-mix(in srgb, var(--keyword) 14%, transparent);
+        stroke: var(--keyword);
+        stroke-dasharray: 3 2;
+      }
+      .masked .cz-r:not(.shown) {
+        fill: var(--keyword);
+        stroke: none;
+        cursor: pointer;
+      }
+      .masked .cz-t:not(.shown) {
+        visibility: hidden;
+      }
+      .oc {
+        fill-opacity: 0.2 !important;
+        stroke-opacity: 0.5 !important;
+      }
+      .masked .oc:not(.shown) {
+        fill: var(--keyword) !important;
+        fill-opacity: 1 !important;
+        stroke: var(--keyword) !important;
+        stroke-opacity: 1 !important;
+        cursor: pointer;
+      }
+      figure.dg {
+        overflow-x: auto;
+        margin: 1.4rem 0;
+        text-align: center;
+      }
+      figure.dg[data-wait]:empty::before {
+        content: "A desenhar o diagrama…";
+        color: var(--muted);
+        font-size: 0.87rem;
+      }
+      figure.dg svg,
+      .mm,
+      .pl {
+        cursor: zoom-in;
+      }
+      .dg-err,
+      .pl-err {
+        color: var(--warn);
+        text-align: left;
+        white-space: pre-wrap;
+      }
+      button.save {
+        border-radius: 0;
+        background: none;
+        font: inherit;
+        font-size: 0.87rem;
+        cursor: pointer;
+      }
+      button.save[aria-pressed="true"] {
+        border-color: var(--keyword);
+        color: var(--keyword);
+      }
+      .test::before {
+        content: "\f06e";
+      }
+      .mm {
+        overflow-x: auto;
+        margin: 1.4rem 0;
+        padding: 0.4rem 0;
+        scrollbar-width: thin;
+      }
+      .mm-node {
+        display: flex;
+        align-items: center;
+      }
+      .mm-label {
+        flex: none;
+        max-width: 15rem;
+        padding: 0.3rem 0.7rem;
+        border: 1px solid var(--c, var(--muted));
+        background: color-mix(in srgb, var(--c, var(--muted)) 14%, var(--side));
+        line-height: 1.35;
+      }
+      .mm-label > :is(p, ul) {
+        margin: 0;
+      }
+      .mm-d0 > .mm-label {
+        border: 2px solid var(--fg);
+        background: var(--raise);
+        font: 1.15rem/1.35 var(--mono), monospace;
+      }
+      .mm-d1 > .mm-label {
+        font-weight: 700;
+      }
+      .mm-d3 > .mm-label {
+        padding: 0.15rem 0.4rem;
+        border-width: 0 0 1px;
+        background: none;
+        font-size: 0.93rem;
+      }
+      .mm-kids {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        margin-left: 1.25rem;
+      }
+      .mm-kids::before {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: -1.25rem;
+        width: 1.25rem;
+        border-top: 2px solid var(--c, var(--muted));
+      }
+      .mm-kids > .mm-node {
+        position: relative;
+        padding: 0.2rem 0 0.2rem 1.25rem;
+      }
+      .mm-kids > .mm-node::before,
+      .mm-kids > .mm-node::after {
+        content: "";
+        position: absolute;
+        left: 0;
+      }
+      .mm-kids > .mm-node::before {
+        top: 50%;
+        width: 1.25rem;
+        border-top: 2px solid var(--c, var(--muted));
+      }
+      .mm-kids > .mm-node::after {
+        top: 0;
+        bottom: 0;
+        border-left: 2px solid var(--c, var(--muted));
+      }
+      .mm-kids > .mm-node:first-child::after {
+        top: 50%;
+      }
+      .mm-kids > .mm-node:last-child::after {
+        bottom: 50%;
+      }
+      .mm-kids > .mm-node:only-child::after {
+        display: none;
+      }
+      .pl-fig {
+        max-width: 640px;
+        margin: 1.4rem 0;
+      }
+      .pl {
+        width: 100%;
+        height: auto;
+        font: 11px var(--mono), monospace;
+      }
+      .pl-grid {
+        stroke: var(--line);
+      }
+      .pl-axis {
+        stroke: var(--muted);
+        stroke-width: 1.5;
+      }
+      .pl-tick {
+        fill: var(--muted);
+      }
+      .pl-line {
+        fill: none;
+        stroke: var(--c);
+        stroke-width: 2.5;
+      }
+      .pl-shade {
+        fill: var(--func);
+        fill-opacity: 0.22;
+      }
+      .pl-pt,
+      .pl-ptl {
+        fill: var(--fg);
+      }
+      .pl-ptl {
+        font-size: 12px;
+      }
+      .pl-keys {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.3rem 1.2rem;
+        color: var(--soft);
+        font-size: 0.87rem;
+      }
+      .pl-keys span::before {
+        content: "";
+        display: inline-block;
+        width: 1.2em;
+        height: 3px;
+        margin-right: 0.5em;
+        vertical-align: middle;
+        background: var(--c);
+      }
+      .term {
+        text-decoration: underline dotted var(--func) 2px;
+        text-underline-offset: 0.2em;
+        cursor: help;
+      }
+      #termcard {
+        position: absolute;
+        z-index: 20;
+        padding: 0.4rem;
+        border: 1px solid var(--line);
+        background: var(--bg);
+        box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+        font-size: 0.93rem;
+      }
+      #termcard .co {
+        margin: 0;
+      }
+      #termcard > a {
+        display: block;
+        padding: 0.3rem 0.5rem 0;
+        color: var(--muted);
+        font-size: 0.8rem;
+      }
+      .rv-cloze {
+        font-size: 1.05rem;
+      }
+      .rv-q img,
+      .rv-q svg {
+        max-width: 100%;
+      }
+      .rv-heat {
+        margin-top: 2.5rem;
+      }
+      .rv-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem 1.2rem;
+        color: var(--muted);
+        font-size: 0.87rem;
+      }
+      .rv-legend span::before {
+        content: "";
+        display: inline-block;
+        width: 0.8rem;
+        height: 0.8rem;
+        margin-right: 0.5em;
+        vertical-align: -0.1em;
+        background: var(--s);
+      }
+      .rv-row {
+        display: grid;
+        grid-template-columns: minmax(8rem, 16rem) 3.5rem 1fr;
+        gap: 1rem;
+        align-items: center;
+        padding: 0.4rem 0;
+        border-top: 1px dashed var(--line);
+      }
+      .rv-row a {
+        color: var(--soft);
+        overflow-wrap: anywhere;
+      }
+      .rv-pct {
+        color: var(--muted);
+        font-family: var(--mono), monospace;
+        text-align: right;
+      }
+      .rv-cells {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px;
+      }
+      .rv-cells i {
+        width: 0.8rem;
+        height: 0.8rem;
+        background: var(--s);
+      }
+      .rv-new {
+        --s: var(--line);
+      }
+      .rv-due {
+        --s: var(--warn);
+      }
+      .rv-learning {
+        --s: var(--number);
+      }
+      .rv-known {
+        --s: var(--string);
       }
       article hr {
         margin: 2rem 0;
@@ -590,25 +1291,69 @@
           display: block;
         }
         aside {
-          position: static;
+          position: relative;
           height: auto;
+          padding: 0.9rem 0.75rem;
           border-right: 0;
           border-bottom: 1px solid var(--line);
         }
+        .home {
+          width: fit-content;
+          margin-bottom: 0;
+          line-height: 2.2rem;
+        }
         aside > details > summary {
+          position: absolute;
+          top: 0.9rem;
+          right: 1rem;
           display: block;
-          margin: 0 0.5rem;
-          color: var(--muted);
+          padding: 0 0.9rem;
+          border: 1px solid var(--line);
+          color: var(--soft);
+          line-height: 2.2rem;
+          list-style: none;
           cursor: pointer;
         }
-        aside > details[open] > summary {
-          margin-bottom: 0.75rem;
+        aside > details > summary::-webkit-details-marker {
+          display: none;
+        }
+        aside > details > summary::before {
+          content: "\f07b";
+          margin-right: 1ch;
+          color: var(--accent);
+        }
+        aside > details[open] > summary::before {
+          content: "\f07c";
+        }
+        aside > details[open] {
+          margin-top: 1rem;
+        }
+        #tree summary,
+        #tree a {
+          padding-block: 0.4rem;
         }
         main {
           padding: 1.5rem 1rem 3rem;
         }
-        .list li {
-          gap: 0.6rem;
+        .top {
+          flex-wrap: wrap;
+          row-gap: 0.9rem;
+        }
+        .save {
+          padding: 0.45rem 0.8rem;
+        }
+        .list li,
+        .cols {
+          grid-template-columns: calc(1.4rem + var(--depth, 0) * 1rem) minmax(0, 1fr) 4.5rem 2.6rem;
+          column-gap: 0.5rem;
+        }
+        .items,
+        .when,
+        .cols :is([data-sort="items"], [data-sort="time"]) {
+          display: none;
+        }
+        #here {
+          width: 8rem;
         }
       }
     </style>
@@ -637,6 +1382,12 @@
         <h1 class="path">not found</h1>
         {{- else if $dir}}
         <h1 class="path">{{template "path" $cur}}</h1>
+        <div class="acts">
+          <input id="here" type="search" placeholder="Filter  /" aria-label="Filter this folder" autocomplete="off" />
+          {{- if $cur}}
+          <a class="save review" href="{{html $here}}/?review">Review</a>
+          {{- end}}
+        </div>
         {{- else}}
         <nav class="path">{{template "path" $cur}}</nav>
         <div class="acts">
@@ -653,13 +1404,33 @@
       {{- $names := list}}
       {{- range sortAlpha $keyed}}{{$names = append $names (regexReplaceAll `^[^/]*/` . "")}}{{end}}
       {{- $shown := 0}}
+      <div class="cols">
+        <span></span><button type="button" data-sort="name">Name</button><button type="button" data-sort="items">Items</button><button type="button" data-sort="size">Size</button><button type="button" data-sort="time">Modified</button><span></span>
+      </div>
       <ul class="list">
         {{- range $names}}
         {{- if or (hasPrefix "." .) (eq . "node_modules")}}{{continue}}{{end}}
         {{- if and (not $cur) (ne . "lab") (not (fileExists (print "/" . "/materials")))}}{{continue}}{{end}}
-        {{- if (fileStat (print $cur "/" .)).IsDir}}
+        {{- $path := print $cur "/" .}}
+        {{- if (fileStat $path).IsDir}}
         {{- $shown = add $shown 1}}
-        <li><a class="name" href="{{html (print $here "/" (pathEscape .))}}/">{{html .}}</a></li>
+        {{- $items := 0}}{{$bytes := 0}}{{$newest := 0}}{{$level := list $path}}
+        {{- range until 64}}
+        {{- if not $level}}{{break}}{{end}}
+        {{- $next := list}}
+        {{- range $d := $level}}
+        {{- range listFiles $d}}
+        {{- if or (hasPrefix "." .) (eq . "node_modules")}}{{continue}}{{end}}
+        {{- if eq $d $path}}{{$items = add $items 1}}{{end}}
+        {{- $s := fileStat (print $d "/" .)}}
+        {{- if $s.IsDir}}{{$next = append $next (print $d "/" .)}}{{else}}{{$bytes = add $bytes $s.Size}}{{$newest = max $newest $s.ModTime.Unix}}{{end}}
+        {{- end}}
+        {{- end}}
+        {{- $level = $next}}
+        {{- end}}
+        <li class="dir" data-items="{{$items}}" data-size="{{$bytes}}" data-time="{{$newest}}">
+          <button class="twist" type="button" aria-label="Expand {{html .}}" aria-expanded="false"></button><a class="name" href="{{html (print $here "/" (pathEscape .))}}/">{{html .}}</a><span class="items">{{$items}} {{if eq $items 1}}item{{else}}items{{end}}</span><span class="size">{{humanize "size" (toString $bytes)}}</span><time class="when"{{if $newest}} datetime="{{date "2006-01-02" $newest}}">{{date "2 Jan 2006" $newest}}{{else}}>{{end}}</time><span></span>
+        </li>
         {{- end}}
         {{- end}}
         {{- range $names}}
@@ -669,8 +1440,8 @@
         {{- if not $file.IsDir}}
         {{- $shown = add $shown 1}}
         {{- $href := html (print $here "/" (pathEscape .))}}
-        <li>
-          <a class="name" href="{{$href}}">{{html .}}</a><span class="size">{{humanize "size" (toString $file.Size)}}</span><a class="get" href="{{$href}}?download" title="Download" aria-label="Download {{html .}}"></a>
+        <li data-size="{{$file.Size}}" data-time="{{$file.ModTime.Unix}}">
+          <span class="twist"></span><a class="name" href="{{$href}}">{{html .}}</a><span class="items"></span><span class="size">{{humanize "size" (toString $file.Size)}}</span><time class="when" datetime="{{date "2006-01-02" $file.ModTime}}">{{date "2 Jan 2006" $file.ModTime}}</time><a class="get" href="{{$href}}?download" title="Download" aria-label="Download {{html .}}"></a>
         </li>
         {{- end}}
         {{- end}}
@@ -697,6 +1468,9 @@
     <script src="/.site/tree.js"></script>
     {{- if $file}}
     <script type="module" src="/.site/note.js"></script>
+    {{- else if $dir}}
+    <script type="module" src="/.site/review.js"></script>
+    <script type="module" src="/.site/list.js"></script>
     {{- end}}
   </body>
 </html>

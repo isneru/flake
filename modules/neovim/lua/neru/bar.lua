@@ -34,6 +34,7 @@ local function refresh()
 	status = {
 		server = vim.v.servername,
 		mode = require("lualine.utils.mode").get_mode(),
+		file = vim.bo.buftype == "" and vim.fn.expand("%:t") or "",
 		branch = vim.b.gitsigns_head or vim.g.gitsigns_head or "",
 		diagnostics = vim.trim(s.diagnostics()),
 		search = vim.trim(s.search()),

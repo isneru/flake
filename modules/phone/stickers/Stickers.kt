@@ -218,10 +218,32 @@ fun cell(context: Context, look: Look, columns: Int) =
 
 class Main : Activity() {
     private var observer: ContentObserver? = null
+    private val missing = ArrayDeque<Pair<Pack, Boolean>>()
+    private val sent by lazy { getSharedPreferences("whatsapp", MODE_PRIVATE) }
+    private var current: Pair<Pack, Boolean>? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         observer = Look(this).follow { build() }
+        thread {
+            val packs = load(this).filter { it.stickers.size >= MIN_PACK }.map { it to inWhatsApp(this, it) }
+                .filter { (pack, added) -> !added || sent.getString(pack.id, null) != pack.version }
+            runOnUiThread {
+                missing.addAll(packs)
+                next()
+            }
+        }
+    }
+
+    private fun next() {
+        val next = missing.removeFirstOrNull() ?: return
+        current = next
+        if (enable(this, next.first) != null) missing.clear()
+    }
+
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        current?.let { (pack, added) -> if (added || result == RESULT_OK) sent.edit().putString(pack.id, pack.version).apply() }
+        next()
     }
 
     override fun onResume() {
@@ -241,7 +263,7 @@ class Main : Activity() {
     private fun build() = with(Look(this)) {
         val made = links(this@Main)
         val shipped = bundled(this@Main)
-        val link = field("paste a link")
+        val link = field(cap("paste a link"))
         val go = {
             make(link.text.toString())
             link.text.clear()
@@ -260,13 +282,18 @@ class Main : Activity() {
             button(glyph("clipboard-paste", "fgMuted", 18)) { paste() },
             button(glyph("arrow-right", "accent", 20)) { go() },
         ).apply {
-            background = frame()
+            background = if (oneui) pill("card") else frame()
             setPadding(dp(14), 0, dp(4), 0)
         }
         val checks = HashMap<String, ImageView>()
         val body = column(bar)
         fun section(title: String, packs: List<Pack>, empty: String?) {
-            body.addView(line(12f, "fgMuted", title).below(18).apply { setPadding(dp(2), 0, 0, dp(8)) })
+            body.addView(
+                line(if (oneui) 14f else 12f, "fgMuted", cap(title)).below(if (oneui) 24 else 18).apply {
+                    if (oneui) typeface = heavy
+                    setPadding(dp(if (oneui) 18 else 2), 0, 0, dp(if (oneui) 10 else 8))
+                },
+            )
             if (packs.isEmpty() && empty != null) body.addView(tile(text(13f, "fgMuted", empty)))
             packs.chunked(2).forEach { pair ->
                 val row = LinearLayout(this@Main).apply {
@@ -276,7 +303,12 @@ class Main : Activity() {
                 pair.forEachIndexed { i, pack ->
                     val tray = ImageView(this@Main).apply {
                         layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-                        setBackgroundColor(color("bgAlt"))
+                        if (oneui) {
+                            background = pill("bgAlt").apply { cornerRadius = dp(12).toFloat() }
+                            clipToOutline = true
+                        } else {
+                            setBackgroundColor(color("bgAlt"))
+                        }
                         setPadding(dp(4), dp(4), dp(4), dp(4))
                         runCatching { ImageDecoder.decodeBitmap(source(this@Main, pack, "tray.png")) }.getOrNull()?.let(::setImageBitmap)
                     }
@@ -284,7 +316,7 @@ class Main : Activity() {
                     val detail = if (count < MIN_PACK) "$count of $MIN_PACK, ${MIN_PACK - count} to go" else "$count stickers"
                     val check = glyph("circle-check", "accent", 14).apply { visibility = View.INVISIBLE }
                     checks[pack.id] = check
-                    val card = press(tile(strip(tray, column(strip(line(15f, "fg", pack.name).grow(), check.after(6)), line(12f, "fgMuted", detail)).grow().after(12))), 0.97f) {
+                    val card = press(tile(strip(tray, column(strip(line(15f, "fg", pack.name).apply { typeface = heavy }.grow(), check.after(6)), line(12f, "fgMuted", detail)).grow().after(12))), 0.97f) {
                         startActivity(Intent(this@Main, Browse::class.java).putExtra("pack", pack.id))
                     }
                     row.addView(card, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(8) })
@@ -293,10 +325,10 @@ class Main : Activity() {
                 body.addView(row)
             }
         }
-        section("made on the phone", made, "share a link to Make sticker, or paste one above")
+        section("made on the phone", made, cap("share a link to Make sticker, or paste one above"))
         if (shipped.isNotEmpty()) section("from the laptop", shipped, null)
         val total = (made + shipped).sumOf { it.stickers.size }
-        show(surface("stickers", null, scroll(body), line(12f, "fgMuted", "$total stickers")))
+        show(surface("stickers", null, scroll(body), line(12f, "fgMuted", "$total stickers").apply { if (oneui) setPadding(0, 0, dp(12), 0) }))
         for (i in 0 until body.childCount) rise(body.getChildAt(i), i)
         thread {
             val added = (made + shipped).filter { it.stickers.size >= MIN_PACK && inWhatsApp(this@Main, it) }.map { it.id }
@@ -319,8 +351,8 @@ class Browse : Activity() {
         with(look) {
             status = text(13f, "fgMuted").apply { setPadding(dp(2), 0, dp(2), dp(8)) }
             badge = glyph("plus", "accent", 16)
-            label = text(14f, "accent", "whatsapp").after(6)
-            val action = press(strip(badge, label).apply { setPadding(dp(12), dp(10), dp(4), dp(10)) }, 0.9f) {
+            label = text(14f, "accent", if (oneui) "WhatsApp" else "whatsapp").after(6)
+            val action = press(strip(badge, label).apply { if (oneui) { setPadding(dp(14), dp(8), dp(16), dp(8)); background = pill("accent").apply { setColor(fill("accent", 0x26)) } } else setPadding(dp(12), dp(10), dp(4), dp(10)) }, 0.9f) {
                 enable(this@Browse, pack)?.let(::say)
             }
             if (pack.stickers.size < MIN_PACK) {
@@ -344,12 +376,12 @@ class Browse : Activity() {
 
     private fun say(text: String) {
         status.visibility = View.VISIBLE
-        status.text = text
+        status.text = look.cap(text)
     }
 
     private fun added() {
         look.mark(badge, "circle-check", "accent")
-        label.text = "added"
+        label.text = look.cap("added")
     }
 
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
@@ -385,9 +417,10 @@ class Share : Activity() {
             status = line(14f, "fg")
             size = cell(this@Share, this, 3)
             grid = GridLayout(this@Share).apply { columnCount = 3 }
-            add = text(15f, "accent", "add").apply {
+            add = text(15f, if (oneui) "bgDim" else "accent", cap("add")).apply {
                 gravity = android.view.Gravity.CENTER
-                background = frame()
+                background = if (oneui) pill("accent") else frame()
+                if (oneui) typeface = heavy
                 setPadding(dp(14), dp(14), dp(14), dp(14))
                 visibility = View.GONE
                 alpha = 0.4f
@@ -395,7 +428,7 @@ class Share : Activity() {
             }
             press(add, 0.97f) { keep(chosen.sortedBy { received.indexOf(it) }) }
             val head = tile(strip(state, status.grow().after(10)), line(12f, "fgMuted", url ?: "").apply { ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }.below(6))
-            show(surface("make sticker", "x", scroll(column(head, grid.below(4), add.below(8)))))
+            show(surface("make sticker", "x", scroll(column(head, grid.below(4), add.below(if (oneui) 16 else 8)))))
             rise(head, 0)
         }
         incoming = File(cacheDir, "incoming").apply {
@@ -410,7 +443,7 @@ class Share : Activity() {
     }
 
     private fun say(text: String, icon: String = "sticker", key: String = "accent", working: Boolean = false) {
-        status.text = text
+        status.text = look.cap(text)
         look.mark(state, icon, key)
         look.busy(state, working)
     }
@@ -497,7 +530,7 @@ class Share : Activity() {
             view.background = if (file in chosen) marked() else frame()
             add.isEnabled = chosen.isNotEmpty()
             add.alpha = if (chosen.isEmpty()) 0.4f else 1f
-            add.text = if (chosen.isEmpty()) "add" else "add ${chosen.size}"
+            add.text = cap(if (chosen.isEmpty()) "add" else "add ${chosen.size}")
         }
         grid.addView(view)
         rise(view, 0)

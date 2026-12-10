@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Bluetooth
 import Quickshell.Io
 
 Singleton {
@@ -9,6 +10,10 @@ Singleton {
     property var mouse: null
     property var headset: null
     property bool mouseAsleep: false
+    readonly property var earbuds: {
+        const d = Bluetooth.devices.values.find(x => x.connected && x.batteryAvailable && x.icon.startsWith("audio-"));
+        return d ? { level: Math.round(d.battery * 100), charging: false, asleep: false } : null;
+    }
 
     function parse(text, prev) {
         const [level, charging] = text.trim().split(" ");

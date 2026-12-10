@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Register, ThemeKey } from 'claude-code'
+import type { EngineInterface, Register, ThemeKey } from 'claude-code'
 
 import type { Measure, RateLimit, Tokens } from '../types'
 
@@ -24,16 +24,23 @@ export const count = (n: number): string => {
 const limit = (m: Measure | null, kind: string): RateLimit | undefined =>
   m?.rateLimits.find(l => l.kind === kind)
 
+async function publish($: EngineInterface, rateLimits: RateLimit[]) {
+  const runtime = await $.env.get('XDG_RUNTIME_DIR')
+  if (runtime && rateLimits.length > 0) await $.fs.write(`${runtime}/claude-usage.json`, JSON.stringify({ rateLimits })).catch(() => undefined)
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     const { context, rateLimits } = await $.session.usage()
     await update($, measure, () => ({ context: { tokens: context.tokens, window: context.window, percent: context.percent }, rateLimits }))
+    await publish($, rateLimits)
     return result
   })
 
   on('session.measure', async ($, e, next) => {
     await update($, measure, () => ({ context: { tokens: e.context.tokens, window: e.context.window, percent: e.context.percent }, rateLimits: e.rateLimits }))
+    await publish($, e.rateLimits)
     return next(e)
   })
 

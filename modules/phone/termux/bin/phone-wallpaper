@@ -2,7 +2,12 @@
 case "$SSH_ORIGINAL_COMMAND" in
   theme) am broadcast -n dev.neru.bare/.ThemeReceiver --es theme "$(cat)" >/dev/null && echo ok ;;
   termux) mkdir -p "$HOME/.termux" && cat >"$HOME/.termux/colors.properties" && termux-reload-settings && echo ok ;;
-  apk) f="$HOME/.cache/bare.apk" && mkdir -p "${f%/*}" && cat >"$f" && termux-open --content-type application/vnd.android.package-archive "$f" && echo ok ;;
+  apk) d="$HOME/.cache/apk" && mkdir -p "$d" && find "$d" -name '*.apk' -mmin +60 -delete && f="$d/$(date +%s%N).apk" && cat >"$f" && termux-open --content-type application/vnd.android.package-archive "$f" && echo ok ;;
+  sessions) am broadcast -f 0x10000000 -n dev.neru.sessions/.Ping --es note "$(cat)" >/dev/null && echo ok ;;
+  vela) am broadcast -n dev.neru.vela/.Incoming --es tab "$(cat)" >/dev/null && echo ok ;;
+  shots) d=/storage/emulated/0/DCIM/Screenshots && { [ -d "$d" ] || d=/storage/emulated/0/Pictures/Screenshots; } && cd "$d" && ls -t | head -n 3 | tar -cf - -T - ;;
+  clip) termux-clipboard-set && echo ok ;;
+  approve) am broadcast -n dev.neru.bare/.ApproveReceiver --es request "$(cat)" >/dev/null && echo ok ;;
   font) mkdir -p "$HOME/.termux" && cat >"$HOME/.termux/font.ttf" && termux-reload-settings && echo ok ;;
   *) f="$HOME/.wallpaper.jpg"; cat >"$f" && termux-wallpaper -f "$f" && termux-wallpaper -l -f "$f" ;;
 esac

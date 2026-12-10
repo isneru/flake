@@ -1,0 +1,3 @@
+module qs.deadlines.data
+
+singleton Board 1.0 Board.qml

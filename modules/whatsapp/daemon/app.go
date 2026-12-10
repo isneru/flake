@@ -109,6 +109,7 @@ func open(ctx context.Context) *App {
 		die("message store: %v", err)
 	}
 	db.Exec(`ALTER TABLE messages ADD COLUMN mentions TEXT NOT NULL DEFAULT ''`)
+	db.Exec(`ALTER TABLE chats ADD COLUMN read_ts INTEGER NOT NULL DEFAULT 0`)
 	app := &App{
 		cli:      whatsmeow.NewClient(device, waLog.Stdout("client", "WARN", true)),
 		db:       db,
@@ -196,12 +197,12 @@ func (a *App) handle(evt any) {
 		a.receipt(ctx, e)
 	case *events.MarkChatAsRead:
 		chat := a.normalize(ctx, e.JID)
-		unread := 0
-		if !e.Action.GetRead() {
-			unread = 1
+		if e.Action.GetRead() {
+			a.readUpTo(chat.String(), e.Timestamp.Unix())
+		} else {
+			a.db.Exec(`UPDATE chats SET unread = 1 WHERE jid = ?`, chat.String())
+			a.touch()
 		}
-		a.db.Exec(`UPDATE chats SET unread = ? WHERE jid = ?`, unread, chat.String())
-		a.touch()
 	case *events.Mute, *events.Archive, *events.Pin, *events.Contact, *events.PushName:
 		a.touch()
 	case *events.GroupInfo:
@@ -380,8 +381,10 @@ func (a *App) message(ctx context.Context, e *events.Message, live bool) {
 	a.upsertChat(chat.String(), "", ts)
 	if added, _ := res.RowsAffected(); added == 1 && live {
 		if !e.Info.IsFromMe {
-			a.db.Exec(`UPDATE chats SET unread = unread + 1 WHERE jid = ?`, chat.String())
-			a.alert(ctx, chat, sender, summary(m.kind, named(m.text, mentions, a.nameFor(ctx)), m.name))
+			res, _ := a.db.Exec(`UPDATE chats SET unread = unread + 1 WHERE jid = ? AND read_ts < ?`, chat.String(), ts)
+			if n, _ := res.RowsAffected(); n == 1 {
+				a.alert(ctx, chat, sender, summary(m.kind, named(m.text, mentions, a.nameFor(ctx)), m.name))
+			}
 		}
 		if m.kind == "sticker" && m.size < 4<<20 {
 			go a.fetch(context.Background(), chat.String(), e.Info.ID)
@@ -451,6 +454,18 @@ func (a *App) history(ctx context.Context, e *events.HistorySync) {
 }
 
 func (a *App) receipt(ctx context.Context, e *events.Receipt) {
+	chat := a.normalize(ctx, e.Chat).String()
+	if e.IsFromMe && (e.Type == types.ReceiptTypeRead || e.Type == types.ReceiptTypeReadSelf) {
+		ts := e.Timestamp.Unix()
+		for _, id := range e.MessageIDs {
+			var at int64
+			if a.db.QueryRow(`SELECT ts FROM messages WHERE chat = ? AND id = ?`, chat, id).Scan(&at) == nil {
+				ts = max(ts, at)
+			}
+		}
+		a.readUpTo(chat, ts)
+		return
+	}
 	status := ""
 	switch e.Type {
 	case types.ReceiptTypeDelivered:
@@ -460,11 +475,18 @@ func (a *App) receipt(ctx context.Context, e *events.Receipt) {
 	default:
 		return
 	}
-	chat := a.normalize(ctx, e.Chat).String()
 	for _, id := range e.MessageIDs {
 		a.db.Exec(`UPDATE messages SET status = ? WHERE chat = ? AND id = ? AND from_me = 1 AND status != 'read'`, status, chat, id)
 	}
 	a.touch(chat)
+}
+
+func (a *App) readUpTo(chat string, ts int64) {
+	a.db.Exec(`UPDATE chats SET read_ts = max(read_ts, ?) WHERE jid = ?`, ts, chat)
+	a.db.Exec(`UPDATE chats SET unread = (SELECT count(*) FROM messages
+		WHERE messages.chat = chats.jid AND from_me = 0 AND messages.ts > chats.read_ts)
+		WHERE jid = ?`, chat)
+	a.touch()
 }
 
 func (a *App) muted(ctx context.Context, chat types.JID) bool {
@@ -498,15 +520,20 @@ func (a *App) summarize(ctx context.Context) {
 	a.missed = map[string]int{}
 	a.offline = false
 	a.mu.Unlock()
-	if len(missed) == 0 {
-		return
-	}
 	total := 0
 	names := []string{}
 	for chat, n := range missed {
+		var unread int
+		a.db.QueryRow(`SELECT unread FROM chats WHERE jid = ?`, chat).Scan(&unread)
+		if n = min(n, unread); n == 0 {
+			continue
+		}
 		total += n
 		jid, _ := types.ParseJID(chat)
 		names = append(names, a.nameOf(ctx, jid))
+	}
+	if total == 0 {
+		return
 	}
 	notify(fmt.Sprintf("%d new messages", total), strings.Join(names, ", "))
 }

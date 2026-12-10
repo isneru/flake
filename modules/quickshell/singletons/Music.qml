@@ -20,18 +20,19 @@ Singleton {
     property bool down: false
     property int seq: 0
     property var pending: ({})
+    property Socket sock: null
 
-    readonly property bool ready: sock.connected
+    readonly property bool ready: root.sock?.connected ?? false
     readonly property var current: root.pos >= 0 ? (root.queue[root.pos] ?? null) : null
 
     function send(cmd, args, done) {
-        if (!sock.connected)
+        if (!root.ready)
             return false;
         const id = ++root.seq;
         if (done)
             root.pending[id] = done;
-        sock.write(JSON.stringify(Object.assign({ id: id, cmd: cmd }, args ?? {})) + "\n");
-        sock.flush();
+        root.sock.write(JSON.stringify(Object.assign({ id: id, cmd: cmd }, args ?? {})) + "\n");
+        root.sock.flush();
         return true;
     }
 
@@ -55,7 +56,7 @@ Singleton {
     }
 
     function refresh() {
-        if (!sock.connected)
+        if (!root.ready)
             return root.reconnect();
         if (root.loading || (root.home.length && Date.now() - root.homeAt < 600000))
             return;
@@ -69,8 +70,8 @@ Singleton {
     }
 
     function reconnect() {
-        sock.connected = false;
-        sock.connected = true;
+        root.sock?.destroy();
+        root.sock = link.createObject(root);
     }
 
     function search(q) {
@@ -120,28 +121,33 @@ Singleton {
         }
     }
 
-    Socket {
-        id: sock
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ytm/ctl.sock"
-        connected: true
-        parser: SplitParser {
-            onRead: line => root.receive(line)
-        }
-        onConnectionStateChanged: {
-            if (connected) {
-                root.down = false;
-                root.refresh();
-                return;
+    Component.onCompleted: root.reconnect()
+
+    Component {
+        id: link
+
+        Socket {
+            path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ytm/ctl.sock"
+            connected: true
+            parser: SplitParser {
+                onRead: line => root.receive(line)
             }
-            root.pending = {};
-            root.loading = false;
-            root.homeAt = 0;
-            root.down = true;
-            retry.start();
-        }
-        onError: {
-            root.down = true;
-            retry.start();
+            onConnectionStateChanged: {
+                if (connected) {
+                    root.down = false;
+                    Qt.callLater(root.refresh);
+                    return;
+                }
+                root.pending = {};
+                root.loading = false;
+                root.homeAt = 0;
+                root.down = true;
+                retry.start();
+            }
+            onError: {
+                root.down = true;
+                retry.start();
+            }
         }
     }
 

@@ -261,6 +261,16 @@ class Store:
         self.session = None
         self.out = None
         self.recent = []
+        self.known = {}
+        self.known_path = None
+
+    def load_known(self, path: Path):
+        self.known_path = path
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            data = {}
+        self.known = data if isinstance(data, dict) else {}
 
     def touch(self):
         self.dirty.set()
@@ -278,6 +288,18 @@ class Store:
                 "protocol": "http" if msg.get("protocol") == "http" else "https",
                 "seen": time.time(),
             }
+            addr = {k: self.peers[fp][k] for k in ("alias", "ip", "port", "protocol")}
+            save = None
+            if self.known.get(fp) != addr:
+                self.known.pop(fp, None)
+                self.known[fp] = addr
+                while len(self.known) > 16:
+                    self.known.pop(next(iter(self.known)))
+                save = json.dumps(self.known)
+        if save is not None and self.known_path is not None:
+            tmp = self.known_path.with_suffix(".tmp")
+            tmp.write_text(save)
+            tmp.replace(self.known_path)
         self.touch()
 
     def peer_by(self, key):
@@ -376,12 +398,15 @@ class Store:
             warn("state write failed:", e)
 
 
-def default_iface_ip():
+def default_net():
+    """The default route's (interface, index, address), or None."""
     try:
         for line in Path("/proc/net/route").read_text().splitlines()[1:]:
             f = line.split()
             if len(f) > 2 and f[1] == "00000000":
-                return iface_ip(f[0])
+                ip = iface_ip(f[0])
+                if ip:
+                    return f[0], socket.if_nametoindex(f[0]), ip
     except OSError:
         pass
     return None
@@ -408,23 +433,24 @@ def make_udp():
     except OSError:
         pass
     s.bind(("", CFG.port))
-    for local in (default_iface_ip(), "0.0.0.0"):
-        if not local:
-            continue
-        try:
-            s.setsockopt(
-                socket.IPPROTO_IP,
-                socket.IP_ADD_MEMBERSHIP,
-                struct.pack("4s4s", socket.inet_aton(GROUP), socket.inet_aton(local)),
-            )
-        except OSError as e:
-            log("membership", local, "failed:", e)
-    ip = default_iface_ip()
-    if ip:
-        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
     s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 4)
     s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
     return s
+
+
+def join(sock, ip):
+    try:
+        sock.setsockopt(
+            socket.IPPROTO_IP,
+            socket.IP_ADD_MEMBERSHIP,
+            struct.pack("4s4s", socket.inet_aton(GROUP), socket.inet_aton(ip)),
+        )
+    except OSError as e:
+        log("membership", ip, "failed:", e)
+    try:
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
+    except OSError as e:
+        log("multicast interface", ip, "failed:", e)
 
 
 def client(ip, port, https, timeout):
@@ -447,13 +473,25 @@ def announce(sock, flag=True):
 UDP = None
 
 
-def announce_loop(sock):
-    for _ in range(3):
-        announce(sock)
-        time.sleep(5)
+def network_loop(sock):
+    current, burst, due = None, 0, 0.0
     while True:
-        announce(sock)
-        time.sleep(60)
+        net = default_net()
+        if net != current:
+            current = net
+            log("network", net)
+            if net:
+                join(sock, net[2])
+            with STORE.lock:
+                STORE.peers = {}
+            STORE.touch()
+            burst, due = 3, 0.0
+        now = time.monotonic()
+        if net and now >= due:
+            announce(sock)
+            burst = max(burst - 1, 0)
+            due = now + (5 if burst else 60)
+        time.sleep(2)
 
 
 def listen_loop(sock):
@@ -1009,12 +1047,48 @@ def _cmd_send(cmd):
     threading.Thread(target=target, args=args, daemon=True).start()
 
 
+def probe(addr):
+    """Register with a remembered address, so a device that is not announcing answers."""
+    try:
+        c = client(addr["ip"], int(addr["port"]), addr.get("protocol") != "http", 3)
+        c.request(
+            "POST",
+            "/api/localsend/v2/register",
+            json.dumps(info_payload()).encode(),
+            {"Content-Type": "application/json"},
+        )
+        r = c.getresponse()
+        raw = r.read()
+        c.close()
+        msg = json.loads(raw) if r.status == 200 else None
+    except Exception as e:
+        return log("wake", addr.get("ip"), "failed:", e)
+    if isinstance(msg, dict) and msg.get("fingerprint") not in (
+        None,
+        IDENT.fingerprint,
+    ):
+        STORE.see_peer(msg, addr["ip"])
+
+
+def _cmd_wake(_cmd):
+    if UDP is not None:
+        announce(UDP)
+    now = time.time()
+    with STORE.lock:
+        quiet = [
+            a
+            for fp, a in STORE.known.items()
+            if now - STORE.peers.get(fp, {}).get("seen", 0) > 60
+        ]
+    for a in quiet:
+        threading.Thread(target=probe, args=(a,), daemon=True).start()
+
+
 def _cmd_scan(_cmd):
     with STORE.lock:
         STORE.peers = {}
     STORE.touch()
-    if UDP is not None:
-        announce(UDP)
+    _cmd_wake(_cmd)
 
 
 CONTROL_COMMANDS = {
@@ -1023,6 +1097,7 @@ CONTROL_COMMANDS = {
     "cancel": _cmd_cancel,
     "send": _cmd_send,
     "scan": _cmd_scan,
+    "wake": _cmd_wake,
     "ping": lambda _c: STORE.touch(),
 }
 
@@ -1084,6 +1159,7 @@ def main():
     run = runtime_dir()
     state, fifo = run / "state.json", run / "control"
     STORE = Store(state)
+    STORE.load_known(home / "bare-localsend" / "known.json")
 
     if not fifo.exists():
         os.mkfifo(fifo, 0o600)
@@ -1117,7 +1193,7 @@ def main():
     udp = make_udp()
     UDP = udp
     threading.Thread(target=listen_loop, args=(udp,), daemon=True).start()
-    threading.Thread(target=announce_loop, args=(udp,), daemon=True).start()
+    threading.Thread(target=network_loop, args=(udp,), daemon=True).start()
 
     warn(
         f"bare-localsend: {CFG.alias} on {CFG.port} "

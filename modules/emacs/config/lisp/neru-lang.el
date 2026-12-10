@@ -15,6 +15,9 @@
                  ("\\.tsx\\'" . tsx-ts-mode)
                  ("\\.ts\\'" . typescript-ts-mode)
                   ("Dockerfile\\'" . dockerfile-ts-mode)
+                 ("\\(?:\\`\\|/\\)[Jj]ustfile\\'" . just-ts-mode)
+                 ("\\.just\\'" . just-ts-mode)
+                 ("\\.qml\\'" . qml-mode)
                  ("\\.md\\'" . gfm-mode)))
   (add-to-list 'auto-mode-alist entry))
 
@@ -31,6 +34,7 @@
       eglot-extend-to-xref t
       eglot-events-buffer-config '(:size 0 :format full)
       eglot-ignored-server-capabilities '(:documentOnTypeFormattingProvider :semanticTokensProvider)
+      eglot-code-action-indications nil
       eldoc-echo-area-use-multiline-p nil
       eldoc-box-max-pixel-width 640
       flymake-fringe-indicator-position nil
@@ -52,7 +56,7 @@
          `((nix-ts-mode . ("nixd"))
            ((python-ts-mode python-mode) . ,(neru-rass '("pyright-langserver" "--stdio") '("ruff" "server")))
            ((js-ts-mode typescript-ts-mode tsx-ts-mode) . ,(neru-rass '("vtsls" "--stdio") neru-tailwind))
-           ((html-ts-mode html-mode mhtml-mode) . ,(neru-rass '("vscode-html-language-server" "--stdio") neru-tailwind))
+           ((html-ts-mode mhtml-ts-mode html-mode mhtml-mode) . ,(neru-rass '("vscode-html-language-server" "--stdio") neru-tailwind))
            ((css-ts-mode css-mode) . ,(neru-rass '("vscode-css-language-server" "--stdio") neru-tailwind))
            (astro-ts-mode . ,(append (neru-rass '("astro-ls" "--stdio") neru-tailwind) neru-tsdk-options))
            (svelte-mode . ,(neru-rass '("svelteserver" "--stdio") neru-tailwind))
@@ -74,11 +78,25 @@
                                      :enableForWorkspaceTypeScriptVersions t)]))))
 
 (dolist (hook '(python-ts-mode-hook c-ts-mode-hook c++-ts-mode-hook go-ts-mode-hook rust-ts-mode-hook
-                lua-ts-mode-hook nix-ts-mode-hook java-ts-mode-hook css-ts-mode-hook html-ts-mode-hook
+                lua-ts-mode-hook nix-ts-mode-hook java-ts-mode-hook css-ts-mode-hook html-ts-mode-hook mhtml-ts-mode-hook
                 js-ts-mode-hook typescript-ts-mode-hook tsx-ts-mode-hook json-ts-mode-hook bash-ts-mode-hook
                 yaml-ts-mode-hook toml-ts-mode-hook gfm-mode-hook markdown-mode-hook LaTeX-mode-hook
                 typst-ts-mode-hook astro-ts-mode-hook svelte-mode-hook prisma-ts-mode-hook neru-vue-mode-hook))
   (add-hook hook #'eglot-ensure))
+
+(defun neru-tag-rules (language queries)
+  (setq-local treesit-font-lock-settings
+              (append treesit-font-lock-settings
+                      (treesit-font-lock-rules :language language :override t :feature 'definition queries)))
+  (treesit-font-lock-recompute-features))
+
+(defun neru-html-tags ()
+  (neru-tag-rules 'html '((tag_name) @neru-tag-face
+                          (attribute_name) @neru-attribute-face
+                          ["<" ">" "</" "/>"] @neru-tag-delimiter-face)))
+
+(add-hook 'html-ts-mode-hook #'neru-html-tags)
+(add-hook 'mhtml-ts-mode-hook #'neru-html-tags)
 
 (with-eval-after-load 'flymake
   (keymap-set flymake-mode-map "M-n" #'flymake-goto-next-error)

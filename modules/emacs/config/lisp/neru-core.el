@@ -10,6 +10,7 @@
       make-backup-files nil
       auto-save-default nil
       create-lockfiles nil
+      auto-save-list-file-prefix nil
       ring-bell-function #'ignore
       confirm-kill-processes nil
       kill-buffer-query-functions (delq 'process-kill-buffer-query-function kill-buffer-query-functions)
@@ -26,6 +27,7 @@
       auto-window-vscroll nil
       split-width-threshold 120
       eldoc-idle-delay 0.2
+      message-truncate-lines t
       select-enable-clipboard t
       save-interprogram-paste-before-kill t
       undo-limit (* 64 1024 1024))
@@ -43,12 +45,29 @@
 (electric-pair-mode 1)
 (pixel-scroll-precision-mode 1)
 
+(defun neru-scroll-margin-top (&rest _)
+  (when (> scroll-margin 0)
+    (let ((top (save-excursion (goto-char (window-start)) (vertical-motion (1+ scroll-margin)) (point))))
+      (when (< (point) top) (goto-char (min top (point-max)))))))
+
+(defun neru-scroll-margin-bottom (&rest _)
+  (when (> scroll-margin 0)
+    (let ((bottom (save-excursion (goto-char (window-end nil t)) (vertical-motion (- (+ 2 scroll-margin))) (point))))
+      (when (> (point) bottom) (goto-char (max bottom (point-min)))))))
+
+(advice-add 'pixel-scroll-precision-scroll-down :after #'neru-scroll-margin-top)
+(advice-add 'pixel-scroll-precision-scroll-up :after #'neru-scroll-margin-bottom)
+
 (require 'undo-fu-session)
 (undo-fu-session-global-mode 1)
 
 (require 'dtrt-indent)
-(dtrt-indent-global-mode 1)
 (setq dtrt-indent-verbosity 0)
+
+(defun neru-indent-guess ()
+  (let ((inhibit-message t))
+    (dtrt-indent-mode 1)))
+(add-hook 'find-file-hook #'neru-indent-guess)
 
 (require 'envrc)
 (add-hook 'after-init-hook #'envrc-global-mode)

@@ -9,7 +9,7 @@ Singleton {
 
     property int rev: 0
 
-    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, recordMenu, reposMenu, timerMenu, clipboardMenu, notesMenu, savedNetworksMenu, windowsMenu, displaysMenu, audioMenu, deadlinesMenu, musicMenu, calcMenu, bluetoothMenu, sendAndShelfMenu, monitorMenu, inputMenu, wifiMenu, nightMenu, powerMenu, fansMenu, controlMenu, themeMenu, wallpaperMenu, appsMenu]
+    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, recordMenu, reposMenu, timerMenu, clipboardMenu, notesMenu, savedNetworksMenu, windowsMenu, displaysMenu, audioMenu, musicMenu, calcMenu, bluetoothMenu, sendAndShelfMenu, shareMenu, phoneMenu, monitorMenu, inputMenu, wifiMenu, nightMenu, powerMenu, fansMenu, controlMenu, themeMenu, wallpaperMenu, appsMenu]
 
     M.WeatherMenu {
         id: weatherMenu
@@ -50,9 +50,6 @@ Singleton {
     M.AudioMenu {
         id: audioMenu
     }
-    M.DeadlinesMenu {
-        id: deadlinesMenu
-    }
     M.MusicMenu {
         id: musicMenu
     }
@@ -64,6 +61,12 @@ Singleton {
     }
     M.SendAndShelfMenu {
         id: sendAndShelfMenu
+    }
+    M.ShareMenu {
+        id: shareMenu
+    }
+    M.PhoneMenu {
+        id: phoneMenu
     }
     M.MonitorMenu {
         id: monitorMenu

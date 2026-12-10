@@ -470,6 +470,97 @@ QtObject {
         }
     }
 
+    property Connections claude: Connections {
+        target: Claude
+        function onRequest(req, msg) {
+            browser.claudeRequest(req, msg);
+        }
+        function onClosing() {
+            for (const w of browser.windows)
+                for (const uid in w.pages)
+                    w.pages[uid].claudeDetach();
+        }
+    }
+
+    function claudeRequest(req, msg) {
+        const ok = v => Claude.respond(req, true, JSON.stringify(v === undefined ? null : v));
+        const fail = e => Claude.respond(req, false, String(e && e.message ? e.message : e));
+        try {
+            switch (msg.op) {
+            case "tabs":
+                ok(claudeTabs());
+                return;
+            case "open":
+                {
+                    const w = target() || newWindow({});
+                    const page = w.openTab(msg.url || "", {
+                        background: true,
+                        group: "claude"
+                    });
+                    w.setGroup(page.uid, "claude");
+                    ok({
+                        tabId: page.uid
+                    });
+                    return;
+                }
+            case "close":
+                claudeFind(msg.tab).win.closeTab(msg.tab, {
+                    force: true
+                });
+                ok(true);
+                return;
+            case "cdp":
+                claudeFind(msg.tab).page.claudeCall(msg.method, msg.params, ok, fail);
+                return;
+            case "console":
+                ok(claudeFind(msg.tab).page.claudeMessages(!!msg.clear));
+                return;
+            }
+            fail("unknown op " + msg.op);
+        } catch (e) {
+            fail(e);
+        }
+    }
+
+    function claudeFind(uid) {
+        for (const w of windows) {
+            const page = w.pages[uid];
+            if (!page)
+                continue;
+            if (w.tabValue(uid, "group") !== "claude")
+                throw new Error("tab " + uid + " is not in Vela's claude tab group. Open one with tabs_create, or ask the user to run ':group claude' on the tab.");
+            return {
+                win: w,
+                page: page
+            };
+        }
+        throw new Error("no tab " + uid);
+    }
+
+    function claudeTabs() {
+        const tabs = [];
+        let other = 0;
+        for (const w of windows)
+            for (let i = 0; i < w.tabs.count; i++) {
+                const t = w.tabs.get(i);
+                if (t.group !== "claude") {
+                    other++;
+                    continue;
+                }
+                const page = w.pages[t.uid];
+                tabs.push({
+                    tabId: t.uid,
+                    title: page ? page.title : t.title,
+                    url: page ? page.url : t.url,
+                    shown: !!(page && page.shown)
+                });
+            }
+        return {
+            tabs: tabs,
+            "tabs outside the group": other
+        };
+    }
+
     property Connections ipc: Connections {
         target: Core
         function onArgsReceived(args) {

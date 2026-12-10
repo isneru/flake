@@ -11,10 +11,10 @@ Item {
     property string mode: ""
     property var t: null
     property real d: 0
-    property real fade: 1
+    property var demo: null
     property string flashed: ""
 
-    readonly property var liveT: live === "ask" ? LocalSend.ask
+    readonly property var liveT: demo ? demo.t : live === "ask" ? LocalSend.ask
         : live === "receiving" ? LocalSend.inRun
         : live === "waiting" || live === "sending" ? LocalSend.outT
         : live === "outcome" ? LocalSend.outcome : null
@@ -26,7 +26,7 @@ Item {
             return t?.files ?? [];
         if (mode === "receiving") {
             const got = t?.files ?? [];
-            return LocalSend.offered.map(f => {
+            return (demo?.offered ?? LocalSend.offered).map(f => {
                 const s = got.find(x => x.id === f.id);
                 return s ? Object.assign({}, s, { saved: true }) : Object.assign({}, f, { path: "", saved: false, current: t?.name === f.name });
             });
@@ -36,6 +36,7 @@ Item {
         return [];
     }
     readonly property bool isText: files.length === 1 && (files[0]?.preview ?? "") !== ""
+    readonly property string link: isText && /^https?:\/\/\S+$/.test(files[0].preview.trim()) ? files[0].preview.trim() : ""
     readonly property string what: {
         const n = files.length || (t?.count ?? 0);
         if (isText)
@@ -47,17 +48,17 @@ Item {
     }
     readonly property string pct: `${Math.floor(100 * (t?.sent ?? 0) / Math.max(1, t?.total ?? 1))}%`
     readonly property real progress: (mode === "receiving" || mode === "sending") ? (t?.sent ?? 0) / Math.max(1, t?.total ?? 1) : 0
-    readonly property string peer: mode === "receiving" ? LocalSend.offeredFrom : mode === "ask" ? (t?.alias ?? "") : (t?.peer ?? "")
+    readonly property string peer: mode === "receiving" ? (demo?.from ?? LocalSend.offeredFrom) : mode === "ask" ? (t?.alias ?? "") : (t?.peer ?? "")
     readonly property string title: {
         switch (mode) {
         case "ask":
-            return isText ? `${peer} sent a message: ${files[0].preview}` : `${peer} wants to send you ${what}, ${LocalSend.fmtSize(t?.total ?? 0)}`;
+            return isText ? `${peer} sent a message: ${files[0].preview}` : `${peer} wants to send you ${what}`;
         case "receiving":
-            return `receiving ${what} from ${peer}, ${pct}`;
+            return `receiving ${what} from ${peer}`;
         case "waiting":
             return `waiting for ${peer} to accept ${what}`;
         case "sending":
-            return `sending ${what} to ${peer}, ${pct}`;
+            return `sending ${what} to ${peer}`;
         case "outcome":
             if (t?.state === "done")
                 return t.dir === "in" ? (isText ? `${peer}: ${files[0].preview}` : `${peer} sent you ${what}`) : `sent ${what} to ${peer}`;
@@ -84,6 +85,8 @@ Item {
             return [{ k: "hide", key: "Esc", label: "hide" }, { k: "cancel", key: "X", label: "cancel" }];
         case "outcome":
             if (t?.dir === "in" && t.state === "done") {
+                if (link)
+                    return [{ k: "link", key: "Enter", label: "open link", primary: true }, { k: "text", key: "C", label: "copy link", done: "copied" }, { k: "close", key: "Esc", label: "close" }];
                 if (isText)
                     return [{ k: "text", key: "Enter", label: "copy text", done: "copied", primary: true }, { k: "close", key: "Esc", label: "close" }];
                 const one = paths.length === 1;
@@ -136,6 +139,10 @@ Item {
         case "text":
             LocalSend.copyText(paths[0]);
             break;
+        case "link":
+            Menu.spawn(["vela", link]);
+            LocalSend.hideStrip();
+            break;
         case "trust":
             LocalSend.trust(t.fingerprint, t.peer);
             break;
@@ -161,6 +168,8 @@ Item {
         restoreMode: Binding.RestoreNone
     }
 
+    signal crossing
+
     onLiveChanged: swap()
     Component.onCompleted: if (live !== "") {
         mode = live;
@@ -182,7 +191,14 @@ Item {
             return;
         }
         if (live !== mode)
-            cross.restart();
+            crossing();
+    }
+
+    function commit() {
+        if (live === "")
+            return;
+        mode = live;
+        t = liveT;
     }
 
     NumberAnimation {
@@ -202,17 +218,5 @@ Item {
         duration: 260
         easing.type: Easing.InCubic
         onFinished: root.mode = ""
-    }
-
-    SequentialAnimation {
-        id: cross
-        NumberAnimation { target: root; property: "fade"; to: 0; duration: Motion.exit; easing.type: Motion.curve }
-        ScriptAction {
-            script: {
-                root.mode = root.live;
-                root.t = root.liveT;
-            }
-        }
-        NumberAnimation { target: root; property: "fade"; to: 1; duration: Motion.enter; easing.type: Motion.curve }
     }
 }

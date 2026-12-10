@@ -79,6 +79,15 @@ Singleton {
     readonly property int brightness: Brightness.percent
     property bool recording: false
     property int recElapsed: 0
+    property string webcam: ""
+
+    Process {
+        running: true
+        command: ["systemctl", "--user", "list-units", "phone-camera@*", "--state=active", "--plain", "--no-legend"]
+        stdout: StdioCollector {
+            onStreamFinished: root.webcam = (/phone-camera@(\w+)\.service/.exec(text) ?? [])[1] ?? ""
+        }
+    }
 
     Connections {
         target: Audio
@@ -193,7 +202,7 @@ Singleton {
         }
     }
 
-    readonly property var mediaPriority: ["mpd", "vela"]
+    readonly property var mediaPriority: ["vela"]
 
     function playerRank(p) {
         const key = ((p?.desktopEntry ?? "") + " " + (p?.identity ?? "")).toLowerCase();
@@ -281,19 +290,30 @@ Singleton {
             if (!p?.trackTitle)
                 return;
             const key = p.dbusName + " " + p.trackTitle;
-            if (key === root.trackKey)
-                return;
-            root.trackKey = key;
-            root.showOsd("track", {
+            const data = {
                 title: root.bareTitle(p.trackTitle, p.trackArtist ?? ""),
                 artist: p.trackArtist ?? "",
                 artUrl: p.trackArtUrl ?? ""
-            });
+            };
+            if (key === root.trackKey) {
+                if (root.osdKind === "track" && data.artist !== (root.osdData.artist ?? ""))
+                    root.osdData = data;
+                return;
+            }
+            if (!data.artist && root.trackWaits++ < 4)
+                return trackOsd.restart();
+            root.trackKey = key;
+            root.showOsd("track", data);
         }
     }
+    property int trackWaits: 0
     Connections {
         target: root.mediaPlayer
-        function onTrackTitleChanged() { if (root.osdReady) trackOsd.restart(); }
+        function onTrackTitleChanged() {
+            root.trackWaits = 0;
+            if (root.osdReady)
+                trackOsd.restart();
+        }
         function onTrackArtistChanged() { if (root.osdReady) trackOsd.restart(); }
     }
 
@@ -501,7 +521,7 @@ Singleton {
             shot: { label: d.saved ? "Saved to ~/media/images/screenshots" : "Copied to clipboard", sub: "", color: Theme.accent, save: !d.saved, dwell: 3600 },
             rec: { label: "Recording", sub: d.sub ?? "", color: Theme.error },
             caps: { label: d.label ?? "Caps Lock", sub: d.sub ?? "", color: Theme.accent },
-            track: { label: d.title ?? "", sub: d.artist ?? "", color: Theme.accent },
+            track: { label: d.title ?? "", sub: d.artist ?? "", color: Theme.accent, art: d.artUrl ?? "" },
 
             busy: { label: d.label ?? "", sub: d.sub ?? "", color: Theme.fg, dwell: 12000 },
             dl: { label: d.name ?? "", sub: d.sub ?? "", pct: d.pct ?? 0, color: Theme.accent, bar: true },
@@ -511,7 +531,7 @@ Singleton {
             shelf: { label: d.label ?? "Added to shelf", sub: d.sub ?? "", color: Theme.success },
             lsdone: { label: d.label ?? "Received", sub: d.sub ?? "", color: d.bad ? Theme.warning : Theme.success }
         };
-        const base = { label: "", sub: "", pct: 0, color: Theme.accent, bar: false, save: false, persist: false, dwell: 2900 };
+        const base = { label: "", sub: "", pct: 0, color: Theme.accent, bar: false, save: false, persist: false, dwell: 2900, art: "" };
         return Object.assign({}, base, S[kind] ?? {});
     }
 }

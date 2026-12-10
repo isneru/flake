@@ -3,11 +3,18 @@ import shutil
 import sqlite3
 import time
 
-from PyQt6.QtCore import QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import (
+    QFileSystemWatcher,
+    QObject,
+    QTimer,
+    pyqtProperty,
+    pyqtSignal,
+    pyqtSlot,
+)
 
 from . import paths
 
-_SKIP = ("vela:", "about:", "data:", "file:", "view-source:", "chrome:", "devtools:")
+_SKIP = ("vela:", "about:", "data:", "view-source:", "chrome:", "devtools:")
 
 
 def _like(word):
@@ -98,6 +105,27 @@ class Store(QObject):
             self._commands = []
         self._commit = QTimer(self, singleShot=True, interval=2000)
         self._commit.timeout.connect(self._db.commit)
+        self._marks = [str(paths.DATA / "quickmarks"), str(paths.DATA / "bookmarks")]
+        self._watcher = QFileSystemWatcher(self)
+        self._watcher.addPaths(self._marks)
+        self._watcher.fileChanged.connect(self._reread_marks)
+        self._reread = QTimer(self, singleShot=True, interval=200)
+        self._reread.timeout.connect(self._load_marks)
+
+    def _reread_marks(self, _path):
+        self._reread.start()
+
+    def _load_marks(self):
+        missing = [p for p in self._marks if p not in self._watcher.files()]
+        if missing:
+            self._watcher.addPaths(missing)
+        quickmarks = _read_pairs(paths.DATA / "quickmarks")
+        bookmarks = _read_pairs(paths.DATA / "bookmarks")
+        if quickmarks == self._quickmarks and bookmarks == self._bookmarks:
+            return
+        self._quickmarks = quickmarks
+        self._bookmarks = bookmarks
+        self.marksChanged.emit()
 
     def _import_qutebrowser(self):
         source = paths.QUTE_DATA / "history.sqlite"

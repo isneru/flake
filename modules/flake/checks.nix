@@ -43,5 +43,11 @@
             XDG_CONFIG_HOME=$PWD/config ${pkgs.python3}/bin/python3 ${engine}/check_render.py
             touch $out
           '';
+
+      checks.install-guide = pkgs.runCommand "install-guide-check" { } ''
+        cp -r --no-preserve=mode ${../..}/{flake.nix,README.md,hosts,modules,scripts} .
+        bash ${../../scripts/flake/install-guide.sh} README.md
+        touch $out
+      '';
     };
 }

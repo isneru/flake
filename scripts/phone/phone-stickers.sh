@@ -56,6 +56,11 @@ convert() {
   fi
 }
 
+if [ -z "$src" ] && [ -s "$cache/favourites" ]; then
+  src=$cache/favourites
+  say "using the $(grep -c . "$src") favourites Vesktop saved"
+fi
+
 if [ -z "$src" ]; then
   if [ ! -d "$saved" ] && [ "$(adb get-state 2>/dev/null)" = device ]; then
     installed=$(adb shell pm path dev.neru.stickers | sed -n 's/^package://p' | head -1)
@@ -65,7 +70,7 @@ if [ -z "$src" ]; then
     fi
   fi
   if [ ! -d "$saved" ]; then
-    say "no saved packs: connect the phone over USB once so the installed ones are kept, or pass a URL list or directory"
+    say "no favourites yet: open Vesktop once so it saves them, or pass a URL list or directory"
     exit 1
   fi
   cp -r "$saved/." "$work/assets"
@@ -165,12 +170,67 @@ if [ ! -f "$key" ]; then
 fi
 apksigner sign --ks "$key" --ks-pass pass:android --out "$work/stickers.apk" "$work/aligned.apk"
 
+locked() {
+  adb shell dumpsys window | grep -q isKeyguardShowing=true
+}
+
+add_packs() {
+  local added=0 updated=0 quiet=0 stale=0 last='' ui node pack x1 y1 x2 y2 i
+  adb shell input keyevent KEYCODE_WAKEUP
+  if locked; then
+    say "unlock the phone to add new packs to WhatsApp"
+    for ((i = 0; i < 60; i++)); do
+      locked || break
+      sleep 1
+    done
+    if locked; then
+      say "still locked, open Stickers on the phone to add new packs"
+      return
+    fi
+  fi
+  adb shell am start -S -W -n dev.neru.stickers/.Main >/dev/null
+  while ((quiet < 5)); do
+    ui=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null || true)
+    node=$(grep -o 'resource-id="com.whatsapp:id/\(download\|update\)_btn"[^>]*' <<<"$ui" || true)
+    if [ -z "$node" ]; then
+      if grep -q 'resource-id="com.whatsapp:id/delete_btn"' <<<"$ui"; then
+        adb shell input keyevent KEYCODE_BACK
+        quiet=0
+      else
+        quiet=$((quiet + 1))
+      fi
+      continue
+    fi
+    quiet=0
+    pack=$(grep -o -m1 'text="\(Discord\|Links\) [0-9]*"' <<<"$ui" || true)
+    if [ "$pack" = "$last" ] && ((stale < 4)); then
+      stale=$((stale + 1))
+      sleep 1
+      continue
+    fi
+    stale=0
+    read -r x1 y1 x2 y2 < <(sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' <<<"$node")
+    adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+    last=$pack
+    case $node in
+    *download_btn*) added=$((added + 1)) ;;
+    *) updated=$((updated + 1)) ;;
+    esac
+    sleep 1
+  done
+  if ((added + updated > 0)); then
+    say "WhatsApp: $added pack(s) added, $updated updated"
+  else
+    say "WhatsApp already has every pack up to date"
+  fi
+}
+
 if [ "$(adb get-state 2>/dev/null)" = device ]; then
-  adb install -r "$work/stickers.apk"
+  adb install -r --no-incremental "$work/stickers.apk"
+  add_packs
 elif what=apk file=$work/stickers.apk && online && send phone -o ConnectTimeout=20 -o ProxyCommand="tailscale nc %h %p"; then
-  say "sent over the tailnet, install it on the phone"
+  say "sent over the tailnet, install it and open Stickers to add any new pack"
 else
   say "no adb device, and the phone is not reachable on the tailnet"
   exit 1
 fi
-say "open Stickers on the phone and tap each pack, or share a link to Make sticker"

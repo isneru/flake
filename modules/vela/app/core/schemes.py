@@ -1,9 +1,13 @@
 import datetime
 import html
 import json
+import re
 import urllib.parse
 
-from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, pyqtSlot
+from PyQt6 import sip
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QSize, pyqtSlot
+from PyQt6.QtGui import QImage
+from PyQt6.QtQuick import QQuickAsyncImageProvider
 from PyQt6.QtWebEngineCore import QWebEngineUrlScheme, QWebEngineUrlSchemeHandler
 
 from . import paths
@@ -20,7 +24,10 @@ a:hover {{ color: {accent}; }}
 input {{ width: 100%; padding: 10px 12px; background: {bgDim}; color: {fg}; border: 1px solid {border};
   font: inherit; outline: none; }}
 input:focus {{ border-color: {accent}; }}
-.row {{ display: grid; grid-template-columns: 4em 1fr; gap: 12px; padding: 5px 0; border-bottom: 1px solid {bgAlt}; }}
+.row {{ display: grid; grid-template-columns: 4em 16px 1fr; gap: 12px; padding: 5px 0; border-bottom: 1px solid {bgAlt}; }}
+.row .i {{ position: relative; width: 16px; height: 16px; margin-top: 3px; display: grid; place-items: center;
+  color: {fgMuted}; font-size: 0.7em; font-weight: 600; }}
+.row .i img {{ position: absolute; inset: 0; width: 16px; height: 16px; background: {bg}; }}
 .row .t {{ color: {fgMuted}; font-family: "{mono}", monospace; font-size: 0.85em; padding-top: 2px; }}
 .row .u {{ color: {fgMuted}; font-family: "{mono}", monospace; font-size: 0.8em; display: block;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
@@ -74,6 +81,7 @@ class Handler(QWebEngineUrlSchemeHandler):
         self._store = store
         self._articles = {}
         self._next = 0
+        self.engine = None
 
     def _page(self, title, body):
         colors = {**_DEFAULTS, **self._palette.colors}
@@ -103,8 +111,17 @@ class Handler(QWebEngineUrlSchemeHandler):
                 parts.append(f"<h2>{label}</h2>")
             title = html.escape(row["title"] or row["url"])
             url = html.escape(row["url"], quote=True)
+            letter = re.sub(r"^[a-z]+://(www\.)?", "", row["url"], flags=re.IGNORECASE)[
+                :1
+            ]
+            icon = html.escape(
+                "vela://favicon?" + urllib.parse.urlencode({"u": row["url"]}),
+                quote=True,
+            )
             parts.append(
                 f"<div class='row'><span class='t'>{when:%H:%M}</span>"
+                f"<span class='i'>{html.escape(letter.upper() or '·')}"
+                f"<img src='{icon}' loading='lazy' alt='' onerror='this.remove()'></span>"
                 f"<a href='{url}'>{title}<span class='u'>{html.escape(row['url'])}</span></a></div>"
             )
         if not rows:
@@ -151,9 +168,49 @@ class Handler(QWebEngineUrlSchemeHandler):
             head + f"<article>{article.get('content', '')}</article>",
         )
 
+    def _favicon(self, job, query):
+        target = urllib.parse.parse_qs(query).get("u", [""])[0]
+        provider = self.engine and self.engine.imageProvider("favicondb")
+        if job.initiator().scheme() != "vela" or not target or provider is None:
+            job.fail(job.Error.UrlNotFound)
+            return
+        parts = urllib.parse.urlsplit(target)
+        tries = [target, f"{parts.scheme}://{parts.netloc}/"]
+        provider = sip.cast(provider, QQuickAsyncImageProvider)
+
+        def attempt():
+            response = provider.requestImageResponse(tries.pop(0), QSize(32, 32))
+            sip.transferto(response, None)
+            response.finished.connect(lambda: done(response))
+
+        def done(response):
+            texture = response.textureFactory()
+            image = texture.image() if texture else QImage()
+            response.deleteLater()
+            if sip.isdeleted(job):
+                return
+            if image.isNull() and tries and tries[0] != target:
+                attempt()
+            elif image.isNull():
+                job.fail(job.Error.UrlNotFound)
+            else:
+                data = QByteArray()
+                out = QBuffer(data)
+                out.open(QIODevice.OpenModeFlag.WriteOnly)
+                image.save(out, "PNG")
+                buf = QBuffer(job)
+                buf.setData(data)
+                buf.open(QIODevice.OpenModeFlag.ReadOnly)
+                job.reply(QByteArray(b"image/png"), buf)
+
+        attempt()
+
     def requestStarted(self, job):
         url = job.requestUrl()
         page = (url.host() + url.path()).strip("/")
+        if page == "favicon":
+            self._favicon(job, url.query(url.ComponentFormattingOption.FullyEncoded))
+            return
         if page == "history":
             text = self._history(url.query())
         elif page == "bindings":

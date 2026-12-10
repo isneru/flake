@@ -197,7 +197,8 @@ Item {
             readonly property bool splitLeads: pairState !== undefined && pairState.left === uid
             readonly property bool splitTrails: pairState !== undefined && pairState.right === uid
             readonly property bool pairCurrent: pairState !== undefined && (pairState.left === strip.win.currentUid || pairState.right === strip.win.currentUid)
-            readonly property color activeColor: Theme.alpha(Theme.dark ? Theme.bgAlt : Theme.bg, Theme.flat)
+            readonly property color baseColor: Theme.dark ? Qt.tint(Theme.bgAlt, Theme.raw(Theme.accent, 0.12)) : Theme.bg
+            readonly property color activeColor: Theme.alpha(baseColor, Theme.flat)
 
             width: headWidth + chipWidth + (chipWidth > 0 ? 4 : 0)
             height: list.height
@@ -259,8 +260,8 @@ Item {
                     if (cell.current)
                         return cell.activeColor;
                     if (cell.pairState !== undefined)
-                        return Theme.raw(Theme.bgAlt, (cell.pairCurrent ? 0.4 : 0.22) + (chipMouse.containsMouse ? 0.15 : 0));
-                    return chipMouse.containsMouse ? Theme.raw(Theme.bgAlt, 0.45) : "transparent";
+                        return Theme.raw(cell.baseColor, (cell.pairCurrent ? 0.4 : 0.22) + (chipHover.hovered ? 0.15 : 0));
+                    return Theme.raw(cell.baseColor, chipHover.hovered ? 0.4 : 0);
                 }
 
                 Behavior on color {
@@ -269,17 +270,29 @@ Item {
                     }
                 }
 
-                Rectangle {
+                HoverHandler {
+                    id: chipHover
+                }
+
+                Item {
                     visible: cell.group !== ""
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 8
                     height: 2
-                    radius: 1
-                    color: cell.groupColor
+                    clip: true
                     opacity: cell.current ? 1 : 0.6
+
+                    Rectangle {
+                        y: parent.height - chip.height
+                        width: chip.width
+                        height: chip.height
+                        topLeftRadius: chip.topLeftRadius
+                        topRightRadius: chip.topRightRadius
+                        bottomLeftRadius: chip.bottomLeftRadius
+                        bottomRightRadius: chip.bottomRightRadius
+                        color: cell.groupColor
+                    }
                 }
 
                 Item {
@@ -347,7 +360,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: cell.title
                     elide: Text.ElideRight
-                    color: cell.current ? Theme.accent : chipMouse.containsMouse ? Theme.fg : cell.pairCurrent ? Theme.fgDim : Theme.fgMuted
+                    color: cell.current ? Theme.accent : chipHover.hovered ? Theme.fg : cell.pairCurrent ? Theme.fgDim : Theme.fgMuted
                     font.family: Theme.sans
                     font.pixelSize: Theme.sizeSmall
                 }
@@ -369,7 +382,7 @@ Item {
                 Rectangle {
                     id: close
 
-                    visible: !cell.pinned && (chipMouse.containsMouse || cell.current) && chip.width > 110
+                    visible: !cell.pinned && (chipHover.hovered || cell.current) && chip.width > 110
                     anchors.right: parent.right
                     anchors.rightMargin: 6
                     anchors.verticalCenter: parent.verticalCenter

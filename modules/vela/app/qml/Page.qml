@@ -12,6 +12,7 @@ Item {
     property bool lazy: false
     property bool current: false
     property bool shown: current
+    property bool keepRendering: false
     property bool activated: false
     property string pinnedTitle: ""
     property string restoredTitle: ""
@@ -151,7 +152,7 @@ Item {
     }
 
     function afterLoad() {
-        if (url.startsWith("http"))
+        if (url.startsWith("http") || url.startsWith("file:"))
             Store.visit(url, view.title);
         if (light)
             call("light", [true]);
@@ -346,5 +347,30 @@ Item {
         visible: page.blank
         win: page.win
         active: page.shown && page.blank
+    }
+
+    function claudeCall(method, params, ok, fail) {
+        if (!claudeLoader.item) {
+            fail("this tab has no page loaded yet");
+            return;
+        }
+        claudeLoader.item.call(method, params, ok, fail);
+    }
+
+    function claudeMessages(clear) {
+        return claudeLoader.item ? claudeLoader.item.messages(clear) : [];
+    }
+
+    function claudeDetach() {
+        if (claudeLoader.item)
+            claudeLoader.item.detach();
+    }
+
+    Loader {
+        id: claudeLoader
+        active: page.keepRendering && page.view !== null
+        sourceComponent: ClaudeChannel {
+            target: page.view
+        }
     }
 }

@@ -9,8 +9,12 @@ case "$1" in
   tailscaled)
     [ -x "$bin/tailscaled" ] || exit 0
     ln -sf tailscaled "$bin/tailscale"
-    "$bin/tailscale" --socket="$state/sock" version --daemon >/dev/null 2>&1 && exit 0
+    if "$bin/tailscale" --socket="$state/sock" version --daemon >/dev/null 2>&1; then
+      (: </dev/tcp/127.0.0.1/1055) 2>/dev/null && exit 0
+      pkill -x tailscaled
+      sleep 1
+    fi
     mkdir -p "$state"
-    exec "$bin/tailscaled" --tun=userspace-networking --statedir="$state" --socket="$state/sock" 2>"$state/log"
+    exec "$bin/tailscaled" --tun=userspace-networking --socks5-server=localhost:1055 --statedir="$state" --socket="$state/sock" 2>"$state/log"
     ;;
 esac

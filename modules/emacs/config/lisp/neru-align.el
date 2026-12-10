@@ -116,7 +116,8 @@
 
 (defun neru-align--eligible (win)
   (with-current-buffer (window-buffer win)
-    (and buffer-file-name (derived-mode-p 'prog-mode 'conf-mode 'text-mode))))
+    (and buffer-file-name (not (bound-and-true-p neru-md-mode))
+         (derived-mode-p 'prog-mode 'conf-mode 'text-mode))))
 
 (defun neru-align-refresh (&optional win _)
   (let ((win (if (windowp win) win (selected-window))))

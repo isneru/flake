@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.neru.sessions">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="dev.neru.bare.permission.THEME" />
+  <queries>
+    <package android:name="dev.neru.bare" />
+  </queries>
+  <application
+      android:enableOnBackInvokedCallback="true"
+      android:icon="@drawable/icon"
+      android:label="Sessions"
+      android:theme="@android:style/Theme.DeviceDefault.Wallpaper.NoTitleBar">
+    <activity
+        android:name=".Main"
+        android:exported="true"
+        android:launchMode="singleTask"
+        android:windowSoftInputMode="adjustResize|stateHidden">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+    <receiver android:name=".Ping" android:exported="true" />
+    <provider
+        android:name=".Key"
+        android:authorities="dev.neru.sessions.key"
+        android:exported="true" />
+  </application>
+</manifest>

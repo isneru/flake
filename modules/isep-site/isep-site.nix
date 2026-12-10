@@ -12,6 +12,8 @@ in
     }:
     let
       port = 8484;
+      rendered = "/var/lib/isep-render";
+      renderVersion = builtins.substring 0 12 (builtins.hashFile "sha256" ./render.py);
       tunnel = "a15e0de7-30b0-49c6-b701-06d631842ddf";
       notes = "/home/neru/notes/isep";
       page = pkgs.writeTextDir "page.html" (builtins.readFile ./page.html);
@@ -57,6 +59,7 @@ in
                 [
                   geist-mono
                   go-mono
+                  jetbrains-mono
                 ]
               )
             } ${outfit pkgs}/share/fonts/truetype/Outfit-{Regular,Bold}.ttf; do
@@ -101,13 +104,21 @@ in
           }
           handle_path /.site/fonts/* {
             root * ${fonts}
-            header Content-Type font/woff2
-            header Cache-Control "public, max-age=604800"
+            @found file
+            header @found Content-Type font/woff2
+            header @found Cache-Control "public, max-age=604800"
+            file_server
+          }
+          handle_path /.site/render/* {
+            root * ${rendered}/${renderVersion}
+            @found file
+            header @found Cache-Control "public, max-age=31536000, immutable"
             file_server
           }
           handle_path /.site/lib/* {
             root * ${libs}
-            header Cache-Control "public, max-age=604800"
+            @found file
+            header @found Cache-Control "public, max-age=604800"
             file_server
           }
           handle_path /.site/* {
@@ -158,7 +169,51 @@ in
 
       systemd.services.caddy.serviceConfig.BindReadOnlyPaths = [ "-${notes}:/srv/isep" ];
 
-      systemd.tmpfiles.rules = [ "d /var/lib/isep-site 0755 neru users -" ];
+      systemd.tmpfiles.rules = [
+        "d /var/lib/isep-site 0755 neru users -"
+        "d ${rendered} 0755 isep-render isep-render -"
+      ];
+
+      users.users.isep-render = {
+        isSystemUser = true;
+        group = "isep-render";
+      };
+      users.groups.isep-render = { };
+
+      systemd.services.isep-render = {
+        description = "Render PlantUML and Graphviz diagrams for isep.neru.sh";
+        wantedBy = [ "multi-user.target" ];
+        environment = {
+          STATE_DIRECTORY = rendered;
+          RENDER_VERSION = renderVersion;
+          NOTES = "/srv/isep";
+          THEME = "/var/lib/isep-site/theme.css";
+          PLANTUML = lib.getExe pkgs.plantuml;
+          DOT = "${pkgs.graphviz}/bin/dot";
+          PLANTUML_SECURITY_PROFILE = "SANDBOX";
+          JAVA_TOOL_OPTIONS = "-Djava.awt.headless=true -Xmx512m";
+          HOME = "/tmp";
+        };
+        serviceConfig = {
+          ExecStart = "${lib.getExe pkgs.python3} ${./render.py}";
+          User = "isep-render";
+          Group = "isep-render";
+          Restart = "on-failure";
+          ReadWritePaths = [ rendered ];
+          BindReadOnlyPaths = [ "-${notes}:/srv/isep" ];
+          PrivateTmp = true;
+          ProtectSystem = "strict";
+          ProtectHome = "tmpfs";
+          NoNewPrivileges = true;
+          PrivateDevices = true;
+          ProtectKernelTunables = true;
+          ProtectKernelModules = true;
+          ProtectControlGroups = true;
+          PrivateNetwork = true;
+          CapabilityBoundingSet = "";
+          MemoryMax = "1G";
+        };
+      };
 
       sops.secrets.cloudflared-isep = { };
 
@@ -174,6 +229,75 @@ in
       systemd.services."cloudflared-tunnel-${tunnel}" = {
         startLimitIntervalSec = 0;
         serviceConfig.RestartSec = 5;
+      };
+
+      sops.secrets.cloudflare-isep-deploy = { };
+
+      systemd.services.isep-site-mirror = {
+        description = "Upload the offline copy of isep.neru.sh to Cloudflare";
+        after = [
+          "caddy.service"
+          "network-online.target"
+        ];
+        wants = [ "network-online.target" ];
+        environment = {
+          NOTES = notes;
+          PORT = toString port;
+          SITE = "${./site}";
+          LIBS = "${libs}";
+          FONTS = "${fonts}";
+          THEME = "/var/lib/isep-site/theme.css";
+          RENDERED = "${rendered}/${renderVersion}";
+          CONFIG = pkgs.writeText "wrangler.json" (
+            builtins.toJSON {
+              name = "isep-site";
+              main = "${./worker.js}";
+              compatibility_date = "2026-09-01";
+              workers_dev = false;
+              routes = [
+                {
+                  pattern = "isep.neru.sh/*";
+                  zone_name = "neru.sh";
+                }
+              ];
+              assets = {
+                directory = "./assets";
+                binding = "ASSETS";
+                run_worker_first = true;
+                html_handling = "none";
+                not_found_handling = "none";
+              };
+            }
+          );
+        };
+        serviceConfig = {
+          Type = "oneshot";
+          User = "neru";
+          CacheDirectory = "isep-site-mirror";
+          LoadCredential = "token:${config.sops.secrets.cloudflare-isep-deploy.path}";
+          ExecStart = lib.getExe (
+            pkgs.writeShellApplication {
+              name = "isep-site-mirror";
+              runtimeInputs = with pkgs; [
+                coreutils
+                curl
+                findutils
+                jq
+                rsync
+                wrangler
+              ];
+              text = builtins.readFile ../../scripts/isep-site/isep-site-mirror.sh;
+            }
+          );
+        };
+      };
+
+      systemd.timers.isep-site-mirror = {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = "hourly";
+          Persistent = true;
+        };
       };
     };
 

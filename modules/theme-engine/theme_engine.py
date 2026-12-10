@@ -178,6 +178,7 @@ def load_theme(name: str) -> dict[str, str]:
     _validate(name, tokens)
     tokens["theme"] = name
     tokens["scheme"] = "light" if _luminance(tokens["bg"]) > 0.5 else "dark"
+    tokens["dimOpacity"] = "0.75" if tokens["scheme"] == "light" else "0.4"
     tokens["sizePt"] = f"{float(tokens['size']) * 3 / 4:g}"
     tokens["sizeSmall"] = str(round(float(tokens["size"]) * 0.9))
     tokens["sizeLarge"] = str(round(float(tokens["size"]) * 1.2))

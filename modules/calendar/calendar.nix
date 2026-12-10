@@ -21,8 +21,6 @@
         name = "deadline";
         runtimeInputs = with pkgs; [
           coreutils
-          findutils
-          gawk
           gnused
         ];
         text = builtins.readFile ../../scripts/calendar/deadline.sh;
@@ -54,12 +52,11 @@
 
       system-manager.commands.deadline = {
         package = deadline;
-        desc = "course deadlines: list, parse a due date, add, open";
+        desc = "course deadlines: add from a template, open in nvim";
       };
 
       xdg.configFile = {
         "hypr/extra.lua".text = ''
-          bind({ MOD, "SHIFT" }, "D", hl.dsp.exec_cmd("quickshell ipc call palette open deadlines"), { group = "SHELL", desc = "Course deadlines" })
           bind(MOD, "C", hl.dsp.exec_cmd("${app}/bin/calendar-app"), { group = "SHELL", desc = "Calendar" })
           table.insert(blur, "calendar")
         '';
@@ -71,13 +68,21 @@
           utils.create_symlink "${utils.dotfiles}/quickshell/components";
         "quickshell/calendar/singletons".source =
           utils.create_symlink "${utils.dotfiles}/quickshell/singletons";
+        "quickshell/calendar/menus".source = utils.create_symlink "${utils.dotfiles}/quickshell/menus";
+      };
+
+      home.packages = [ (utils.appIcon "calendar-app" ./calendar.svg.tmpl) ];
+
+      theme-engine.apps.calendar-icon = {
+        target = "~/.local/share/icons/hicolor/scalable/apps/calendar-app.svg";
+        template = builtins.readFile ./calendar.svg.tmpl;
       };
 
       xdg.desktopEntries.calendar = {
         name = "Calendar";
         genericName = "Google Calendar";
         exec = "${app}/bin/calendar-app";
-        icon = "x-office-calendar";
+        icon = "calendar-app";
         terminal = false;
         categories = [
           "Office"
@@ -104,6 +109,23 @@
           RestartSec = 10;
         };
         Install.WantedBy = [ "default.target" ];
+      };
+
+      systemd.user.services.deadline-sweep = {
+        Unit.Description = "Move deadline notes whose time has passed to done";
+        Service = {
+          Type = "oneshot";
+          ExecStart = "${gcal}/bin/gcal sweep";
+        };
+      };
+
+      systemd.user.timers.deadline-sweep = {
+        Unit.Description = "Move passed deadlines to done every minute";
+        Timer = {
+          OnCalendar = "minutely";
+          AccuracySec = "1s";
+        };
+        Install.WantedBy = [ "timers.target" ];
       };
 
       systemd.user.timers.gcal-sync = {

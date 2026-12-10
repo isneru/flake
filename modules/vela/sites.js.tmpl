@@ -41,6 +41,40 @@
 `;
 
     const YOUTUBE = `
+html,
+[dark],
+[light] {
+    --yt-sys-color-baseline--static-brand-red: {{accent}} !important;
+    --yt-sys-color-baseline--red-indicator: {{accent}} !important;
+    --yt-sys-color-baseline--overlay-background-brand: {{accent}} !important;
+    --yt-sys-color-baseline--call-to-action: {{accent}} !important;
+    --yt-sys-color-baseline--call-to-action-hover: color-mix(in srgb, {{accent}}, white 15%) !important;
+    --yt-sys-color-baseline--overlay-call-to-action: {{accent}} !important;
+}
+
+#logo-icon path[fill="#FF0033"] {
+    fill: {{accent}};
+}
+
+.ytp-play-progress {
+    background-image: none !important;
+}
+
+.ytSpecIconBadgeShapeTypeNotification .ytSpecIconBadgeShapeBadge,
+.ytSpecAvatarShapeLiveBadge {
+    background-color: {{accent}} !important;
+    color: {{bg}} !important;
+}
+
+.ytThumbnailOverlayProgressBarHostWatchedProgressBarSegment {
+    background: {{accent}} !important;
+}
+
+.ytAttributedStringLinkCallToActionColor,
+.ytAttributedStringLinkOverlayCallToActionColor {
+    color: {{accent}} !important;
+}
+
 .ytp-play-progress,
 .ytp-swatch-background-color,
 .ytp-scrubber-button {
@@ -53,8 +87,13 @@
 `;
 
     const X = `
-a[role="link"]:not([data-testid]) {
-    color: {{accent}};
+:root,
+[data-theme] {
+    --x-fg-brand: {{accent}} !important;
+    --x-btn-brand: {{accent}} !important;
+    --x-btn-brand-hover: color-mix(in srgb, {{accent}}, black 10%) !important;
+    --x-btn-brand-pressed: color-mix(in srgb, {{accent}}, black 20%) !important;
+    --x-fg-on-brand: {{bg}} !important;
 }
 `;
 

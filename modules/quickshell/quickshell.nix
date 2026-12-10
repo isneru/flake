@@ -49,6 +49,7 @@ in
         ln -s ${shader pkgs "recolor"} "$XDG_DATA_HOME/quickshell/recolor.frag.qsb"
         ln -s ${shader pkgs "dither"} "$XDG_DATA_HOME/quickshell/dither.frag.qsb"
         ln -s ${shader pkgs "portal"} "$XDG_DATA_HOME/quickshell/portal.frag.qsb"
+        ln -s ${shader pkgs "wave"} "$XDG_DATA_HOME/quickshell/wave.frag.qsb"
         export FONTCONFIG_FILE=${fonts}
         export QS_NO_RELOAD_POPUP=1
         exec ${
@@ -200,6 +201,7 @@ in
       xdg.dataFile."quickshell/recolor.frag.qsb".source = shader pkgs "recolor";
       xdg.dataFile."quickshell/dither.frag.qsb".source = shader pkgs "dither";
       xdg.dataFile."quickshell/portal.frag.qsb".source = shader pkgs "portal";
+      xdg.dataFile."quickshell/wave.frag.qsb".source = shader pkgs "wave";
 
       xdg.configFile."quickshell/default".source = utils.create_symlink "${utils.dotfiles}/quickshell";
     };

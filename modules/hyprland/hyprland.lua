@@ -73,6 +73,9 @@ end
 hl.on("hyprland.start", function()
 	hl.exec_cmd("awww-daemon")
 	hl.exec_cmd("vesktop")
+	for _, m in ipairs(hl.get_monitors()) do
+		hl.exec_cmd("system-manager wallpaper output '" .. m.name .. "'")
+	end
 end)
 
 hl.on("monitor.added", function(m)
@@ -446,6 +449,9 @@ local function pip_move(dir, otherwise)
 end
 
 local function send(w, target)
+	if w.class == "vesktop" then
+		return
+	end
 	local from = w.workspace.id
 	local stay
 	for _, o in ipairs(hl.get_windows({ workspace = from, mapped = true })) do
@@ -483,9 +489,17 @@ local function to_monitor(dir)
 	end
 end
 
+local function focus_monitor(dir)
+	return function()
+		if hl.get_monitor(dir) then
+			hl.dispatch(hl.dsp.focus({ monitor = dir }))
+		end
+	end
+end
+
 section("SHELL")
-bind(MOD, "B", hl.dsp.exec_cmd("quickshell ipc call palette toggle"), { desc = "Apps and every menu" })
-bind(MOD, "SPACE", hl.dsp.exec_cmd("quickshell ipc call palette open apps"), { desc = "Launcher, or search the web" })
+bind(MOD, "SPACE", hl.dsp.exec_cmd("quickshell ipc call palette toggle"), { desc = "Apps and every menu" })
+bind(MOD, "B", hl.dsp.exec_cmd("quickshell ipc call palette open apps"), { desc = "Launcher, or search the web" })
 bind(
 	nil,
 	"XF86Calculator",
@@ -498,19 +512,17 @@ bind(MOD, "TAB", hl.dsp.exec_cmd("quickshell ipc call palette open windows"), { 
 bind(MOD, "O", hl.dsp.exec_cmd("quickshell ipc call bare overview"), { desc = "Overview of every workspace" })
 bind(MOD, "ESCAPE", hl.dsp.exec_cmd("quickshell ipc call palette open power"), { desc = "Power menu" })
 bind(MOD, "M", hl.dsp.exec_cmd("quickshell ipc call palette open music"), { desc = "Music" })
-bind({ MOD, "SHIFT" }, "V", hl.dsp.exec_cmd("quickshell ipc call palette open shelf"), { desc = "Files shelf" })
-bind({ MOD, "SHIFT" }, "S", hl.dsp.exec_cmd("quickshell ipc call palette open send"), { desc = "Send with LocalSend" })
-bind({ MOD, "SHIFT" }, "T", hl.dsp.exec_cmd("quickshell ipc call palette open timer"), { desc = "Timer" })
-bind({ MOD, "SHIFT" }, "O", hl.dsp.exec_cmd("quickshell ipc call palette open repos"), { desc = "Open a repository" })
+bind(MOD, "S", hl.dsp.exec_cmd("quickshell ipc call palette open share"), { desc = "Shelf, and send with LocalSend" })
+bind(MOD, "G", hl.dsp.exec_cmd("quickshell ipc call palette open repos"), { desc = "Open a repository" })
 bind(MOD, "N", hl.dsp.exec_cmd("quickshell ipc call palette open notes"), { desc = "Notes" })
-bind(MOD, "T", hl.dsp.exec_cmd("quickshell ipc call palette open tray"), { desc = "Tray" })
+bind(MOD, "T", hl.dsp.exec_cmd("quickshell ipc call palette open timer"), { desc = "Timer" })
 bind(
 	{ MOD, "SHIFT" },
 	"apostrophe",
 	hl.dsp.exec_cmd("quickshell ipc call bare keys"),
 	{ desc = "This cheatsheet", keys = "SUPER+?" }
 )
-bind({ MOD, "CTRL" }, "L", hl.dsp.exec_cmd("quickshell ipc call lock lock"), { desc = "Lock the session" })
+bind({ MOD, "ALT" }, "ESCAPE", hl.dsp.exec_cmd("quickshell ipc call lock lock"), { desc = "Lock the session" })
 bind(
 	nil,
 	"XF86Launch2",
@@ -547,7 +559,7 @@ bind(MOD, "F", function()
 	end
 end, { desc = "Float somewhere near the middle / unfloat" })
 bind({ MOD, "SHIFT" }, "F", hl.dsp.window.fullscreen({}), { desc = "Fullscreen" })
-bind({ MOD, "SHIFT" }, "P", function()
+bind(MOD, "P", function()
 	local w = hl.get_active_window()
 	if not w then
 		return
@@ -587,9 +599,9 @@ for key = 1, 2 do
 	end
 end
 
-local stack = { desc = "Stack into the next / previous column" }
-bind(MOD, "PERIOD", hl.dsp.layout("consume_or_expel next"), stack)
-bind(MOD, "COMMA", hl.dsp.layout("consume_or_expel prev"), stack)
+local stack = { desc = "Stack into the column left / right" }
+bind({ MOD, "CTRL" }, "H", hl.dsp.layout("consume_or_expel prev"), stack)
+bind({ MOD, "CTRL" }, "L", hl.dsp.layout("consume_or_expel next"), stack)
 local widen = { desc = "Widen / narrow the column" }
 bind(MOD, "plus", hl.dsp.layout("colresize +conf"), widen)
 bind(MOD, "minus", hl.dsp.layout("colresize -conf"), widen)
@@ -610,6 +622,9 @@ bind(
 	hl.dsp.window.resize({ keep_aspect_ratio = true }),
 	{ desc = "Resize, keeping the aspect ratio" }
 )
+local screen = { desc = "Focus the monitor left / right" }
+bind(MOD, "COMMA", focus_monitor("l"), screen)
+bind(MOD, "PERIOD", focus_monitor("r"), screen)
 local monitor = { desc = "Window to the monitor left / right" }
 bind({ MOD, "SHIFT" }, "COMMA", to_monitor("l"), monitor)
 bind({ MOD, "SHIFT" }, "PERIOD", to_monitor("r"), monitor)
@@ -624,15 +639,17 @@ section("CAPTURE")
 bind(nil, "PRINT", hl.dsp.exec_cmd("system-manager shot full"), { desc = "Screenshot everything" })
 bind("SHIFT", "PRINT", hl.dsp.exec_cmd("system-manager shot region"), { desc = "Screenshot a region" })
 bind(MOD, "PRINT", hl.dsp.exec_cmd("system-manager shot region --edit"), { desc = "A region, then edit it" })
+bind("CTRL", "PRINT", hl.dsp.exec_cmd("ocr"), { desc = "Read the text in a region" })
+bind("ALT", "PRINT", hl.dsp.exec_cmd("colorpicker"), { desc = "Pick a colour" })
 bind(
 	{ MOD, "SHIFT" },
-	"R",
+	"PRINT",
 	hl.dsp.exec_cmd("quickshell ipc call recording toggle"),
 	{ desc = "Record (asks for audio) / stop" }
 )
 bind(
 	{ MOD, "ALT" },
-	"R",
+	"PRINT",
 	hl.dsp.exec_cmd("system-manager rec system screen"),
 	{ desc = "Record this screen with system audio, no picker / stop" }
 )
@@ -667,7 +684,7 @@ bind(
 	{ locked = true }
 )
 
-local blur = { "kitty", "yazi", "filepicker", "rmpc", "org\\.pwmt\\.zathura" }
+local blur = { "kitty", "yazi", "filepicker", "org\\.pwmt\\.zathura", "[Ee]macs" }
 
 optional("extra", bind, MOD, blur)
 
@@ -729,11 +746,6 @@ hl.window_rule({
 })
 
 hl.window_rule({
-	match = { class = "rmpc" },
-	workspace = "special:pad silent",
-})
-
-hl.window_rule({
 	match = { class = "^mpv$" },
 	idle_inhibit = "fullscreen",
 })
@@ -751,36 +763,36 @@ local function rgba(hex, scale, alpha)
 	return string.format("rgba(%02x%02x%02x%02x)", c[1], c[2], c[3], alpha)
 end
 
-if FLAT then
-	hl.config({
-		general = {
-			["col.active_border"] = rgba(theme.accent, 1, 0x59),
-			["col.inactive_border"] = rgba(theme.accent, 1, 0),
+hl.config({
+	general = {
+		["col.active_border"] = rgba(theme.accent, 1, 0x59),
+		["col.inactive_border"] = rgba(theme.accent, 1, 0),
+	},
+	decoration = {
+		shadow = {
+			range = 24,
+			render_power = 3,
+			offset = { 0, 6 },
+			color = rgba(theme.bgDim, 0.2, 0x80),
+			color_inactive = rgba(theme.bgDim, 0.2, 0x4d),
 		},
-		decoration = {
-			shadow = {
-				range = 24,
-				render_power = 3,
-				offset = { 0, 6 },
-				color = rgba(theme.bgDim, 0.2, 0x80),
-				color_inactive = rgba(theme.bgDim, 0.2, 0x4d),
-			},
-		},
-	})
+	},
+})
 
+if FLAT then
 	hl.window_rule({
 		match = { class = "negative:^(" .. table.concat(blur, "|") .. ")$" },
 		no_blur = true,
 	})
 
 	hl.layer_rule({
-		match = { namespace = "^(quickshell-bare-(palette|desk|share|auth|send|keys|overview|dock|transfer))$" },
+		match = { namespace = "^(quickshell-bare-(bar|osd|palette|desk|share|auth|send|keys|overview|dock|transfer))$" },
 		blur = true,
 		ignore_alpha = 0.5,
 	})
 end
 
-local pads = { vesktop = true, rmpc = true }
+local pads = { vesktop = true }
 
 hl.on("window.open", function(w)
 	if not w.workspace.special or pads[w.class] or w.floating then
@@ -833,6 +845,12 @@ hl.on("window.open", function(w)
 end)
 
 hl.on("window.move_to_workspace", function(w, ws)
+	if w.class == "vesktop" and ws.name ~= "special:pad" then
+		hl.timer(function()
+			hl.dispatch(hl.dsp.window.move({ workspace = "special:pad", window = w, follow = false }))
+		end, { timeout = 1, type = "oneshot" })
+		return
+	end
 	if ws.id == FLOAT_WS then
 		hl.timer(function()
 			claim(w)

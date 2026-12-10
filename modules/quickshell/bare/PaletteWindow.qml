@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import "root:/components"
 import "root:/singletons"
 
 PanelWindow {
@@ -187,7 +188,7 @@ PanelWindow {
 
                         Keys.onPressed: event => {
                             const k = event.key, ctrl = event.modifiers & Qt.ControlModifier, shift = event.modifiers & Qt.ShiftModifier;
-                            const step = PaletteState.grid ? root.cols : 1;
+                            const step = PaletteState.drawn ? PaletteState.cols : PaletteState.grid ? root.cols : 1;
                             if (k === Qt.Key_Escape)
                                 PaletteState.armed ? PaletteState.close() : PaletteState.back();
                             else if (k === Qt.Key_Down || (ctrl && k === Qt.Key_J))
@@ -201,7 +202,7 @@ PanelWindow {
                             else if (k === Qt.Key_Left || k === Qt.Key_Right) {
                                 const d = k === Qt.Key_Left ? -1 : 1;
                                 if (!PaletteState.side(d)) {
-                                    if (PaletteState.grid)
+                                    if (PaletteState.grid || PaletteState.drawn)
                                         PaletteState.move(d);
                                     else if (d > 0 && input.cursorPosition === input.text.length && PaletteState.current?.menu)
                                         PaletteState.activate(false);
@@ -252,6 +253,7 @@ PanelWindow {
                             model: [PaletteState.header.filter(c => c.type !== "seg" && c.type !== "btn"), PaletteState.header.filter(c => c.type === "btn"), PaletteState.header.filter(c => c.type === "seg")].filter(l => l.length > 0)
 
                             Flow {
+                                id: ctlRow
                                 required property var modelData
                                 width: card.width - 24
                                 spacing: modelData[0].type === "btn" ? 0 : 20
@@ -264,15 +266,25 @@ PanelWindow {
                                         required property var modelData
                                         readonly property bool focused: modelData.ci !== undefined && modelData.ci === PaletteState.head
                                         readonly property bool btn: modelData.type === "btn"
-                                        width: inner.implicitWidth + (btn ? 16 : 12)
+                                        width: btn ? Math.floor(ctlRow.width / ctlRow.modelData.length) : inner.implicitWidth + 12
                                         height: btn ? root.rowH - 4 : root.rowH
                                         color: btn && modelData.on ? Theme.accent : focused ? Theme.bgAlt : "transparent"
                                         border.width: btn || focused ? 1 : 0
                                         border.color: btn && focused ? Theme.fg : Theme.border
 
+                                        Icon {
+                                            visible: ctl.btn
+                                            anchors.centerIn: parent
+                                            size: Mode.barFont * 1.3
+                                            font.family: "Material Symbols Sharp"
+                                            text: ctl.modelData.glyph ?? ""
+                                            color: ctl.modelData.on ? Theme.bg : ctl.focused ? Theme.fg : Theme.fgDim
+                                        }
+
                                         Row {
                                             id: inner
-                                            x: ctl.btn ? 8 : 6
+                                            visible: !ctl.btn
+                                            x: 6
                                             anchors.verticalCenter: parent.verticalCenter
                                             spacing: 8
 
@@ -285,9 +297,9 @@ PanelWindow {
                                             Label {
                                                 width: Math.min(implicitWidth, card.width - 80)
                                                 elide: Text.ElideRight
-                                                text: ctl.btn ? ctl.modelData.label : PaletteState.styled(ctl.modelData.label ?? "", [], Theme.fgMuted, Theme.fg, "")
-                                                textFormat: ctl.btn ? Text.PlainText : Text.StyledText
-                                                color: ctl.btn ? (ctl.modelData.on ? Theme.bg : ctl.focused ? Theme.fg : Theme.fgDim) : ctl.modelData.type === "check" ? Theme.fg : Theme.fgMuted
+                                                text: PaletteState.styled(ctl.modelData.label ?? "", [], Theme.fgMuted, Theme.fg, "")
+                                                textFormat: Text.StyledText
+                                                color: ctl.modelData.type === "check" ? Theme.fg : Theme.fgMuted
                                             }
 
                                             Row {
@@ -353,7 +365,7 @@ PanelWindow {
                     readonly property int rowH: root.rowH
                     readonly property int secH: root.secH
                     readonly property int iconSize: Math.round(Mode.barFont * 1.3)
-                    visible: !PaletteState.grid && PaletteState.items.length > 0
+                    visible: !PaletteState.grid && !PaletteState.drawn && PaletteState.items.length > 0
                     width: parent.width
                     height: visible ? Math.min(PaletteState.items.length, root.maxRows) * root.rowH + PaletteState.items.slice(0, root.maxRows).filter(i => i.section).length * root.secH + 8 : 0
                     topMargin: 4
@@ -748,7 +760,7 @@ PanelWindow {
                 }
 
                 Rectangle {
-                    visible: visual.status === Loader.Ready
+                    visible: visual.status === Loader.Ready && !PaletteState.drawn
                     width: parent.width
                     height: 1
                     color: Theme.border

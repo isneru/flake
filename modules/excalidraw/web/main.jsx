@@ -1,4 +1,10 @@
-import { Excalidraw, serializeAsJSON } from "@excalidraw/excalidraw";
+import {
+  CaptureUpdateAction,
+  Excalidraw,
+  FONT_FAMILY,
+  restoreElements,
+  serializeAsJSON,
+} from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -80,12 +86,37 @@ const vars = (t) => ({
   "--overlay-bg-color": t.bg + "99",
 });
 
+const builtin = { ...FONT_FAMILY };
+const alias = (t) => {
+  for (const k of Object.keys(FONT_FAMILY)) delete FONT_FAMILY[k];
+  Object.assign(
+    FONT_FAMILY,
+    { [`'${t.sans}'`]: builtin.Nunito, [`'${t.mono}'`]: builtin["Comic Shanns"] },
+    builtin,
+  );
+};
+
+const refit = (elements) =>
+  restoreElements(elements, null, { refreshDimensions: true, repairBindings: true });
+
+const uiFont = [
+  ".ExcTextField__label",
+  ".ExcTextField__input input",
+  ".RadioGroup__choice",
+  ".ImageExportModal h3",
+  ".ImageExportModal__settings__setting__label",
+  ".OverwriteConfirm__Description",
+]
+  .map((c) => `:root .excalidraw ${c}`)
+  .join(", ");
+
 const style = document.createElement("style");
 document.head.append(style);
 
 let pushTheme = null;
 let pending = null;
 window.applyTheme = (t) => {
+  alias(t);
   pending = t;
   pushTheme?.(t);
 };
@@ -94,7 +125,8 @@ const canvas = (t) => (luma(t.bg) < 0.5 ? unfilter(t.bg) : t.bg);
 
 const load = () => {
   try {
-    return JSON.parse(localStorage.getItem(KEY));
+    const data = JSON.parse(localStorage.getItem(KEY));
+    return data && { ...data, elements: refit(data.elements) };
   } catch {
     return null;
   }
@@ -104,6 +136,7 @@ function App() {
   const [palette, setPalette] = useState(pending);
   const api = useRef(null);
   const timer = useRef(0);
+  const fitted = useRef("");
   const dark = palette ? luma(palette.bg) < 0.5 : true;
 
   useEffect(() => {
@@ -115,8 +148,17 @@ function App() {
     const body = Object.entries(vars(palette))
       .map(([k, v]) => `${k}: ${v};`)
       .join(" ");
-    style.textContent = `:root .excalidraw.theme--dark, :root .excalidraw.theme--light { ${body} } body { background: ${palette.bg}; }`;
+    const sans = `'${palette.sans}', system-ui, sans-serif`;
+    style.textContent = `:root .excalidraw.theme--dark, :root .excalidraw.theme--light { ${body} } :root .excalidraw, :root .excalidraw-tooltip { --ui-font: ${sans}; } ${uiFont} { font-family: ${sans}; } body { background: ${palette.bg}; }`;
     api.current?.updateScene({ appState: { viewBackgroundColor: canvas(palette) } });
+    const fonts = `${palette.sans}\n${palette.mono}`;
+    if (api.current && fitted.current !== fonts) {
+      fitted.current = fonts;
+      api.current.updateScene({
+        elements: refit(api.current.getSceneElementsIncludingDeleted()),
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+    }
   }, [palette]);
 
   const save = (elements, appState, files) => {
@@ -131,6 +173,8 @@ function App() {
       } catch {}
     }, 250);
   };
+
+  if (!palette) return null;
 
   return (
     <Excalidraw

@@ -19,9 +19,10 @@ Item {
     readonly property var shown: {
         const words = filter.toLowerCase().split(/\s+/).filter(w => w);
         const out = [];
+        const width = String(hints.length).length;
         for (let i = 0; i < hints.length; i++) {
             const h = hints[i];
-            const label = String(i + 1);
+            const label = String(i + 1).padStart(width, "0");
             if (digits && !label.startsWith(digits))
                 continue;
             if (words.length && !words.every(w => (h.text + " " + h.href).toLowerCase().indexOf(w) >= 0))

@@ -33,6 +33,8 @@ Singleton {
     readonly property var levelGroup: PaletteSources.of(level.key)
     readonly property int cardWidth: levelGroup?.width?.[level.key] ?? 760
     readonly property string visual: levelGroup?.visual?.[level.key] ?? ""
+    readonly property bool drawn: (levelGroup?.drawn ?? []).includes(level.key)
+    readonly property int cols: drawn ? (levelGroup?.cols?.[level.key] ?? 1) : 1
     readonly property bool password: level.key === "password"
 
     readonly property var menus: [
@@ -49,17 +51,18 @@ Singleton {
         ["repos", "repositories", ["git", "code", "project"]],
         ["displays", "displays", ["monitor", "screen", "resolution"]],
         ["net", "network tools", ["dns", "ip", "firewall"]],
-        ["music", "music", ["youtube music", "song", "radio", "mix", "listen", "spotify", "media", "player", "rmpc"]],
+        ["music", "music", ["youtube music", "song", "radio", "mix", "listen", "spotify", "media", "player"]],
         ["record", "record the screen", ["rec", "capture", "video"]],
+        ["share", "share files", ["send", "shelf", "localsend", "phone", "transfer", "drag", "files"]],
         ["send", "send with localsend", ["share", "phone", "transfer"]],
         ["shelf", "files shelf", ["drag", "files"]],
+        ["phone", "phone", ["android", "mirror", "scrcpy", "webcam", "camera", "tether", "clipboard"]],
         ["calendar", "calendar", ["events", "agenda", "schedule"]],
         ["notes", "notes", ["note", "jot"]],
         ["weather", "weather", ["forecast", "rain"]],
         ["tray", "tray", ["systray", "applets"]],
         ["calc", "calculator", ["qalc", "math"]],
-        ["apps", "apps", ["launcher", "run", "programs"]],
-        ["deadlines", "deadlines", ["deadline", "due", "assignment", "homework"]]
+        ["apps", "apps", ["launcher", "run", "programs"]]
     ]
 
     readonly property var scopes: [
@@ -272,7 +275,7 @@ Singleton {
             if (root.controls[root.head]?.type === "seg")
                 parts.push("[Left/Right] change");
             else if (root.controls[root.head]?.type === "btn")
-                parts.push("[Left/Right] move", "[Enter] press");
+                parts.push("[Left/Right] move", "[Enter] " + root.controls[root.head].label);
         } else if (!root.password && root.level.key !== "input") {
             parts.push(...root.itemHints(root.current));
         }
@@ -400,7 +403,7 @@ Singleton {
         root.open = true;
         if (key && key !== "root") {
             const m = root.menus.find(x => x[0] === key);
-            root.push({ key: key, title: m ? m[1] : ({ bt: "bluetooth", night: "night light", dltimeline: "timeline", monitor: "system monitor", wifiqr: "wifi qr code" })[key] ?? key });
+            root.push({ key: key, title: m ? m[1] : ({ bt: "bluetooth", night: "night light", monitor: "system monitor", wifiqr: "wifi qr code" })[key] ?? key });
             root.moveDir = 0;
         }
     }
@@ -482,7 +485,7 @@ Singleton {
         }
         if (!n)
             return;
-        root.select(root.grid ? Math.max(0, Math.min(n - 1, root.sel + d)) : (root.sel + d + n) % n);
+        root.select(root.grid || root.drawn ? Math.max(0, Math.min(n - 1, root.sel + d)) : (root.sel + d + n) % n);
     }
 
     function side(d) {
@@ -526,6 +529,8 @@ Singleton {
         if (alt) {
             if (it.flip)
                 root.flip(it.flip);
+            else if (root.levelGroup?.mark)
+                root.levelGroup.mark(root.level, it);
             return;
         }
         if (it.ask && root.armed !== it.key) {

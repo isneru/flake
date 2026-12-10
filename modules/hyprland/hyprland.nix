@@ -22,13 +22,37 @@
           pkgs.awww
           pkgs.coreutils
           pkgs.gnugrep
+          pkgs.hyprland
+          pkgs.jq
           # keep-sorted end
         ];
         text = builtins.readFile ../../scripts/hyprland/wallpaper-output.sh;
       };
+      lost-windows = pkgs.writeShellApplication {
+        name = "lost-windows";
+        runtimeInputs = [
+          # keep-sorted start
+          pkgs.coreutils
+          pkgs.gawk
+          pkgs.gnugrep
+          pkgs.gnused
+          pkgs.hyprland
+          pkgs.jq
+          pkgs.xdotool
+          pkgs.xorg.xprop
+          pkgs.xorg.xwininfo
+          # keep-sorted end
+        ];
+        text = builtins.readFile ../../scripts/hyprland/lost-windows.sh;
+      };
     in
     {
       home.packages = [ pkgs.awww ];
+
+      system-manager.commands.lost = {
+        package = lost-windows;
+        desc = "list X11 windows lost off-screen, or bring one back by id";
+      };
 
       system-manager.commands."wallpaper output" = {
         package = wallpaper-output;

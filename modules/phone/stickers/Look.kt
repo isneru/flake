@@ -42,6 +42,12 @@ private const val GLIDE = 110L
 private const val STAGGER = 14L
 private const val CAP = 8
 
+fun blend(a: Int, b: Int, t: Float) = Color.rgb(
+    (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
+    (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
+    (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt(),
+)
+
 class Look(private val activity: Activity) {
     private val theme = runCatching {
         activity.contentResolver.query(THEME, null, null, null, null)?.use { if (it.moveToFirst()) JSONObject(it.getString(0)) else null }
@@ -51,8 +57,14 @@ class Look(private val activity: Activity) {
         runCatching { Color.parseColor(theme.getString(it)) }.getOrDefault(fallback)
     }
     private val solid = theme.optString("look") == "solid"
+    val oneui = theme.optString("design", "oneui") != "bare"
+    private val dark = Color.luminance(colors.getValue("bgDim")) < 0.5f
+    private val card = runCatching { Color.parseColor(theme.getString("bg")) }.getOrDefault(blend(colors.getValue("bgDim"), colors.getValue("bgAlt"), 0.5f)).let {
+        if (dark) blend(it, colors.getValue("bgAlt"), 0.35f) else it
+    }
     private val assets = runCatching { activity.createPackageContext(LAUNCHER, 0).assets }.getOrNull()
-    val face: Typeface = assets?.let { runCatching { Typeface.createFromAsset(it, "fonts/${theme.optString("font")}.ttf") }.getOrNull() } ?: Typeface.MONOSPACE
+    val face: Typeface = if (oneui) Typeface.DEFAULT else assets?.let { runCatching { Typeface.createFromAsset(it, "fonts/${theme.optString("font")}.ttf") }.getOrNull() } ?: Typeface.MONOSPACE
+    val heavy: Typeface = if (oneui) Typeface.create(Typeface.DEFAULT, 600, false) else face
     private val symbols = assets?.let { runCatching { Typeface.createFromAsset(it, "icons.ttf") }.getOrNull() }
     private val ease = TimeInterpolator { 1f - (1f - it).pow(5) }
 
@@ -62,11 +74,24 @@ class Look(private val activity: Activity) {
 
     fun fill(key: String, alpha: Int) = color(key) and 0xffffff or (alpha shl 24)
 
-    fun veil(alpha: Int) = fill("bgDim", if (solid) 0xff else alpha)
+    fun veil(alpha: Int) = fill("bgDim", if (solid || oneui) 0xff else alpha)
+
+    fun cap(value: String) = if (oneui && value.isNotEmpty()) value[0].titlecase() + value.substring(1) else value
 
     fun frame(stroke: String = "border", tint: Int = veil(0xe0)) = GradientDrawable().apply {
-        setColor(tint)
-        setStroke(dp(2), color(stroke))
+        if (oneui) {
+            setColor(if (stroke == "border") card else tint)
+            cornerRadius = dp(20).toFloat()
+            if (stroke != "border") setStroke(dp(2), color(stroke))
+        } else {
+            setColor(tint)
+            setStroke(dp(2), color(stroke))
+        }
+    }
+
+    fun pill(key: String) = GradientDrawable().apply {
+        setColor(if (key == "card") card else color(key))
+        cornerRadius = dp(999).toFloat()
     }
 
     fun marked() = frame("accent", fill("accent", 0x26))
@@ -123,7 +148,7 @@ class Look(private val activity: Activity) {
 
     fun tile(vararg children: View) = column(*children).apply {
         background = frame()
-        setPadding(dp(14), dp(12), dp(14), dp(12))
+        if (oneui) setPadding(dp(18), dp(16), dp(18), dp(16)) else setPadding(dp(14), dp(12), dp(14), dp(12))
     }
 
     fun <T : View> T.grow(): T = apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
@@ -185,7 +210,7 @@ class Look(private val activity: Activity) {
         view.animate().setStartDelay(minOf(index, CAP) * STAGGER).setDuration(ENTER).setInterpolator(ease).alpha(1f).translationY(0f).start()
     }
 
-    fun surface(title: String, close: String?, body: View, vararg actions: View) = LinearLayout(activity).apply {
+    fun surface(title: String, close: String?, body: View, vararg actions: View) = if (oneui) headed(title, close, body, *actions) else LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(veil(0xf0))
         val head = strip()
@@ -199,6 +224,43 @@ class Look(private val activity: Activity) {
         head.minimumHeight = dp(44)
         addView(head)
         addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
+    }
+
+    private fun headed(title: String, close: String?, body: View, vararg actions: View) = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(color("bgDim"))
+        val small = line(20f, "fg", cap(title)).apply {
+            typeface = heavy
+            alpha = 0f
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(if (close == null) 12 else 4) }
+        }
+        val head = strip()
+        if (close != null) head.addView(button(glyph(close, "fg", 22)) { activity.finish() }.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = -dp(8) } })
+        head.addView(small)
+        actions.forEach(head::addView)
+        head.minimumHeight = dp(56)
+        addView(head)
+        val big = text(34f, "fg", cap(title)).apply {
+            typeface = heavy
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(8), dp(4), dp(8), dp(18))
+        }
+        val header = FrameLayout(activity).apply { addView(big, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, android.view.Gravity.BOTTOM)) }
+        if (body is ScrollView) {
+            val inner = body.getChildAt(0)
+            body.removeView(inner)
+            body.addView(column(header, inner))
+            header.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+            body.setOnScrollChangeListener { _, _, y, _, _ ->
+                val progress = (y / maxOf(1f, header.height * 0.6f)).coerceIn(0f, 1f)
+                big.alpha = 1 - progress
+                small.alpha = progress
+            }
+        } else {
+            small.alpha = 1f
+        }
+        addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
     }
 
     fun scroll(content: View) = ScrollView(activity).apply {

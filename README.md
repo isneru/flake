@@ -29,7 +29,7 @@ modules/                                       # one directory per aspect: <name
                                                # plus whatever files it reads or symlinks
   flake/                                       # the flake's own assembly, not aspects
     system.nix                                 # nixosConfigurations.victus assembly
-    checks.nix                                 # theme-render check (see below)
+    checks.nix                                 # theme-render and install-guide checks
     formatter.nix                              # treefmt (nixfmt, deadnix, stylua, shfmt, keep-sorted)
     apps.nix, lib.nix                          # nix run .#<app> standalone previews
   boot/, locales/, nix/, coredump/, secrets/   # nixos-only aspects
@@ -64,8 +64,8 @@ modules/                                       # one directory per aspect: <name
   icons/, scripts/                             # shell/fonts/cursor/icons/ad-hoc packages,
                                                # writeShellApplication wrappers
   neovim/                                      # nixvim, and the $EDITOR/$VISUAL contract
-  music/                                       # YouTube Music daemon for the palette, mpd + rmpc for local files
-  kitty/, browser/, gtk/, qt/, starship/,
+  music/                                       # YouTube Music daemon for the palette
+  kitty/, vela/, gtk/, qt/, starship/,
   vesktop/                                     # remaining homeManager-only aspects
   utils/                                       # exposes `utils` module arg
                                                # (dotfiles path + symlink helper)
@@ -86,11 +86,11 @@ of it is backed by a real service - PipeWire, MPRIS, UPower, NetworkManager,
 bluez, cliphist, StatusNotifier, open-meteo, PAM, polkit, xdg-desktop-portal,
 Hyprland's IPC - with nothing mocked.
 
-- **Choices live in one palette.** `SUPER+B` opens a fuzzy command palette
+- **Choices live in one palette.** `SUPER+space` opens a fuzzy command palette
   with aliases ("dnd" finds do not disturb): windows, clipboard, wallpaper,
   theme (previewed live), media, power and profiles, Wi-Fi, Bluetooth, audio,
   displays, calendar, notes, the timer, the files shelf, LocalSend, the tray (an
-  app, then its own right-click menu), course deadlines, the app launcher and
+  app, then its own right-click menu), the app launcher and
   a calculator with variables. Each menu also has its own key, and toggles sit
   inside the menu they belong to.
 - **Things that need an answer are flat cards**: password prompts, the
@@ -113,18 +113,18 @@ Driven by keybinds or over IPC:
 
 | Keys                        | Action                          |
 | --------------------------- | ------------------------------- |
-| `SUPER+B`                   | every menu                      |
-| `SUPER+space`               | launcher, or `?query` to search |
+| `SUPER+space`               | every menu                      |
+| `SUPER+B`                   | launcher, or `?query` to search |
 | `Calculator`                | calculator                      |
-| `SUPER+V` / `SUPER+SHIFT+V` | clipboard / files shelf         |
+| `SUPER+V`                   | clipboard                       |
+| `SUPER+S`                   | files shelf, send to a device   |
 | `SUPER+A`                   | wallpaper                       |
-| `SUPER+SHIFT+T`             | timer                           |
+| `SUPER+T`                   | timer                           |
 | `SUPER+M` / `SUPER+TAB`     | media controls / windows        |
 | `SUPER+O`                   | overview of every workspace     |
 | `SUPER+Escape`              | power and profiles              |
-| `SUPER+T`                   | tray                            |
 | `SUPER+?`                   | keybinding cheatsheet           |
-| `SUPER+CTRL+L`              | lock                            |
+| `SUPER+ALT+Escape`          | lock                            |
 | `Omen`                      | the flat look and the solid one |
 | `SUPER+D`                   | Discord and music pad           |
 
@@ -140,7 +140,7 @@ QML is symlinked from the repo, so edits apply on save with no rebuild.
 ## Theming
 
 The theme engine (`neru theme <name>`) renders each app's config from a
-template and reloads it in place. Hyprland, kitty, Neovim, vesktop, rmpc,
+template and reloads it in place. Hyprland, kitty, Neovim, vesktop,
 GTK, Qt, SDDM and the shell all follow it without a rebuild.
 
 A theme is a palette and a font, nothing else - no wallpaper, no radius, no
@@ -153,6 +153,42 @@ current theme.
 Adding a theme means dropping a `.toml` into `modules/theme-engine/themes/`;
 `just check` renders every theme against every template and fails on a missing
 key or a leftover `{{token}}`.
+
+## Taking one piece
+
+You do not have to install the whole system to use part of it. These run straight
+from GitHub with this config, with no checkout and nothing written to your `$HOME`
+(`--theme <name>` works for kitty and the shell):
+
+```sh
+nix run github:isneru/flake#kitty -- --theme gruvbox
+```
+
+| Name          | What it is                                       |
+| ------------- | ------------------------------------------------ |
+| `kitty`       | the terminal with its themed config              |
+| `quickshell`  | the shell (bar, palette, cards)                  |
+| `shell`       | zsh with the prompt and CLI tools                |
+| `btop`        | the themed system monitor                        |
+| `vela`        | the browser                                      |
+| `screenshot`, `record`, `colorpicker`, `ocr` | the capture tools |
+| `ns`          | search nixpkgs from the terminal                 |
+
+To copy a piece into your own flake, take its directory under `modules/` (and its
+`scripts/` folder, if it has one). Every directory registers itself, so with
+[flake-parts](https://flake.parts) and
+[import-tree](https://github.com/vic/import-tree) it needs no import list. What each
+of the reusable ones leans on:
+
+- **`theme-engine`** needs `utils` (the symlink helper) and `system-manager` (the
+  command it registers as `theme`). Anything themed (`kitty`, `gtk`, `qt`, `neovim`…)
+  needs `theme-engine` in turn.
+- **`kitty`** needs only `theme-engine`.
+- **`quickshell`** needs `theme-engine`, `utils` and the `quickshell` flake input, and
+  at runtime calls many `system-manager` commands that other directories provide, so
+  it is the hardest piece to take alone.
+- **`neovim`** and **`emacs`** need `theme-engine`, `utils` and, for Neovim, the
+  `nixvim` input.
 
 ## Installing on a new machine
 
@@ -169,7 +205,7 @@ somewhere else, rename those and delete the parts that only make sense here.
 3. Delete what is personal to this machine's owner - each is one directory, plus its
    scripts under `scripts/`:
    ```sh
-   git rm -r modules/{calendar,isep-site,phone,moodle,sc,mic,wireguard} modules/packages/personal.nix scripts/{calendar,phone,moodle,mic,packages}
+   git rm -r modules/{calendar,deadlines,isep-site,phone,moodle,sc,sessions,mic,wireguard} modules/packages/personal.nix scripts/{calendar,deadlines,isep-site,phone,moodle,sc,sessions,mic,packages}
    ```
    and, unless you set them up, `modules/secureboot` (needs `sbctl create-keys` and the
    keys enrolled in firmware) and `modules/gaming` (needs NVIDIA hybrid graphics).
@@ -184,12 +220,13 @@ somewhere else, rename those and delete the parts that only make sense here.
    sed -i 's/\bneru\b/<user>/g' hosts/<host>/default.nix modules/flake/system.nix \
      modules/sddm/sddm.nix modules/virtualisation/virtualisation.nix
    sed -i 's/\bvictus\b/<host>/g' hosts/<host>/default.nix modules/flake/system.nix \
-     modules/neovim/neovim.nix
+     modules/neovim/neovim.nix modules/emacs/emacs.nix
    ```
    If you kept `calendar`, `isep-site` or `phone`, rename in `modules/calendar/calendar.nix`,
    `modules/isep-site/isep-site.nix` and `modules/phone/phone.nix` too. Other matches
-   for `neru` (`lua/neru/` in Neovim, `--neru-surface` in the Vesktop theme) are
-   internal names - leave them. The command named `neru` everywhere above is not one of
+   for `neru` (`lua/neru/` in Neovim, the `neru-*` Emacs packages, `--neru-surface` in
+   the Vesktop theme) are internal names - leave them. `just check` runs this step and
+   the one above on a copy of the tree and fails if a user or host name survives them. The command named `neru` everywhere above is not one of
    them: it follows the username on its own, so it becomes `<user>`.
 5. Replace the hardware file, and edit `hosts/<host>/default.nix`: timezone, keyboard
    layout, and drop what belongs to this laptop (the `hardware.nvidia.prime` bus IDs,
@@ -229,9 +266,6 @@ Run `just` with no arguments to list all recipes.
 - App configs are symlinked directly from the repo via `mkOutOfStoreSymlink`
   (`utils.create_symlink`), so structural edits take effect immediately;
   Nix-generated and templated files still need a rebuild or `neru theme reapply`.
-- `nix run github:isneru/flake#kitty` (also `#quickshell`, `#btop`, `#shell`)
-  starts either app with this config and a theme of your choice, with no
-  checkout and nothing written to your `$HOME`.
 - The dGPU is opt-in per launcher: prefix a game with `gamerun` (or
   `gamerun %command%` in Steam). Nothing infers "this is a game", and the
   launcher deliberately wraps nothing.

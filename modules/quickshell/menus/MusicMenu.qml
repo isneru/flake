@@ -93,6 +93,11 @@ Scope {
             Music.radio();
             return PaletteState.close();
         }
+        if (k === ":share") {
+            Quickshell.execDetached(["wl-copy", "https://music.youtube.com/watch?v=" + Music.current.id]);
+            BareState.showOsd("msg", { label: "Music", sub: "copied the link to " + Menu.name(Music.current.title) });
+            return PaletteState.close();
+        }
         if (k === ":login") {
             Quickshell.execDetached(["system-manager", "ytm-login"]);
             return PaletteState.close();
@@ -117,14 +122,14 @@ Scope {
             return [];
         const loop = p.loopState === MprisLoopState.Track ? "track" : p.loopState === MprisLoopState.Playlist ? "playlist" : "";
         return [
-            p.canGoPrevious && ["previous", "previous"],
-            p.canTogglePlaying && ["toggle", p.isPlaying ? "pause" : "play"],
-            p.canGoNext && ["next", "next"],
-            p.shuffleSupported && ["shuffle", "shuffle", p.shuffle],
-            p.loopSupported && ["loop", loop ? "loop " + loop : "loop", !!loop],
-            p.canSeek && p.length > 0 && ["seek", "seek"],
-            ["players", "players"]
-        ].filter(c => c).map(c => ({ type: "btn", key: c[0], label: c[1], on: !!c[2] }));
+            p.canGoPrevious && ["previous", "previous", "skip_previous"],
+            p.canTogglePlaying && ["toggle", p.isPlaying ? "pause" : "play", p.isPlaying ? "pause" : "play_arrow"],
+            p.canGoNext && ["next", "next", "skip_next"],
+            p.shuffleSupported && ["shuffle", "shuffle", "shuffle", p.shuffle],
+            p.loopSupported && ["loop", loop ? "loop " + loop : "loop", loop === "track" ? "repeat_one" : "repeat", !!loop],
+            p.canSeek && p.length > 0 && ["seek", "seek", "fast_forward"],
+            ["players", "players", "swap_horiz"]
+        ].filter(c => c).map(c => ({ type: "btn", key: c[0], label: c[1], glyph: c[2], on: !!c[3] }));
     }
 
     function musicRows() {
@@ -136,7 +141,8 @@ Scope {
         const cur = Music.current;
         if (cur)
             rows.push({ key: ":queue", label: "queue", right: Math.max(0, Music.queue.length - Music.pos - 1) + " up next", menu: "musicqueue", title: "queue", section: "playing" },
-                { key: ":radio", label: "start a radio from " + Menu.name(cur.title) });
+                { key: ":radio", label: "start a radio from " + Menu.name(cur.title) },
+                { key: ":share", label: "copy the youtube link to " + Menu.name(cur.title) });
         const seen = new Set();
         for (const s of Music.home) {
             let first = true;

@@ -75,29 +75,28 @@ Item {
     }
 
     function mark(s, words) {
-        const text = String(s);
+        const text = String(s).slice(0, 300);
         if (!words.length)
             return esc(text);
         const lower = text.toLowerCase();
-        const hits = new Array(text.length).fill(false);
+        const hits = new Uint8Array(text.length);
         for (const w of words) {
             let i = lower.indexOf(w);
             while (w && i >= 0) {
-                for (let j = i; j < i + w.length; j++)
-                    hits[j] = true;
+                hits.fill(1, i, i + w.length);
                 i = lower.indexOf(w, i + w.length);
             }
         }
         let out = "";
-        let on = false;
-        for (let i = 0; i < text.length; i++) {
-            if (hits[i] !== on) {
-                out += hits[i] ? "<font color='" + Theme.accent + "'>" : "</font>";
-                on = hits[i];
-            }
-            out += esc(text[i]);
+        let start = 0;
+        for (let i = 1; i <= text.length; i++) {
+            if (i < text.length && hits[i] === hits[start])
+                continue;
+            const part = esc(text.slice(start, i));
+            out += hits[start] ? "<font color='" + Theme.accent + "'>" + part + "</font>" : part;
+            start = i;
         }
-        return on ? out + "</font>" : out;
+        return out;
     }
 
     function refresh() {

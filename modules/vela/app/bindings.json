@@ -108,6 +108,7 @@
     ";t": "hint inputs",
     ";r": "hint --rapid links tab-bg",
     ";m": "hint links userscript qute-mpv",
+    ";p": "hint links userscript phone",
     ";s": "hint links split",
     "cy": "hint links yank",
     "gi": "hint inputs --first",
@@ -148,7 +149,8 @@
     "<F11>": "fullscreen",
     "<Ctrl-y>": "spawn --userscript qute-ytdl",
     "<Ctrl-m>": "spawn --userscript qute-mpv",
-    "<Ctrl-g>": "spawn --userscript qute-clone"
+    "<Ctrl-g>": "spawn --userscript qute-clone",
+    "gP": "spawn --userscript phone"
   },
   "insert": {
     "<Escape>": "mode-leave"

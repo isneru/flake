@@ -2,6 +2,9 @@
 {
   flake.modules.nixos.files = {
     services.udisks2.enable = true;
+    # Talks to iPhones over USB, for sideloading with iloader. nixpkgs' iloader (2.3.1)
+    # can no longer log in to Apple; use the release AppImage through appimage-run.
+    services.usbmuxd.enable = true;
   };
 
   flake.modules.homeManager.files =
@@ -64,6 +67,14 @@
         enable = true;
         shellWrapperName = "y";
         initLua = ./yazi-init.lua;
+        plugins.picker-escape = ./picker-escape.yazi;
+        keymap.mgr.prepend_keymap = [
+          {
+            on = "<Esc>";
+            run = "plugin picker-escape";
+            desc = "Escape, or cancel the file picker";
+          }
+        ];
       };
 
       xdg.configFile."yazi/theme.toml".source =

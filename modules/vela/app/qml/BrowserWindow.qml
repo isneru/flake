@@ -126,6 +126,7 @@ Window {
             audible: false,
             muted: false
         });
+        page.keepRendering = opts.group === "claude";
         repairSplits();
         if (!opts.background || (currentUid === "" && !opts.lazy))
             select(uid);
@@ -402,9 +403,13 @@ Window {
 
     function cleanGroups() {
         const used = {};
-        for (let i = 0; i < tabs.count; i++)
-            if (tabs.get(i).group)
-                used[tabs.get(i).group] = true;
+        for (let i = 0; i < tabs.count; i++) {
+            const t = tabs.get(i);
+            if (t.group)
+                used[t.group] = true;
+            if (pages[t.uid])
+                pages[t.uid].keepRendering = t.group === "claude";
+        }
         const g = {};
         let changed = false;
         for (const k in groups) {
@@ -1165,11 +1170,13 @@ Window {
         Page {
             readonly property bool rightPane: uid === win.rightUid
 
-            x: rightPane ? win.splitX + Theme.inset : 0
+            x: !shown ? win.width : rightPane ? win.splitX + Theme.inset : 0
             width: rightPane ? pageHost.width - x : uid === win.leftUid ? win.splitX : pageHost.width
             height: pageHost.height
             shown: uid === win.leftUid || rightPane
-            visible: shown
+            visible: shown || keepRendering
+            enabled: shown
+            z: shown ? 0 : -1
         }
     }
 

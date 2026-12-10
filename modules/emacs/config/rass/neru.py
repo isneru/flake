@@ -48,7 +48,9 @@ class NeruLogic(LspLogic):
         await self.notify_server(vue, "tsserver/response", [[request_id, body]])
 
     async def on_server_notification(self, method, params, source):
-        ts = next((s for s in self.servers.values() if s.name.startswith("vtsls")), None)
+        ts = next(
+            (s for s in self.servers.values() if s.name.startswith("vtsls")), None
+        )
         if method != "tsserver/request" or ts is None:
             await super().on_server_notification(method, params, source)
             return

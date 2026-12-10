@@ -329,17 +329,24 @@ Singleton {
                 if (nl < 0)
                     return;
                 const body = text.slice(nl + 1);
-                if (text.slice(0, nl) === "files")
-                    root.stage(body.split("\n").filter(l => l.length));
+                const files = body.split("\n").filter(l => l.length);
+                if (text.slice(0, nl) === "files" && root.pasteTo === "shelf")
+                    Shelf.add(files);
+                else if (text.slice(0, nl) === "files")
+                    root.stage(files);
                 else if (body)
                     root.compose = body;
             }
         }
     }
 
-    function paste() {
-        if (!paster.running)
-            paster.running = true;
+    property string pasteTo: ""
+
+    function paste(where) {
+        if (paster.running)
+            return;
+        root.pasteTo = where ?? "";
+        paster.running = true;
     }
 
     function clearCompose() {
@@ -388,6 +395,15 @@ Singleton {
     }
 
     property bool scanning: false
+    property real wokeAt: 0
+
+    function wake() {
+        const now = Date.now();
+        if (now - wokeAt < 15000)
+            return;
+        wokeAt = now;
+        send({ cmd: "wake" });
+    }
 
     function scan() {
         send({ cmd: "scan" });

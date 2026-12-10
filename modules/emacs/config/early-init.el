@@ -29,3 +29,4 @@
 (load (expand-file-name "emacs-nix.el" (or (getenv "XDG_CONFIG_HOME") "~/.config")) t t)
 (when (boundp 'neru-nix-grammars)
   (setq treesit-extra-load-path (list neru-nix-grammars)))
+(setq treesit-auto-install-grammar 'never)

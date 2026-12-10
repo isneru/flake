@@ -66,21 +66,6 @@ Rectangle {
         Qt.callLater(() => titleField.focusInput());
     }
 
-    function parseDate(text: string): double {
-        const m = text.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-        if (!m)
-            return NaN;
-        const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
-        return d.getDate() === Number(m[1]) && d.getMonth() === Number(m[2]) - 1 ? d.getTime() : NaN;
-    }
-
-    function parseTime(text: string): int {
-        const m = text.trim().match(/^(\d{1,2})(?:[:h.]?(\d{2}))?$/);
-        if (!m || Number(m[1]) > 23 || Number(m[2] ?? 0) > 59)
-            return -1;
-        return Number(m[1]) * 60 + Number(m[2] ?? 0);
-    }
-
     function onDay(ms: double, day: double): double {
         const a = new Date(ms);
         const d = new Date(day);
@@ -114,13 +99,7 @@ Rectangle {
         root.allDay = on;
     }
 
-    function commitDate(field, text: string, start: bool): void {
-        const day = root.parseDate(text);
-        if (isNaN(day)) {
-            root.problem = "Dates are DD/MM/YYYY";
-            field.reset();
-            return;
-        }
+    function pickDay(day: double, start: bool): void {
         root.problem = "";
         if (start)
             root.moveStart(root.onDay(root.s, day));
@@ -128,13 +107,7 @@ Rectangle {
             root.t = root.allDay ? Cal.addDays(day, 1) : root.onDay(root.t, day);
     }
 
-    function commitTime(field, text: string, start: bool): void {
-        const mins = root.parseTime(text);
-        if (mins < 0) {
-            root.problem = "Times are HH:MM";
-            field.reset();
-            return;
-        }
+    function pickTime(mins: int, start: bool): void {
         root.problem = "";
         if (start)
             root.moveStart(root.atTime(root.s, mins));
@@ -145,7 +118,7 @@ Rectangle {
     function save(): void {
         if (!root.editable)
             return;
-        for (const f of [titleField, startDate, startTime, endDate, endTime, placeField])
+        for (const f of [titleField, placeField])
             f.committed(f.text);
         if (root.problem)
             return;
@@ -401,67 +374,27 @@ Rectangle {
                     root.setAllDay(!root.allDay)
             }
 
-            RowLayout {
+            WhenPicker {
                 Layout.fillWidth: true
-                spacing: 8
-
-                Field {
-                    id: startDate
-                    Layout.fillWidth: true
-                    label: root.note ? "DUE" : "STARTS"
-                    value: Qt.formatDateTime(new Date(root.s), "dd/MM/yyyy")
-                    readOnly: !root.editable
-                    onCommitted: text => root.commitDate(startDate, text, true)
-                    onStepped: n => root.moveStart(Cal.addDays(root.s, n))
-                    onAccepted: root.save()
-                }
-
-                Field {
-                    id: startTime
-                    visible: !root.allDay
-                    Layout.preferredWidth: 90
-                    label: " "
-                    value: Qt.formatDateTime(new Date(root.s), "HH:mm")
-                    readOnly: !root.editable
-                    onCommitted: text => root.commitTime(startTime, text, true)
-                    onStepped: n => root.moveStart(root.s + n * 900000)
-                    onAccepted: root.save()
-                }
+                label: root.note ? "DUE" : "STARTS"
+                value: root.s
+                showTime: !root.allDay
+                readOnly: !root.editable
+                onDayPicked: day => root.pickDay(day, true)
+                onTimePicked: mins => root.pickTime(mins, true)
+                onStepped: (part, n) => root.moveStart(part === "date" ? Cal.addDays(root.s, n) : root.s + n * 900000)
             }
 
-            RowLayout {
+            WhenPicker {
                 visible: !root.note
                 Layout.fillWidth: true
-                spacing: 8
-
-                Field {
-                    id: endDate
-                    Layout.fillWidth: true
-                    label: "ENDS"
-                    value: Qt.formatDateTime(new Date(root.shownEnd), "dd/MM/yyyy")
-                    readOnly: !root.editable
-                    onCommitted: text => {
-                        if (!root.note)
-                            root.commitDate(endDate, text, false);
-                    }
-                    onStepped: n => root.t = Math.max(root.allDay ? Cal.addDays(root.s, 1) : root.s, Cal.addDays(root.t, n))
-                    onAccepted: root.save()
-                }
-
-                Field {
-                    id: endTime
-                    visible: !root.allDay
-                    Layout.preferredWidth: 90
-                    label: " "
-                    value: Qt.formatDateTime(new Date(root.t), "HH:mm")
-                    readOnly: !root.editable
-                    onCommitted: text => {
-                        if (!root.note && !root.allDay)
-                            root.commitTime(endTime, text, false);
-                    }
-                    onStepped: n => root.t = Math.max(root.s, root.t + n * 900000)
-                    onAccepted: root.save()
-                }
+                label: "ENDS"
+                value: root.allDay ? root.shownEnd : root.t
+                showTime: !root.allDay
+                readOnly: !root.editable
+                onDayPicked: day => root.pickDay(day, false)
+                onTimePicked: mins => root.pickTime(mins, false)
+                onStepped: (part, n) => root.t = part === "date" ? Math.max(root.allDay ? Cal.addDays(root.s, 1) : root.s, Cal.addDays(root.t, n)) : Math.max(root.s, root.t + n * 900000)
             }
 
             Column {
@@ -691,26 +624,20 @@ Rectangle {
                             until: Recur.untilStamp(Cal.addDays(root.s, 90), root.allDay)
                         })
                     }
+                }
 
-                    Field {
-                        id: untilField
-                        visible: !root.custom.count && !!root.custom.until
-                        Layout.fillWidth: true
-                        value: root.custom.until ? Qt.formatDateTime(new Date(Recur.untilMs(root.custom.until)), "dd/MM/yyyy") : ""
-                        readOnly: !root.editable
-                        onCommitted: text => {
-                            const day = root.parseDate(text);
-                            if (isNaN(day))
-                                untilField.reset();
-                            else
-                                root.tweak({
-                                    until: Recur.untilStamp(day, root.allDay)
-                                });
-                        }
-                        onStepped: n => root.tweak({
-                                until: Recur.untilStamp(Cal.addDays(Cal.midnight(Recur.untilMs(root.custom.until)), n), root.allDay)
-                            })
-                    }
+                WhenPicker {
+                    visible: !root.custom.count && !!root.custom.until
+                    Layout.fillWidth: true
+                    value: root.custom.until ? Recur.untilMs(root.custom.until) : Date.now()
+                    showTime: false
+                    readOnly: !root.editable
+                    onDayPicked: day => root.tweak({
+                            until: Recur.untilStamp(day, root.allDay)
+                        })
+                    onStepped: (part, n) => root.tweak({
+                            until: Recur.untilStamp(Cal.addDays(Cal.midnight(Recur.untilMs(root.custom.until)), n), root.allDay)
+                        })
                 }
 
                 RowLayout {

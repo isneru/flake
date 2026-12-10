@@ -61,13 +61,21 @@
           utils.create_symlink "${utils.dotfiles}/excalidraw/qml/shell.qml";
         "quickshell/excalidraw/singletons".source =
           utils.create_symlink "${utils.dotfiles}/quickshell/singletons";
+        "quickshell/excalidraw/menus".source = utils.create_symlink "${utils.dotfiles}/quickshell/menus";
+      };
+
+      home.packages = [ (utils.appIcon "excalidraw-app" ./excalidraw.svg.tmpl) ];
+
+      theme-engine.apps.excalidraw-icon = {
+        target = "~/.local/share/icons/hicolor/scalable/apps/excalidraw-app.svg";
+        template = builtins.readFile ./excalidraw.svg.tmpl;
       };
 
       xdg.desktopEntries.excalidraw = {
         name = "Excalidraw";
         genericName = "Whiteboard";
         exec = "${app}/bin/excalidraw";
-        icon = "applications-graphics";
+        icon = "excalidraw-app";
         terminal = false;
         categories = [ "Graphics" ];
       };

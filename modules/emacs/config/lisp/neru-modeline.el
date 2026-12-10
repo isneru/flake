@@ -2,7 +2,7 @@
 
 (defvar neru-languages
   '((astro . "Astro") (c . "C") (c++ . "C++") (css . "CSS") (dockerfile . "Docker")
-    (git-commit . "Git Commit Message") (go . "Go") (html . "HTML") (java . "Java")
+    (git-commit . "Git Commit Message") (go . "Go") (html . "HTML") (mhtml . "HTML") (qml . "QML") (just . "Just") (java . "Java")
     (js . "JavaScript") (javascript . "JavaScript") (tsx . "TypeScript JSX") (json . "JSON")
     (lua . "Lua") (markdown . "Markdown") (gfm . "Markdown") (nix . "Nix") (prisma . "Prisma")
     (python . "Python") (rust . "Rust") (scss . "SCSS") (bash . "Shell Script") (sh . "Shell Script")

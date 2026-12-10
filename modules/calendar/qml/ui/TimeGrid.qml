@@ -47,9 +47,19 @@ Item {
 
     readonly property int gutter: 52
     readonly property int header: 30
-    readonly property int hourH: 48
+    readonly property int hourH: 64
     readonly property int chipH: 20
-    readonly property real colW: (width - root.gutter) / root.days
+    readonly property int slim: 64
+    readonly property var widths: {
+        const need = root.starts().map(d => Cal.within(root.span, d, Cal.addDays(d, 1)).length ? Math.max(1, ...root.segments(d).map(s => s.lanes)) : 0);
+        const lanes = need.reduce((a, b) => a + b, 0);
+        const free = root.width - root.gutter;
+        if (root.days === 1 || lanes === 0)
+            return need.map(() => free / root.days);
+        const lane = (free - need.filter(n => !n).length * root.slim) / lanes;
+        return need.map(n => n ? n * lane : root.slim);
+    }
+    readonly property var lefts: root.widths.reduce((acc, w, i) => acc.concat([acc[i] + w]), [root.gutter])
     readonly property Flickable list: flick
 
     function starts(): var {
@@ -113,10 +123,10 @@ Item {
 
     function rectOf(seg): var {
         return {
-            x: root.gutter + seg.index * root.colW + 3,
-            y: Cal.hourOf(seg.a) * root.hourH + 1,
-            w: root.colW - 6,
-            h: Math.max(20, (seg.b - seg.a) / 3600000 * root.hourH - 2)
+            x: root.lefts[seg.index] + 5,
+            y: Cal.hourOf(seg.a) * root.hourH + 2,
+            w: root.widths[seg.index] - 10,
+            h: Math.max(20, (seg.b - seg.a) / 3600000 * root.hourH - 4)
         };
     }
 
@@ -132,7 +142,7 @@ Item {
     }
 
     function column(x: real): int {
-        return Math.max(0, Math.min(root.days - 1, Math.floor((x - root.gutter) / root.colW)));
+        return Math.max(0, Math.min(root.days - 1, root.lefts.filter(l => l <= x).length - 1));
     }
 
     function home(): void {
@@ -153,8 +163,8 @@ Item {
             readonly property double start: Cal.addDays(root.first, head.index)
             readonly property bool today: Cal.midnight(Cal.now) === head.start
 
-            x: root.gutter + head.index * root.colW
-            width: root.colW
+            x: root.lefts[head.index]
+            width: root.widths[head.index]
             height: root.header
 
             HoverHandler {
@@ -210,8 +220,8 @@ Item {
                 readonly property double start: Cal.addDays(root.first, cell.index)
                 readonly property var items: Cal.within(root.allDay, cell.start, Cal.addDays(cell.start, 1))
 
-                x: root.gutter + cell.index * root.colW
-                width: root.colW
+                x: root.lefts[cell.index]
+                width: root.widths[cell.index]
                 height: allDayRow.height
 
                 Repeater {
@@ -311,8 +321,8 @@ Item {
                     readonly property double start: Cal.addDays(root.first, day.index)
                     readonly property bool today: Cal.midnight(Cal.now) === day.start
 
-                    x: root.gutter + day.index * root.colW
-                    width: root.colW
+                    x: root.lefts[day.index]
+                    width: root.widths[day.index]
                     height: parent.height
 
                     Rectangle {
@@ -374,13 +384,14 @@ Item {
                             id: block
 
                             required property var modelData
-                            readonly property real laneW: (day.width - 6) / block.modelData.lanes
+                            readonly property real laneW: (day.width - 10) / block.modelData.lanes
                             readonly property bool over: block.modelData.t <= Cal.now
+                            readonly property string label: fullTitle.advanceWidth <= block.width - 17 ? block.modelData.title : (block.modelData.short || block.modelData.title)
 
-                            x: 3 + block.modelData.lane * block.laneW
-                            y: Cal.hourOf(block.modelData.a) * root.hourH + 1
-                            width: block.laneW - (block.modelData.lane < block.modelData.lanes - 1 ? 3 : 0)
-                            height: Math.max(20, (block.modelData.b - block.modelData.a) / 3600000 * root.hourH - 2)
+                            x: 5 + block.modelData.lane * block.laneW
+                            y: Cal.hourOf(block.modelData.a) * root.hourH + 2
+                            width: block.laneW - (block.modelData.lane < block.modelData.lanes - 1 ? 6 : 0)
+                            height: Math.max(20, (block.modelData.b - block.modelData.a) / 3600000 * root.hourH - 4)
                             clip: true
                             opacity: block.modelData.pending ? 0.5 : (block.over ? 0.55 : 1)
                             color: Theme.alpha(block.modelData.tint, blockHover.hovered ? 0.32 : 0.2)
@@ -401,6 +412,14 @@ Item {
                                 onClicked: Cal.open(block.modelData)
                             }
 
+                            TextMetrics {
+                                id: fullTitle
+                                text: block.modelData.title
+                                font.family: Style.family
+                                font.pixelSize: Style.body
+                                font.weight: Font.DemiBold
+                            }
+
                             Rectangle {
                                 width: 3
                                 height: parent.height
@@ -409,14 +428,14 @@ Item {
 
                             Column {
                                 anchors.fill: parent
-                                anchors.leftMargin: 9
+                                anchors.leftMargin: 11
                                 anchors.rightMargin: 6
-                                anchors.topMargin: block.height < 30 ? 2 : 5
+                                anchors.topMargin: block.height < 30 ? 3 : 7
                                 spacing: 1
 
                                 Text {
                                     width: parent.width
-                                    text: block.height < 36 ? `${block.modelData.title}  ${Qt.formatDateTime(new Date(block.modelData.s), "HH:mm")}` : block.modelData.title
+                                    text: block.height < 36 ? `${block.label}  ${Qt.formatDateTime(new Date(block.modelData.s), "HH:mm")}` : block.label
                                     elide: Text.ElideRight
                                     font.family: Style.family
                                     font.pixelSize: Style.body
@@ -454,10 +473,10 @@ Item {
 
                 Rectangle {
                     visible: root.sweepIndex >= 0
-                    x: root.gutter + root.sweepIndex * root.colW + 3
-                    y: Cal.hourOf(root.sweepA) * root.hourH + 1
-                    width: root.colW - 6
-                    height: (root.sweepB - root.sweepA) / 3600000 * root.hourH - 2
+                    x: root.lefts[Math.max(0, root.sweepIndex)] + 5
+                    y: Cal.hourOf(root.sweepA) * root.hourH + 2
+                    width: root.widths[Math.max(0, root.sweepIndex)] - 10
+                    height: (root.sweepB - root.sweepA) / 3600000 * root.hourH - 4
                     color: Theme.alpha(Theme.accent, 0.3)
                     border.color: Theme.accent
                     border.width: 1

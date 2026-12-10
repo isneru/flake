@@ -8,6 +8,8 @@ const initial = folders.map((d) => d.open)
 addEventListener("keydown", (e) => {
   if (e.key !== "/" || e.target.matches("input, textarea")) return
   e.preventDefault()
+  const here = document.getElementById("here")
+  if (here && !here.hidden) return here.focus()
   side.open = true
   filter.focus()
 })

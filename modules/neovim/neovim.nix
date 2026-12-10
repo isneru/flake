@@ -58,6 +58,7 @@
         "text/x-readme"
         "text/x-sql"
         "text/x-tex"
+        "text/x-typst"
         "text/xml"
         # keep-sorted end
       ];
@@ -112,6 +113,7 @@
           splitbelow = true;
           splitright = true;
           undofile = true;
+          swapfile = false;
           termguicolors = true;
           updatetime = 200;
           title = true;
@@ -129,6 +131,7 @@
               "align"
               "bar"
               "buffers"
+              "callouts"
               "colors"
               "cursors"
               "init"
@@ -339,8 +342,13 @@
                   name = "LaTeX";
                   opts.insert_command = true;
                 };
+                callouts = {
+                  module = "neru.callouts";
+                  name = "Callout";
+                  score_offset = 100;
+                };
               };
-              sources.per_filetype.markdown.__raw = ''{ inherit_defaults = true, "latex-symbols" }'';
+              sources.per_filetype.markdown.__raw = ''{ inherit_defaults = true, "latex-symbols", "callouts" }'';
             };
           };
           blink-cmp-latex.enable = true;
@@ -388,6 +396,7 @@
           neo-tree = {
             enable = true;
             settings = {
+              close_if_last_window = true;
               window.width = 30;
               default_component_configs.container = {
                 enable_character_fade = false;
@@ -399,6 +408,15 @@
                 hint = "";
               };
               default_component_configs.modified.symbol = "*";
+              default_component_configs.indent.with_markers = false;
+              default_component_configs.icon = {
+                folder_closed = "";
+                folder_open = "";
+                folder_empty = "";
+                folder_empty_open = "";
+                default = "󰧟";
+                provider.__raw = "function() end";
+              };
               filesystem = {
                 follow_current_file = {
                   enabled = true;
@@ -877,13 +895,17 @@
                 markdown-it-py
                 mdit-py-plugins
                 pygments
-                pylatexenc
                 wcwidth
               ]
             ))
             pkgs.imagemagick
+            pkgs.nodejs
           ];
-          text = ''exec python3 ${../../scripts/neovim/md-read.py} "$@"'';
+          text = ''
+            export MD_READ_MATH=${../../scripts/neovim/md-math.mjs}
+            export MD_READ_UNICODE_MATH=${../claude/readable/hooks/unicode-math.ts}
+            exec python3 ${../../scripts/neovim/md-read.py} "$@"
+          '';
         })
       ];
 

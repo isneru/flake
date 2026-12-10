@@ -14,6 +14,7 @@ from PyQt6.QtWebEngineQuick import QQuickWebEngineProfile, QtWebEngineQuick
 from . import ipc, paths, schemes
 from .blocker import Blocker, Interceptor
 from .bridge import Bridge
+from .claude import Claude
 from .keys import Keys
 from .scripts import Scripts
 from .store import Store, import_qutebrowser_profile
@@ -129,6 +130,7 @@ def build(argv):
     keys = Keys(app)
     server = ipc.Ipc(app)
     bridge = Bridge(ipc.SOCKET, app)
+    claude = Claude(app)
     scripts = Scripts(app)
     blocker.changed.connect(scripts.reload)
     handler = schemes.Handler(palette, store, app)
@@ -151,6 +153,7 @@ def build(argv):
         ("Sys", system),
         ("Input", keys),
         ("Bridge", bridge),
+        ("Claude", claude),
         ("Scripts", scripts),
         ("Pages", handler),
     ):
@@ -158,10 +161,12 @@ def build(argv):
 
     engine = QQmlApplicationEngine()
     engine.warnings.connect(lambda ws: [print(w.toString(), flush=True) for w in ws])
+    handler.engine = engine
     engine.load(QUrl.fromLocalFile(str(paths.QML / "Main.qml")))
 
     def shutdown():
         bridge.close()
+        claude.close()
         server.close()
         store.close()
 

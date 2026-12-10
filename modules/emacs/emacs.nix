@@ -11,15 +11,19 @@
           tree-sitter-astro
           tree-sitter-bash
           tree-sitter-c
+          tree-sitter-cmake
           tree-sitter-cpp
           tree-sitter-css
           tree-sitter-dockerfile
           tree-sitter-go
           tree-sitter-gomod
+          tree-sitter-gowork
           tree-sitter-html
           tree-sitter-java
           tree-sitter-javascript
+          tree-sitter-jsdoc
           tree-sitter-json
+          tree-sitter-just
           tree-sitter-lua
           tree-sitter-markdown
           tree-sitter-markdown-inline
@@ -103,6 +107,7 @@
             embark
             embark-consult
             envrc
+            just-ts-mode
             magit
             marginalia
             markdown-mode
@@ -114,6 +119,7 @@
             nix-ts-mode
             orderless
             prisma-ts-mode
+            qml-mode
             rainbow-delimiters
             svelte-mode
             typst-preview
@@ -140,6 +146,14 @@
                 :options (:nixos (:expr "${flakeExpr}.nixosConfigurations.victus.options")
                           :home-manager (:expr "${flakeExpr}.nixosConfigurations.victus.options.home-manager.users.type.getSubOptions [ ]"))))
       '';
+
+      xdg.desktopEntries.emacsclient = {
+        name = "Emacs (Client)";
+        exec = "emacsclient --alternate-editor= --create-frame %F";
+        icon = "emacs";
+        terminal = false;
+        noDisplay = true;
+      };
 
       theme-engine.apps.emacs = {
         target = "~/.local/share/theme-engine/emacs.el";

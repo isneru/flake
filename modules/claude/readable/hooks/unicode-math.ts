@@ -217,8 +217,21 @@ function opt(s: string, i: number): [string | undefined, number] {
   return j < 0 ? [undefined, i] : [s.slice(i + 1, j), j + 1]
 }
 
+const VULGAR: Record<string, string> = {
+  '1/2': '½', '1/3': '⅓', '2/3': '⅔', '1/4': '¼', '3/4': '¾', '1/5': '⅕', '2/5': '⅖', '3/5': '⅗',
+  '4/5': '⅘', '1/6': '⅙', '5/6': '⅚', '1/7': '⅐', '1/8': '⅛', '3/8': '⅜', '5/8': '⅝', '7/8': '⅞',
+  '1/9': '⅑', '1/10': '⅒',
+}
+
+
+const SCRIPT_CHARS = new Set([...Object.values(SUP), ...Object.values(SUB)])
+
+const atom = (text: string) =>
+  /^(\d+([.,]\d+)?|d?\p{L})$/u.test([...text].filter(c => !SCRIPT_CHARS.has(c) && !/[\p{M}′]/u.test(c)).join(''))
+
 const script = (text: string, table: Record<string, string>, mark: string) => {
-  const chars = [...text]
+  const chars = [...text.replace(/\s+/g, '')]
+  text = chars.join('')
   return chars.every(c => table[c]) ? chars.map(c => table[c]).join('')
     : `${mark}${chars.length > 1 ? `(${text})` : text}`
 }
@@ -310,8 +323,10 @@ export function unicodeMath(src: string): string {
         if (name === 'genfrac') for (let skipped = 0; skipped < 4; skipped++) i = arg(src, i)[1]
         const [num, a] = arg(src, i)
         const [den, b] = arg(src, a)
-        const wrap = (t: string) => (t.length > 1 ? `(${t})` : t)
-        out += `${wrap(unicodeMath(num))}/${wrap(unicodeMath(den))}`
+        const top = unicodeMath(num).trim()
+        const bottom = unicodeMath(den).trim()
+        const wrap = (t: string) => (atom(t) ? t : `(${t})`)
+        out += VULGAR[`${top}/${bottom}`] ?? `${wrap(top)}/${wrap(bottom)}`
         i = b
       } else if (['binom', 'dbinom', 'tbinom'].includes(name)) {
         const [n, a] = arg(src, i)

@@ -1,4 +1,5 @@
 import { md } from "/.site/md.js"
+import { draw as render, reveal, terms } from "/.site/visual.js"
 const src = document.getElementById("src")
 src.parentElement.innerHTML = md.render(src.textContent)
 const toc = document.getElementById("toc")
@@ -54,38 +55,23 @@ if (headings.length > 1) {
   spy()
   if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView()
 }
-const diagrams = document.querySelectorAll("code.language-mermaid")
-if (diagrams.length) {
-  for (const code of diagrams) {
-    const pre = document.createElement("pre")
-    pre.className = "mermaid"
-    pre.textContent = code.textContent
-    code.closest("pre").replaceWith(pre)
-  }
-  const { default: mermaid } = await import(
-    "/.site/lib/mermaid/mermaid.esm.min.mjs"
-  )
-  const css = getComputedStyle(document.documentElement)
-  const v = (name) => css.getPropertyValue(name).trim()
-  mermaid.initialize({
-    startOnLoad: false,
-    theme: "base",
-    themeVariables: {
-      darkMode: v("color-scheme") === "dark",
-      fontFamily: `${v("--sans")}, sans-serif`,
-      background: v("--bg"),
-      primaryColor: v("--raise"),
-      primaryTextColor: v("--fg"),
-      primaryBorderColor: v("--muted"),
-      secondaryColor: v("--side"),
-      tertiaryColor: v("--side"),
-      lineColor: v("--muted"),
-      textColor: v("--fg"),
-    },
+const article = document.querySelector("article")
+await render(article)
+reveal(article)
+if (article.querySelector(".cz, .cz-r, .oc")) {
+  const test = document.createElement("button")
+  test.type = "button"
+  test.className = "save test"
+  test.textContent = "Test me"
+  test.addEventListener("click", () => {
+    const on = article.classList.toggle("masked")
+    test.textContent = on ? "Show all" : "Test me"
+    test.setAttribute("aria-pressed", on)
+    for (const el of article.querySelectorAll(".shown")) el.classList.remove("shown")
   })
-  await document.fonts.ready
-  await mermaid.run({ querySelector: "pre.mermaid", suppressErrors: true })
+  document.querySelector("header.top .acts")?.prepend(test)
 }
+terms(article, md).catch(() => {})
 
 const zoom = document.getElementById("zoom")
 const stage = document.getElementById("stage")
@@ -117,7 +103,7 @@ const show = (node) => {
   reset()
   zoom.showModal()
 }
-for (const node of document.querySelectorAll("article img, pre.mermaid svg")) {
+for (const node of document.querySelectorAll("article img, article figure.dg svg, article .pl, article .mm")) {
   node.tabIndex = 0
   node.addEventListener("click", () => show(node))
   node.addEventListener("keydown", (e) => e.key === "Enter" && show(node))

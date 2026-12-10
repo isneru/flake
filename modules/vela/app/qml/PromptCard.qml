@@ -12,15 +12,57 @@ Rectangle {
     property real sat: 0
     property real val: 1
     readonly property color picked: Qt.hsva(hue, sat, val, 1)
+    readonly property bool isPath: held !== null && held.kind === "path"
+    property var folders: []
+    property int pick: -1
 
     onPromptChanged: {
         if (prompt) {
             held = prompt;
             first.text = prompt.value || "";
             second.text = "";
+            fileName.text = "";
             if (prompt.kind === "color")
                 readHex(first.text);
+            if (prompt.kind === "path") {
+                const cut = first.text.lastIndexOf("/");
+                fileName.text = first.text.slice(cut + 1);
+                first.text = first.text.slice(0, cut + 1);
+                suggest();
+            }
         }
+    }
+
+    function suggest() {
+        folders = Sys.completeFolder(first.text.trim());
+        pick = -1;
+    }
+
+    function step(d) {
+        const n = folders.length;
+        if (n)
+            pick = (pick + 1 + d + n + 1) % (n + 1) - 1;
+    }
+
+    function complete(i) {
+        if (!folders.length) {
+            fileName.forceActiveFocus();
+            return;
+        }
+        first.text = folders[i >= 0 ? i : 0] + "/";
+        first.forceActiveFocus();
+        suggest();
+    }
+
+    function folder() {
+        const t = first.text.trim();
+        if (pick >= 0)
+            return folders[pick];
+        if (/^[~\/.]/.test(t))
+            return t;
+        if (folders.length)
+            return folders[0];
+        return t ? "~/" + t : "~";
     }
 
     function readHex(text) {
@@ -75,6 +117,8 @@ Rectangle {
             }, true);
         } else if (p.kind === "color")
             win.finishPrompt(picked.toString(), true);
+        else if (p.kind === "path")
+            win.finishPrompt(folder().replace(/\/+$/, "") + "/" + fileName.text, true);
         else
             win.finishPrompt(first.text, true);
     }
@@ -264,10 +308,12 @@ Rectangle {
                 id: first
                 anchors.fill: parent
                 anchors.leftMargin: 10
-                anchors.rightMargin: swatch.visible ? swatch.width + 16 : 10
+                anchors.rightMargin: swatch.visible ? swatch.width + 16 : card.isPath ? fileName.width + 21 : 10
                 onTextEdited: {
                     if (card.held && card.held.kind === "color")
                         card.readHex(text);
+                    else if (card.isPath)
+                        card.suggest();
                 }
                 verticalAlignment: TextInput.AlignVCenter
                 clip: true
@@ -281,12 +327,107 @@ Rectangle {
                 Keys.onEnterPressed: card.submit()
                 Keys.onEscapePressed: card.win.finishPrompt("", false)
                 Keys.onTabPressed: {
-                    if (card.held && card.held.kind === "path") {
-                        const options = Sys.completePath(text);
-                        if (options.length)
-                            text = options[0];
-                    } else if (card.held && card.held.kind === "login")
+                    if (card.isPath)
+                        card.complete(card.pick);
+                    else if (card.held && card.held.kind === "login")
                         second.forceActiveFocus();
+                }
+                Keys.onUpPressed: e => {
+                    if (card.isPath)
+                        card.step(-1);
+                    else
+                        e.accepted = false;
+                }
+                Keys.onDownPressed: e => {
+                    if (card.isPath)
+                        card.step(1);
+                    else
+                        e.accepted = false;
+                }
+            }
+
+            Rectangle {
+                visible: card.isPath
+                x: fileName.x - 11
+                anchors.verticalCenter: parent.verticalCenter
+                width: 1
+                height: parent.height - 12
+                color: Theme.border
+            }
+
+            TextInput {
+                id: fileName
+                visible: card.isPath
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: Math.max(Theme.size * 3, Math.min(implicitWidth, parent.width * 0.45))
+                verticalAlignment: TextInput.AlignVCenter
+                clip: true
+                color: Theme.fg
+                selectionColor: Theme.accent
+                selectedTextColor: Theme.bg
+                font.family: Theme.mono
+                font.pixelSize: Theme.sizeSmall
+                Keys.onReturnPressed: card.submit()
+                Keys.onEnterPressed: card.submit()
+                Keys.onEscapePressed: card.win.finishPrompt("", false)
+                Keys.onBacktabPressed: first.forceActiveFocus()
+            }
+        }
+
+        Column {
+            visible: card.isPath && card.folders.length > 0
+            width: parent.width
+
+            Repeater {
+                model: card.isPath ? card.folders : []
+
+                Rectangle {
+                    id: folderRow
+
+                    required property string modelData
+                    required property int index
+                    readonly property bool active: index === card.pick
+
+                    width: parent.width
+                    height: Theme.size + 12
+                    radius: Theme.radius - 4
+                    color: active ? Theme.bgAlt : folderMouse.containsMouse ? Theme.raw(Theme.bgAlt, 0.5) : "transparent"
+
+                    Text {
+                        id: folderName
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, parent.width * 0.45)
+                        text: folderRow.modelData.slice(folderRow.modelData.lastIndexOf("/") + 1) || folderRow.modelData
+                        elide: Text.ElideRight
+                        color: folderRow.active ? Theme.fg : Theme.fgDim
+                        font.family: Theme.sans
+                        font.pixelSize: Theme.sizeSmall
+                    }
+
+                    Text {
+                        anchors.left: folderName.right
+                        anchors.leftMargin: 16
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: folderRow.modelData
+                        elide: Text.ElideLeft
+                        color: Theme.fgMuted
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.sizeTiny
+                    }
+
+                    MouseArea {
+                        id: folderMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: card.complete(folderRow.index)
+                    }
                 }
             }
         }
@@ -323,7 +464,7 @@ Rectangle {
             spacing: 8
 
             Repeater {
-                model: !card.held ? [] : card.held.kind === "yesno" ? (card.held.alert ? [["return", "ok", "yes"]] : card.held.permission ? [["y", "yes", "yes"], ["n", "no", "no"], ["A", "always", "always"], ["N", "never", "never"]] : [["y", "yes", "yes"], ["n", "no", "no"]]) : [["return", "ok", ""], ["escape", "cancel", null]]
+                model: !card.held ? [] : card.held.kind === "yesno" ? (card.held.alert ? [["return", "ok", "yes"]] : card.held.permission ? [["y", "yes", "yes"], ["n", "no", "no"], ["A", "always", "always"], ["N", "never", "never"]] : [["y", "yes", "yes"], ["n", "no", "no"]]) : card.isPath ? [["return", "save", ""], ["tab", "open folder", "tab"], ["escape", "cancel", null]] : [["return", "ok", ""], ["escape", "cancel", null]]
 
                 Rectangle {
                     id: choice
@@ -353,6 +494,8 @@ Rectangle {
                             const v = choice.modelData[2];
                             if (v === null)
                                 card.win.finishPrompt("", false);
+                            else if (v === "tab")
+                                card.complete(card.pick);
                             else if (card.held.kind === "yesno")
                                 card.win.finishPrompt(v, true);
                             else

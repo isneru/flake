@@ -38,7 +38,7 @@ tailnet() {
   ln -sf tailscaled "$bin/tailscale"
   if ! ts status >/dev/null 2>&1; then
     mkdir -p "$state"
-    "$bin/tailscaled" --tun=userspace-networking --statedir="$state" --socket="$state/sock" 2>"$state/log" &
+    "$bin/tailscaled" --tun=userspace-networking --socks5-server=localhost:1055 --statedir="$state" --socket="$state/sock" 2>"$state/log" &
   fi
   for _ in $(seq 1 40); do
     ts status >/dev/null 2>&1 && return 0

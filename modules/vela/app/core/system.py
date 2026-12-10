@@ -2,6 +2,7 @@ import itertools
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from PyQt6.QtCore import (
@@ -34,6 +35,34 @@ def _user_dir(name, fallback):
         out = ""
     if not out or out == str(Path.home()):
         out = str(Path.home() / fallback)
+    return out
+
+
+_SKIP = {"node_modules", "__pycache__", "target"}
+
+
+def _is_dir(entry, follow):
+    try:
+        return entry.is_dir(follow_symlinks=follow)
+    except OSError:
+        return False
+
+
+def _walk_folders(root, depth=6):
+    out, stack = [], [(root, 0)]
+    while stack:
+        folder, level = stack.pop()
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for e in entries:
+            if e.name.startswith(".") or e.name in _SKIP or not _is_dir(e, False):
+                continue
+            rel = e.path[len(root) + 1 :]
+            out.append((rel, rel.lower(), e.name.lower()))
+            if level < depth:
+                stack.append((e.path, level + 1))
     return out
 
 
@@ -82,6 +111,8 @@ class System(QObject):
         super().__init__(parent)
         self._downloads = _user_dir("DOWNLOAD", "downloads")
         self._readability = ""
+        self._folders = []
+        self._folders_at = float("-inf")
         path = os.environ.get("VELA_READABILITY")
         if path:
             try:
@@ -131,19 +162,47 @@ class System(QObject):
         return str(Path(path).expanduser())
 
     @pyqtSlot(str, result="QStringList")
-    def completePath(self, text):
-        base = Path(text).expanduser()
-        folder, stem = (base, "") if text.endswith("/") else (base.parent, base.name)
-        try:
-            names = sorted(
-                p.name + ("/" if p.is_dir() else "") for p in folder.iterdir()
+    def completeFolder(self, text):
+        home = str(Path.home())
+        if text.startswith(("~", "/", ".")):
+            base = Path(text).expanduser()
+            folder, stem = (
+                (base, "") if text.endswith("/") else (base.parent, base.name)
             )
-        except OSError:
-            return []
-        prefix = text if text.endswith("/") else text[: len(text) - len(stem)]
+            stem = stem.lower()
+            try:
+                names = [
+                    e.name
+                    for e in os.scandir(folder)
+                    if _is_dir(e, True)
+                    and stem in e.name.lower()
+                    and (stem.startswith(".") or not e.name.startswith("."))
+                ]
+            except OSError:
+                return []
+            names.sort(key=lambda n: (not n.lower().startswith(stem), n.lower()))
+            found = [str(folder / n) for n in names]
+        else:
+            if time.monotonic() - self._folders_at > 10:
+                self._folders = _walk_folders(home)
+                self._folders_at = time.monotonic()
+            words = text.lower().split()
+            last = words[-1] if words else ""
+            hits = [f for f in self._folders if all(w in f[1] for w in words)]
+            hits.sort(
+                key=lambda f: (
+                    f[2] != last,
+                    last not in f[2],
+                    not f[2].startswith(last),
+                    f[1].count("/"),
+                    len(f[1]),
+                )
+            )
+            found = [home + "/" + f[0] for f in hits[:8]]
         return [
-            prefix + n for n in names if n.startswith(stem) and not n.startswith(".")
-        ][:50]
+            "~" + f[len(home) :] if f == home or f.startswith(home + "/") else f
+            for f in found[:8]
+        ]
 
     @pyqtSlot(str, "QStringList", bool, "QVariantMap")
     def spawn(self, window, argv, userscript, env):

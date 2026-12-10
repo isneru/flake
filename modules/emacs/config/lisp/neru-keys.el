@@ -53,6 +53,7 @@
            ("C-c l" "LSP" . ,neru-lsp-map)
            ("C-c t" "Typst preview" . typst-preview-mode)
            ("C-c m" "Reading mode" . neru-read)
+           ("C-c M" "Toggle markdown rendering" . neru-md-mode)
            ("C-c q" "Close buffer" . kill-current-buffer)
            ("C-c v" "Move buffer into right split" . neru-split)
            ("C-c w" "Save" . save-buffer)

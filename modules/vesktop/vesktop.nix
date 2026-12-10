@@ -169,6 +169,7 @@
             ClearURLs.enabled = true;
             CrashHandler.enabled = true;
             FakeNitro.enabled = true;
+            FavoriteGifs.enabled = true;
             FixCodeblockGap.enabled = true;
             HeadsetMute.enabled = true;
             MarkdownPreview.enabled = true;

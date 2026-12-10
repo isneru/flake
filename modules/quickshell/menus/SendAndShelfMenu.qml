@@ -33,6 +33,8 @@ Scope {
     }
 
     function enter(lv) {
+        if (lv.key === "send" || lv.key === "shelf")
+            LocalSend.wake();
         if (lv.key === "browse")
             root.list(lv.dir);
     }
@@ -66,7 +68,7 @@ Scope {
                 return S.popTo("send");
             }
             Shelf.add([path]);
-            return S.popTo("shelf");
+            return S.popTo(lv.home ?? "shelf");
         }
         case "shelf":
             if (k === ":clear")
@@ -153,9 +155,9 @@ Scope {
         const entries = root.dirs[lv.dir];
         if (!entries)
             return PaletteSources.info("Reading the folder.");
-        const up = lv.dir === "/" ? [] : [{ key: "..", label: "../", menu: "browse", title: root.tilde(root.parent(lv.dir)), args: { dir: root.parent(lv.dir), purpose: lv.purpose } }];
+        const up = lv.dir === "/" ? [] : [{ key: "..", label: "../", menu: "browse", title: root.tilde(root.parent(lv.dir)), args: { dir: root.parent(lv.dir), purpose: lv.purpose, home: lv.home } }];
         return up.concat(entries.map(e => e.dir
-            ? { key: e.name, label: e.name + "/", menu: "browse", title: root.tilde(lv.dir + "/" + e.name), args: { dir: (lv.dir === "/" ? "" : lv.dir) + "/" + e.name, purpose: lv.purpose } }
+            ? { key: e.name, label: e.name + "/", menu: "browse", title: root.tilde(lv.dir + "/" + e.name), args: { dir: (lv.dir === "/" ? "" : lv.dir) + "/" + e.name, purpose: lv.purpose, home: lv.home } }
             : { key: e.name, label: e.name, thumb: root.isImage(e.name) ? lv.dir + "/" + e.name : "" }));
     }
 

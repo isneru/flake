@@ -1,7 +1,14 @@
 import json
 import re
 
-from PyQt6.QtCore import QFileSystemWatcher, QObject, QTimer, pyqtProperty, pyqtSignal
+from PyQt6.QtCore import (
+    QFileSystemWatcher,
+    QObject,
+    QTimer,
+    pyqtProperty,
+    pyqtSignal,
+    pyqtSlot,
+)
 
 from . import paths
 
@@ -30,6 +37,7 @@ class Scripts(QObject):
         self._watch.fileChanged.connect(self._debounce.start)
         self.reload()
 
+    @pyqtSlot()
     def reload(self):
         found = []
         for path in sorted((paths.JS / "quirks").glob("*.js")):

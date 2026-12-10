@@ -5,23 +5,42 @@ ShaderEffect {
     id: root
 
     property bool running: visible
-    property real base: 0
-    property real surge: 0
-    readonly property real time: base + surge
-    property real cell: 2
-    property real horizon: 0.55
-    property real arms: 3
+    property real time: 0
+    property real cell: 4
+    property real heat: 0
+    property real burst: 0
     property color ink: Theme.accent
     property color paper: Theme.bgDim
+    property vector4d hole: Qt.vector4d(0, 0, 0, 0)
     readonly property vector2d dims: Qt.vector2d(width, height)
+    property vector2d shift: Qt.vector2d(0, 0)
 
     fragmentShader: Motion.portalShader
 
-    NumberAnimation on base {
+    function pop() {
+        drop.restart();
+    }
+
+    Behavior on heat {
+        NumberAnimation { duration: Motion.morph; easing.type: Motion.curve }
+    }
+
+    FrameAnimation {
+        running: root.running
+        onTriggered: {
+            root.time += frameTime / 6;
+            const g = root.mapToItem(null, 0, 0);
+            root.shift = Qt.vector2d(g.x - Math.floor(g.x), g.y - Math.floor(g.y));
+        }
+    }
+
+    NumberAnimation {
+        id: drop
+        target: root
+        property: "burst"
         from: 0
         to: 1
-        duration: 2400
-        loops: Animation.Infinite
-        running: root.running
+        duration: 700
+        easing.type: Easing.OutQuad
     }
 }

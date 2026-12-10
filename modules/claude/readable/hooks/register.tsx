@@ -7,17 +7,15 @@ import { latexMath, unicodeMath } from './unicode-math'
 const renders = atom({ plugin: 'readable', key: 'renders' } as const, 0)
 
 const C = {
-  h1Fg: '#ffff87',
-  h1Bg: '#5f5fff',
   heading: '#00afff',
   code: 'ansi256(2)',
   block: 'ansi256(234)',
   link: '#00af87',
   url: '#585858',
-  math: '#d7afff',
+  math: 'ansi256(5)',
   rule: '#585858',
   quote: '#808080',
-  bullet: '#00afff',
+  bullet: 'ansi256(245)',
   todo: 'ansi256(245)',
   done: 'ansi256(2)',
 }
@@ -55,6 +53,24 @@ const TASK = /^\[([ xX])\]\s+/
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 
 const indentOf = (line: string) => line.length - line.trimStart().length
+
+const alpha = (n: number) => {
+  if (n < 1) return String(n)
+  let out = ''
+  for (; n > 0; n = Math.floor((n - 1) / 26)) out = String.fromCharCode(97 + (n - 1) % 26) + out
+  return out
+}
+
+const roman = (n: number) => {
+  if (n < 1) return String(n)
+  let out = ''
+  for (const [value, digits] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']] as const)
+    for (; n >= value; n -= value) out += digits
+  return out
+}
+
+const marker = (ordered: boolean, n: number, depth: number) =>
+  ordered ? `${[String, alpha, roman][depth % 3](n)}.` : '-*+'[depth % 3]
 
 const visualKind = (lang: string): Kind | undefined =>
   lang === 'math' ? 'math'
@@ -411,10 +427,18 @@ function schedule($: EngineInterface, key: string, kind: Kind, src: string, colo
   })
 }
 
+async function themeFg($: EngineInterface) {
+  const data = (await $.env.get('XDG_DATA_HOME')) || `${await $.env.get('HOME')}/.local/share`
+  try {
+    return String(JSON.parse(await $.fs.read(`${data}/theme-engine/bare-colors.json`)).fg || '#e4e4e4')
+  } catch {
+    return '#e4e4e4'
+  }
+}
+
 export const register: Register = (on, options) => {
   const cellW = Number(options.cellWidthPx) || 10
   const cellH = Number(options.cellHeightPx) || 21
-  const mathColor = String(options.mathColor || '#e4e4e4')
   const sources = new Map<string, string>()
 
   on('session.start', async ($, e, next) => {
@@ -489,7 +513,8 @@ export const register: Register = (on, options) => {
     }
 
     const visual = async (b: Extract<Block, { type: 'visual' }>, room: number) => {
-      const color = b.kind === 'math' ? mathColor : ''
+      const fg = await themeFg($)
+      const color = b.kind === 'math' ? String(options.mathColor || fg) : fg
       const src = b.kind === 'math' ? latexMath(b.src) : b.src
       const { dir, version } = await renderCache($)
       const key = hashKey(`${version}\0${b.kind}\0${color}\0${src}`)
@@ -570,18 +595,16 @@ export const register: Register = (on, options) => {
       )
     }
 
-    const blocks = async (list: Block[], room: number, gap = 1): Promise<any> => (
+    const blocks = async (list: Block[], room: number, gap = 1, depth = 0): Promise<any> => (
       <Box flexDirection="column" gap={gap} width={room}>
-        {await Promise.all(list.map(b => block(b, room)))}
+        {await Promise.all(list.map(b => block(b, room, depth)))}
       </Box>
     )
 
-    const block = async (b: Block, room: number): Promise<any> => {
+    const block = async (b: Block, room: number, depth: number): Promise<any> => {
       switch (b.type) {
         case 'heading':
-          return b.level === 1
-            ? <Text bold color={C.h1Fg} backgroundColor={C.h1Bg}> {plain(b.text)} </Text>
-            : <Text bold color={C.heading}>{'#'.repeat(b.level)} {spans(parseInline(b.text), { bold: true, color: C.heading })}</Text>
+          return <Text bold color={C.heading}>{'#'.repeat(b.level)} {spans(parseInline(b.text), { bold: true, color: C.heading })}</Text>
         case 'para':
           return <Text>{spans(parseInline(b.text))}</Text>
         case 'code':
@@ -592,12 +615,13 @@ export const register: Register = (on, options) => {
           return (
             <Box flexDirection="row" width={room}>
               <Box width={2} flexShrink={0}><Text color={C.quote}>│</Text></Box>
-              <Box flexDirection="column">{await blocks(b.blocks, room - 2)}</Box>
+              <Box flexDirection="column">{await blocks(b.blocks, room - 2, 1, depth)}</Box>
             </Box>
           )
         case 'list': {
           const tasks = b.items.map(item => item[0]?.type === 'para' ? TASK.exec(item[0].text) : null)
-          const numberWidth = b.ordered ? String(b.start + b.items.length - 1).length + 2 : 0
+          const labels = b.items.map((_, k) => marker(b.ordered, b.start + k, depth))
+          const numberWidth = b.ordered ? Math.max(...labels.map(l => l.length)) + 1 : 0
           const markerWidth = b.ordered ? numberWidth + (tasks.some(Boolean) ? 2 : 0) : 2
           return (
             <Box flexDirection="column" width={room}>
@@ -609,10 +633,10 @@ export const register: Register = (on, options) => {
                   <Box flexDirection="row">
                     <Box width={markerWidth} flexShrink={0}>
                       {b.ordered
-                        ? <Text><Text color={C.bullet}>{`${b.start + k}.`.padEnd(numberWidth)}</Text>{box}</Text>
-                        : box || <Text color={C.bullet}>•</Text>}
+                        ? <Text><Text color={C.bullet}>{labels[k].padEnd(numberWidth)}</Text>{box}</Text>
+                        : box || <Text color={C.bullet}>{labels[k]}</Text>}
                     </Box>
-                    {await blocks(task ? [{ type: 'para', text: (item[0] as Extract<Block, { type: 'para' }>).text.slice(task[0].length) }, ...item.slice(1)] : item, room - markerWidth, 0)}
+                    {await blocks(task ? [{ type: 'para', text: (item[0] as Extract<Block, { type: 'para' }>).text.slice(task[0].length) }, ...item.slice(1)] : item, room - markerWidth, 0, depth + 1)}
                   </Box>
                 )
               }))}

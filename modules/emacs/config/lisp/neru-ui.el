@@ -36,7 +36,10 @@
       blamer-datetime-formatter "%s - "
       blamer-commit-formatter "%s"
       blamer-max-commit-message-length 80)
-(global-blamer-mode 1)
+(defun neru-blame ()
+  (when (and buffer-file-name (not (bound-and-true-p neru-md-mode)))
+    (blamer-mode 1)))
+(add-hook 'find-file-hook #'neru-blame)
 
 (setq diff-hl-draw-borders nil
       diff-hl-show-staged-changes nil)
@@ -46,5 +49,29 @@
 
 (setq magit-display-buffer-function #'magit-display-buffer-fullframe-status-v1
       magit-bury-buffer-function #'magit-restore-window-configuration)
+
+(defvar neru-look-dir (expand-file-name "quickshell/" (or (getenv "XDG_STATE_HOME") "~/.local/state")))
+
+(defun neru-look-alpha ()
+  (let ((file (expand-file-name "look" neru-look-dir)))
+    (if (and (file-readable-p file)
+             (equal (string-trim (with-temp-buffer (insert-file-contents file) (buffer-string))) "solid"))
+        100
+      80)))
+
+(defun neru-look-frame (frame)
+  (unless (frame-parameter frame 'parent-frame)
+    (set-frame-parameter frame 'alpha-background (neru-look-alpha))))
+
+(defun neru-look-apply ()
+  (mapc #'neru-look-frame (frame-list)))
+
+(add-hook 'after-make-frame-functions #'neru-look-frame)
+(neru-look-apply)
+(when (file-directory-p neru-look-dir)
+  (file-notify-add-watch neru-look-dir '(change)
+                         (lambda (event)
+                           (when (equal (file-name-nondirectory (or (nth 3 event) (nth 2 event))) "look")
+                             (neru-look-apply)))))
 
 (provide 'neru-ui)

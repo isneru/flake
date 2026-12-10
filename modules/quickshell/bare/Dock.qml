@@ -52,7 +52,7 @@ PanelWindow {
     WlrLayershell.namespace: "quickshell-bare-dock"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    onDraggingChanged: if (!dragging) grace.restart()
+    onDraggingChanged: dragging ? LocalSend.wake() : grace.restart()
 
     Timer {
         id: grace
@@ -134,24 +134,16 @@ PanelWindow {
                         }
 
                         Portal {
+                            id: portal
                             anchors.fill: parent
                             anchors.margins: 2
-                            horizon: 0.64
-                            cell: 3
                             ink: Theme.alpha(row.dead ? Theme.fgMuted : Theme.accent, row.hot ? 0.9 : 0.25)
+                            heat: row.hot ? 1 : 0
                             paper: Theme.bgAlt
+                            hole: Qt.vector4d(width / 2, height / 2, label.width / 2 + 4, label.height / 2)
 
                             Behavior on ink {
                                 ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
-                            }
-
-                            NumberAnimation on surge {
-                                id: rush
-                                running: false
-                                from: 0
-                                to: 2
-                                duration: 420
-                                easing.type: Easing.InQuad
                             }
                         }
 
@@ -159,7 +151,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             width: Math.min(label.implicitWidth, row.width - 24) + 12
                             height: label.implicitHeight + 10
-                            color: row.hot ? (row.dead ? Theme.warning : Theme.accent) : Theme.bgAlt
+                            color: "transparent"
 
                             Text {
                                 id: label
@@ -167,7 +159,7 @@ PanelWindow {
                                 width: Math.min(implicitWidth, row.width - 24)
                                 text: row.modelData.label
                                 elide: Text.ElideRight
-                                color: row.hot ? Theme.bg : row.dead ? Theme.fgMuted : Theme.fg
+                                color: row.dead ? Theme.fgMuted : Theme.fg
                                 font.family: Theme.themeMono
                                 font.pixelSize: Theme.themeSize
                                 renderType: Text.NativeRendering
@@ -194,7 +186,7 @@ PanelWindow {
                                 drop.accept(Qt.CopyAction);
                                 const p = row.mapToItem(card, drop.x, drop.y);
                                 root.swallow(row, row.modelData.key, p.x, p.y);
-                                rush.restart();
+                                portal.pop();
                             }
                         }
                     }

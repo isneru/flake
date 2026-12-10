@@ -2,6 +2,11 @@
 kind=$1 src=$2 out=$3 color=$4 factor=${5:-1}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+ink=${color:-#e4e4e4} light=0
+if [[ $ink =~ ^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$ ]] &&
+  ((0x${BASH_REMATCH[1]} * 299 + 0x${BASH_REMATCH[2]} * 587 + 0x${BASH_REMATCH[3]} * 114 < 128000)); then
+  light=1
+fi
 
 case $kind in
 math)
@@ -31,25 +36,27 @@ TEX
   magick "$tmp/m.png" -fill "$color" -colorize 100 "$out"
   ;;
 plantuml)
-  plantuml -pipe -tpng -darkmode -SbackgroundColor=transparent -Sdpi=$((96 * factor)) <"$src" >"$tmp/d.png" 2>"$tmp/err" || {
+  mode=-darkmode
+  ((light)) && mode=
+  plantuml -pipe -tpng ${mode:+"$mode"} -SbackgroundColor=transparent -Sdpi=$((96 * factor)) <"$src" >"$tmp/d.png" 2>"$tmp/err" || {
     head -3 "$tmp/err" >&2
     exit 1
   }
   mv "$tmp/d.png" "$out"
   ;;
 mermaid)
-  cat >"$tmp/c.json" <<'JSON'
+  cat >"$tmp/c.json" <<JSON
 {
   "themeVariables": {
     "xyChart": {
       "backgroundColor": "transparent",
-      "titleColor": "#e4e4e4",
-      "xAxisTitleColor": "#e4e4e4",
-      "xAxisLabelColor": "#e4e4e4",
+      "titleColor": "$ink",
+      "xAxisTitleColor": "$ink",
+      "xAxisLabelColor": "$ink",
       "xAxisTickColor": "#808080",
       "xAxisLineColor": "#808080",
-      "yAxisTitleColor": "#e4e4e4",
-      "yAxisLabelColor": "#e4e4e4",
+      "yAxisTitleColor": "$ink",
+      "yAxisLabelColor": "$ink",
       "yAxisTickColor": "#808080",
       "yAxisLineColor": "#808080",
       "plotColorPalette": "#5fafff,#ffaf5f,#87d787,#d7afff,#ff5f87,#5fd7d7,#d7d75f,#af87ff"
@@ -66,12 +73,14 @@ mermaid)
     "pieOuterStrokeColor": "#1c1c1c",
     "pieOpacity": "1",
     "pieSectionTextColor": "#1c1c1c",
-    "pieTitleTextColor": "#e4e4e4",
-    "pieLegendTextColor": "#e4e4e4"
+    "pieTitleTextColor": "$ink",
+    "pieLegendTextColor": "$ink"
   }
 }
 JSON
-  mmdc -q -i "$src" -o "$tmp/d.png" -t dark -b transparent -s $((2 * factor)) -c "$tmp/c.json" >&2
+  theme=dark
+  ((light)) && theme=neutral
+  mmdc -q -i "$src" -o "$tmp/d.png" -t "$theme" -b transparent -s $((2 * factor)) -c "$tmp/c.json" >&2
   mv "$tmp/d.png" "$out"
   ;;
 esac

@@ -21,6 +21,8 @@ Sheet {
     property string home: ""
     property string special: ""
     property bool fresh: false
+    property var lost: []
+    property var last: null
     readonly property bool open: Mode.overview && rows.length > 0
 
     readonly property int widest: rows.reduce((a, r) => Math.max(a, root.groups(r).length), 0) + 1
@@ -50,7 +52,10 @@ Sheet {
             if (Mode.overview) {
                 clearRows.stop();
                 root.fresh = true;
+                root.lost = [];
+                root.last = null;
                 reader.running = true;
+                lostReader.running = true;
             } else
                 clearRows.restart();
         }
@@ -77,8 +82,25 @@ Sheet {
         }
     }
 
+    Process {
+        id: lostReader
+        command: ["system-manager", "lost"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lost = JSON.parse(text || "[]");
+                if (!Mode.overview || !lost.length)
+                    return;
+                root.lost = lost;
+                if (root.last)
+                    root.build(root.last);
+            }
+        }
+    }
+
     function build(data) {
+        root.last = data;
         const [clients, monitors] = data;
+        const lost = root.lost;
         const mons = {};
         const byWs = {};
         const add = (id, name, m) => byWs[id] || (byWs[id] = { id, name, m, wins: [] });
@@ -128,6 +150,30 @@ Sheet {
             };
         });
         rows.sort((a, b) => a.id - b.id);
+        const m = monitors.find(o => o.focused) ?? monitors[0];
+        if (lost.length && m)
+            rows.unshift({
+                label: "lost",
+                lost: true,
+                vw: m.width / m.scale,
+                vh: m.height / m.scale,
+                id: -1,
+                wins: lost.map((o, i) => ({
+                    addr: "x11:" + o.id,
+                    lost: true,
+                    label: Menu.short(o.cls),
+                    cls: o.cls,
+                    title: o.title,
+                    icon: Quickshell.iconPath(DesktopEntries.heuristicLookup(o.cls)?.icon || o.cls.toLowerCase(), true),
+                    tabs: 0,
+                    x: i - lost.length,
+                    y: 0,
+                    w: 0,
+                    h: 0,
+                    floating: true,
+                    focused: false
+                }))
+            });
         if (first)
             root.home = focused || "none";
         root.lanes = [];
@@ -210,7 +256,7 @@ Sheet {
 
     function nudge(dx, dy) {
         const r = rows.findIndex(row => row.wins.some(w => w.addr === sel));
-        if (r < 0)
+        if (r < 0 || rows[r].lost)
             return;
         if (dx) {
             const w = rows[r].wins.find(o => o.addr === sel);
@@ -221,10 +267,11 @@ Sheet {
             root.reorder(r, sel, slot);
             return root.shift(sel, dx);
         }
-        const target = rows[r + dy]?.id ?? rows[r].id + dy;
+        const next = rows[r + dy]?.lost ? null : rows[r + dy];
+        const target = next?.id ?? rows[r].id + dy;
         if (target <= 0)
             return;
-        if (rows[r + dy])
+        if (next)
             root.carry(r, r + dy, sel);
         root.send(sel, target);
     }
@@ -271,7 +318,7 @@ Sheet {
             const p = l?.mapFromItem(null, sx, sy);
             return p && p.y >= -root.gap / 2 && p.y < l.height + root.gap / 2;
         });
-        if (lane < 0)
+        if (lane < 0 || rows[lane]?.lost || rows[src.r].lost)
             return null;
         if (lane === rows.length)
             return { lane, from: src.r, cross: true, ws: root.nextId, slot: 0 };
@@ -351,6 +398,8 @@ Sheet {
         Mode.overview = false;
         if (!row)
             return;
+        if (row.lost)
+            return Menu.spawn(["system-manager", "lost", addr.slice(4)]);
         if (root.special)
             Hyprland.dispatch(`hl.dsp.workspace.toggle_special("${root.special}")`);
         Hyprland.dispatch(`hl.dsp.focus{ window = "address:${addr}" }`);
@@ -360,7 +409,7 @@ Sheet {
         id: labelWidth
         font.family: Theme.themeMono
         font.pixelSize: Mode.barFont
-        text: "000"
+        text: root.rows.some(r => r.lost) ? "lost" : "000"
     }
 
     Item {
@@ -556,7 +605,7 @@ Sheet {
                                                     root.dropped = false;
                                                 }
                                                 onPositionChanged: mouse => {
-                                                    if (armed && !root.dragged && !root.dropped && Math.hypot(mouse.x - from.x, mouse.y - from.y) > 6) {
+                                                    if (armed && !tile.win.lost && !root.dragged && !root.dropped && Math.hypot(mouse.x - from.x, mouse.y - from.y) > 6) {
                                                         root.dragged = tile.win.addr;
                                                         root.grabAt = Qt.point(root.cell / 2, root.cell / 2);
                                                     }

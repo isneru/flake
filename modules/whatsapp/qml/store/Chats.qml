@@ -28,6 +28,7 @@ Singleton {
     signal compose
     signal textPaste
     signal unsent(string jid, string text)
+    signal sent
 
     readonly property var chat: root.chats.find(c => c.jid === root.jid) ?? null
     readonly property ListModel thread: ListModel {}
@@ -150,6 +151,7 @@ Singleton {
             args.push(root.reply.key);
         root.reply = null;
         root.outbox = root.outbox.concat([{ args: args, jid: root.jid, text: text }]);
+        root.sent();
         root.pump();
     }
 

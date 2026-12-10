@@ -15,4 +15,6 @@
 (require 'neru-term)
 (require 'neru-align)
 (require 'neru-read)
+(require 'neru-markdown)
 (require 'neru-keys)
+(require 'neru-bar)

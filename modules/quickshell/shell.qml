@@ -16,6 +16,7 @@ ShellRoot {
         Tray.items;
         LocalSend.alive;
         Music.ready;
+        Bt.ear;
     }
 
     WlSessionLock {
@@ -77,6 +78,10 @@ ShellRoot {
         function playPause(): void { const p = BareState.mediaToggle; if (p?.canTogglePlaying) p.togglePlaying(); }
         function next(): void { const p = BareState.mediaPlayer; if (p?.canGoNext) p.next(); }
         function previous(): void { const p = BareState.mediaPlayer; if (p?.canGoPrevious) p.previous(); }
+        function nowPlaying(): string {
+            const p = BareState.mediaToggle;
+            return JSON.stringify(p ? { title: p.trackTitle ?? "", artist: p.trackArtist ?? "", playing: !!p.isPlaying } : {});
+        }
     }
 
     Variants {
@@ -254,6 +259,12 @@ ShellRoot {
                 return t.dir + " " + t.name + " " + Math.floor(100 * t.sent / Math.max(1, t.total)) + "%";
             return LocalSend.ask ? "asking: " + LocalSend.ask.alias : "idle";
         }
+    }
+
+    IpcHandler {
+        target: "camera"
+        function on(facing: string): void { BareState.webcam = facing; }
+        function off(): void { BareState.webcam = ""; }
     }
 
     IpcHandler {

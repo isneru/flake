@@ -23,18 +23,21 @@ from markdown_it import MarkdownIt
 from markdown_it.tree import SyntaxTreeNode
 from mdit_py_plugins.amsmath import amsmath_plugin
 from mdit_py_plugins.dollarmath import dollarmath_plugin
+from mdit_py_plugins.footnote import footnote_plugin
 from mdit_py_plugins.front_matter import front_matter_plugin
 from mdit_py_plugins.tasklists import tasklists_plugin
 from pygments import lex
 from pygments.lexers import get_lexer_by_name
 from pygments.token import Comment, Keyword, Name, Number, Operator, String
 from pygments.util import ClassNotFound
-from pylatexenc.latex2text import LatexNodes2Text
-from wcwidth import wcswidth
+from wcwidth import wcswidth, wcwidth
 
 MAX_WIDTH = 100
 MAX_FACTOR = 4
 WIDE = "\x1b[m"
+HEAD = "\x1b[23m"
+CONT = "\x1b[24m"
+SIZES = {1: (2, 1, 1, 1), 2: (2, 3, 4, 4), 3: (2, 5, 8, 8)}
 PLACEHOLDER = "\U0010eeee"
 DIACRITIC_RANGES = (
     "305 30D-30E 310 312 33D-33F 346 34A-34C 350-352 357 35B 363-36F 483-487 592-595 "
@@ -93,6 +96,62 @@ def rgb(name, layer=38):
     return f"\x1b[{layer};2;{r};{g};{b}m"
 
 
+def mix(name, over, amount):
+    a, b = PALETTE.get(name, ""), PALETTE.get(over, "")
+    if len(a) != 7 or len(b) != 7:
+        return ""
+    r, g, bl = (
+        round(int(a[i : i + 2], 16) * amount + int(b[i : i + 2], 16) * (1 - amount))
+        for i in (1, 3, 5)
+    )
+    return f"\x1b[48;2;{r};{g};{bl}m"
+
+
+def underline(name, dotted=False):
+    value = PALETTE.get(name, "")
+    kind = "\x1b[4:4m" if dotted else "\x1b[4m"
+    if len(value) != 7:
+        return kind
+    r, g, b = (int(value[i : i + 2], 16) for i in (1, 3, 5))
+    return f"{kind}\x1b[58:2::{r}:{g}:{b}m"
+
+
+def site_inline(md):
+    def icon(state, silent):
+        found = re.match(r":([a-z]+):", state.src[state.pos :])
+        if not found or found[1] not in ICONS:
+            return False
+        if not silent:
+            state.push("icon", "", 0).content = found[1]
+        state.pos += len(found[0])
+        return True
+
+    def pair(name, open_, close):
+        def rule(state, silent):
+            src, start = state.src, state.pos
+            if not src.startswith(open_, start):
+                return False
+            end = src.find(close, start + len(open_))
+            inner = src[start + len(open_) : end]
+            if end < 0 or not inner or inner[0].isspace() or inner[-1].isspace():
+                return False
+            if not silent:
+                state.push(f"{name}_open", "", 1)
+                limit = state.posMax
+                state.pos, state.posMax, state.src = start + len(open_), end, src[:end]
+                state.md.inline.tokenize(state)
+                state.posMax, state.src = limit, src
+                state.push(f"{name}_close", "", -1)
+            state.pos = end + len(close)
+            return True
+
+        md.inline.ruler.before("emphasis", name, rule)
+
+    md.inline.ruler.before("emphasis", "icon", icon)
+    pair("mark", "==", "==")
+    pair("cloze", "{?", "?}")
+
+
 def style(fg=None, bg=None, bold=False, italic=False, underline=False, strike=False):
     return "".join(
         [
@@ -106,9 +165,220 @@ def style(fg=None, bg=None, bold=False, italic=False, underline=False, strike=Fa
     )
 
 
+def alpha(n):
+    if n < 1:
+        return str(n)
+    out = ""
+    while n > 0:
+        n, r = divmod(n - 1, 26)
+        out = chr(97 + r) + out
+    return out
+
+
+def roman(n):
+    if n < 1:
+        return str(n)
+    out = ""
+    for value, digits in (
+        (1000, "m"),
+        (900, "cm"),
+        (500, "d"),
+        (400, "cd"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
+    ):
+        while n >= value:
+            out += digits
+            n -= value
+    return out
+
+
+def marker(ordered, n, depth):
+    if ordered:
+        return f"{(str, alpha, roman)[depth % 3](n)}."
+    return "-*+"[depth % 3]
+
+
 RULE = style("border")
 MUTED = style("fgMuted")
 BLOCK = style(bg="bgDim")
+
+CALLOUT = re.compile(r"\s*>\s*\[!([\w-]+)\]([+-]?)[ \t]*(.*)")
+CALLOUTS = {
+    name: (colour, icon)
+    for names, colour, icon in [
+        (("note",), "blue", "\U000f03eb"),
+        (("abstract", "summary", "tldr"), "cyan", "\U000f0a38"),
+        (("info",), "blue", "\U000f02fd"),
+        (("todo",), "blue", "\U000f05e1"),
+        (("tip", "hint", "important"), "cyan", "\U000f0238"),
+        (("success", "check", "done"), "green", "\U000f012c"),
+        (("question", "help", "faq"), "yellow", "\U000f0625"),
+        (("warning", "caution", "attention"), "warning", "\U000f002a"),
+        (("failure", "fail", "missing"), "red", "\U000f0156"),
+        (("danger", "error"), "error", "\U000f140b"),
+        (("bug",), "red", "\U000f0a30"),
+        (("example",), "magenta", "\U000f0279"),
+        (("quote", "cite"), "fgMuted", "\U000f027e"),
+    ]
+    for name in names
+}
+
+SITE_CALLOUTS = {
+    "def": ("blue", "\uf02d", "Definição"),
+    "steps": ("accent", "\uf0cb", "Passos"),
+    "vs": ("accent", "\uf0db", "Comparação"),
+    "cards": ("fgDim", "\uf009", "Conceitos"),
+    "warn": ("warning", "\uf071", "Atenção"),
+    "formula": ("yellow", "\uf1ec", "Fórmula"),
+    "timeline": ("green", "\uf017", "Linha temporal"),
+    "q": ("magenta", "\uf059", "Pergunta"),
+}
+CELL_COLOURS = ("blue", "magenta", "green", "yellow")
+MAP_TONES = ("blue", "magenta", "green", "yellow", "cyan", "accent")
+MAP_LABEL = 26
+SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+ICONS = {
+    "archive": "\uf187",
+    "arrows": "\uf047",
+    "balance": "\uf24e",
+    "ban": "\uf05e",
+    "bars": "\uf080",
+    "bell": "\uf0f3",
+    "bolt": "\uf0e7",
+    "book": "\uf02d",
+    "brush": "\uf1fc",
+    "bug": "\uf188",
+    "bullhorn": "\uf0a1",
+    "building": "\uf1ad",
+    "calculator": "\uf1ec",
+    "calendar": "\uf073",
+    "camera": "\uf030",
+    "cart": "\uf07a",
+    "certificate": "\uf0a3",
+    "chart": "\uf201",
+    "check": "\uf00c",
+    "child": "\uf1ae",
+    "clock": "\uf017",
+    "cloud": "\uf0c2",
+    "code": "\uf121",
+    "cog": "\uf013",
+    "cogs": "\uf085",
+    "comment": "\uf075",
+    "comments": "\uf086",
+    "copy": "\uf0c5",
+    "cutlery": "\uf0f5",
+    "cube": "\uf1b2",
+    "cubes": "\uf1b3",
+    "database": "\uf1c0",
+    "diamond": "\uf219",
+    "desktop": "\uf108",
+    "down": "\uf165",
+    "download": "\uf019",
+    "envelope": "\uf0e0",
+    "euro": "\uf153",
+    "exchange": "\uf0ec",
+    "eye": "\uf06e",
+    "file": "\uf15b",
+    "filter": "\uf0b0",
+    "fire": "\uf06d",
+    "flag": "\uf024",
+    "flask": "\uf0c3",
+    "folder": "\uf07b",
+    "gamepad": "\uf11b",
+    "gauge": "\uf0e4",
+    "gavel": "\uf0e3",
+    "globe": "\uf0ac",
+    "graduation": "\uf19d",
+    "handshake": "\uf2b5",
+    "hdd": "\uf0a0",
+    "heartbeat": "\uf21e",
+    "heart": "\uf004",
+    "history": "\uf1da",
+    "home": "\uf015",
+    "hourglass": "\uf254",
+    "id": "\uf2c1",
+    "image": "\uf03e",
+    "inbox": "\uf01c",
+    "industry": "\uf275",
+    "info": "\uf05a",
+    "key": "\uf084",
+    "laptop": "\uf109",
+    "leaf": "\uf06c",
+    "lightbulb": "\uf0eb",
+    "link": "\uf0c1",
+    "list": "\uf03a",
+    "lock": "\uf023",
+    "magic": "\uf0d0",
+    "map": "\uf279",
+    "microchip": "\uf2db",
+    "minus": "\uf068",
+    "mobile": "\uf10b",
+    "money": "\uf0d6",
+    "moon": "\uf186",
+    "music": "\uf001",
+    "pause": "\uf04c",
+    "pencil": "\uf040",
+    "pie": "\uf200",
+    "pin": "\uf041",
+    "plane": "\uf072",
+    "play": "\uf04b",
+    "plug": "\uf1e6",
+    "plus": "\uf067",
+    "power": "\uf011",
+    "puzzle": "\uf12e",
+    "question": "\uf059",
+    "random": "\uf074",
+    "recycle": "\uf1b8",
+    "refresh": "\uf021",
+    "retweet": "\uf079",
+    "road": "\uf018",
+    "rocket": "\uf135",
+    "save": "\uf0c7",
+    "search": "\uf002",
+    "send": "\uf1d8",
+    "server": "\uf233",
+    "share": "\uf064",
+    "shield": "\uf132",
+    "signal": "\uf012",
+    "signin": "\uf090",
+    "signout": "\uf08b",
+    "sitemap": "\uf0e8",
+    "sliders": "\uf1de",
+    "sort": "\uf0dc",
+    "star": "\uf005",
+    "stop": "\uf04d",
+    "sun": "\uf185",
+    "table": "\uf0ce",
+    "tag": "\uf02b",
+    "target": "\uf05b",
+    "terminal": "\uf120",
+    "ticket": "\uf145",
+    "times": "\uf00d",
+    "trash": "\uf1f8",
+    "tree": "\uf1bb",
+    "truck": "\uf0d1",
+    "undo": "\uf0e2",
+    "university": "\uf19c",
+    "unlink": "\uf127",
+    "unlock": "\uf09c",
+    "up": "\uf164",
+    "upload": "\uf093",
+    "user": "\uf007",
+    "users": "\uf0c0",
+    "video": "\uf03d",
+    "warning": "\uf071",
+    "wifi": "\uf1eb",
+    "wrench": "\uf0ad",
+}
+MIN_CELL = 26
 
 SYNTAX = [
     (Comment, style("fgMuted", italic=True)),
@@ -123,26 +393,42 @@ SYNTAX = [
 ]
 
 
-SCRIPTS = {
-    "^": dict(zip("0123456789+-=()in", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁱⁿ")),
-    "_": dict(
-        zip("0123456789+-=()aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ")
-    ),
-}
+class UnicodeMath:
+    """Converts inline LaTeX to text with the readable mod's own converter."""
 
-
-def inline_math(src):
-    def script(m):
-        table, body = SCRIPTS[m[1]], m[2] or m[3]
-        return (
-            "".join(table[c] for c in body) if all(c in table for c in body) else m[0]
+    def __init__(self):
+        self.cache = {}
+        script, module = (
+            os.environ.get(k) for k in ("MD_READ_MATH", "MD_READ_UNICODE_MATH")
         )
+        self.command = ["node", script, module] if script and module else None
 
-    return (
-        LatexNodes2Text()
-        .latex_to_text(re.sub(r"([\^_])(?:\{([^{}]*)\}|(\w))", script, src))
-        .strip()
-    )
+    def prepare(self, sources):
+        missing = sorted({src for src in sources if src not in self.cache})
+        if not missing:
+            return
+        converted = missing
+        if self.command:
+            try:
+                done = subprocess.run(
+                    self.command,
+                    input=json.dumps(missing),
+                    capture_output=True,
+                    check=True,
+                    text=True,
+                    timeout=20,
+                )
+                converted = json.loads(done.stdout)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+        self.cache.update(zip(missing, converted))
+
+    def get(self, src):
+        self.prepare([src])
+        return self.cache[src]
+
+
+MATH = UnicodeMath()
 
 
 def width_of(text):
@@ -286,7 +572,7 @@ class Document:
         self.renders = renders
         self.base = base
         self.wide, self.zoom, self.pan = wide, zoom, pan
-        self.depth, self.max_pan = 0, 0
+        self.depth, self.list_depth, self.max_pan = 0, 0, 0
         self.images = images
         self.cell = cell
         self.md = (
@@ -296,12 +582,21 @@ class Document:
             .use(dollarmath_plugin, double_inline=True)
             .use(amsmath_plugin)
             .use(tasklists_plugin)
+            .use(footnote_plugin)
+            .use(site_inline)
         )
-        self.math_color = PALETTE.get("fg", "#e4e4e4")
+        self.tone = "accent"
+        self.ink = PALETTE.get("fg", "#e4e4e4")
 
     def render(self, source, width):
         self.source = source.split("\n")
-        return self.blocks(SyntaxTreeNode(self.md.parse(source)).children, width)
+        tree = SyntaxTreeNode(self.md.parse(source))
+        MATH.prepare(
+            n.content
+            for n in tree.walk()
+            if n.type in ("math_inline", "math_inline_double")
+        )
+        return self.blocks(tree.children, width)
 
     def blocks(self, nodes, width, gap=True):
         self.depth += 1
@@ -323,15 +618,12 @@ class Document:
         if kind == "heading":
             level = int(node.tag[1])
             spans = self.inline(node.children[0], style("accent", bold=True))
-            if level == 1:
-                h1 = style("bg", "accent", bold=True)
-                return [
-                    [(" ", h1), *[(t, h1) for t, _ in line], (" ", h1)]
-                    for line in wrap(spans, width - 2)
-                ]
-            return wrap(
-                [("#" * level + " ", style("accent", bold=True)), *spans], width
+            sized = (
+                self.depth <= 1
+                and level in SIZES
+                and sized_heading(spans, level, width)
             )
+            return sized or wrap(spans, width)
         if kind == "paragraph":
             kids = [
                 c
@@ -340,9 +632,13 @@ class Document:
             ]
             if len(kids) == 1 and kids[0].type == "image":
                 return self.picture(kids[0], width)
+            if len(kids) == 1 and kids[0].type == "math_inline_double":
+                return self.visual("math", kids[0].content.strip(), width)
             return wrap(self.inline(node.children[0]), width)
         if kind in ("fence", "code_block"):
             lang = node.info.strip().split(" ")[0].lower() if kind == "fence" else ""
+            if lang == "mindmap":
+                return self.mindmap(node.content, width)
             if lang in VISUAL:
                 return self.visual(VISUAL[lang], node.content.rstrip("\n"), width)
             return code_block(node.content.rstrip("\n"), lang, width)
@@ -351,6 +647,9 @@ class Document:
         if kind == "amsmath":
             return self.visual("math", node.content.strip(), width)
         if kind == "blockquote":
+            found = node.map and CALLOUT.fullmatch(self.source[node.map[0]])
+            if found:
+                return self.callout(node, found, width)
             bar = ("│ ", style("border"))
             return [[bar, *line] for line in self.blocks(node.children, width - 2)]
         if kind in ("bullet_list", "ordered_list"):
@@ -359,18 +658,196 @@ class Document:
             return self.table(node, width)
         if kind == "hr":
             return [[("─" * width, RULE)]]
+        if kind == "footnote_block":
+            return self.footnotes(node, width)
         if kind == "html_block":
             return [[(line, MUTED)] for line in node.content.rstrip("\n").split("\n")]
         return None
 
+    def callout(self, node, found, width):
+        name = found[1].lower()
+        if name in SITE_CALLOUTS:
+            colour, icon, label = SITE_CALLOUTS[name]
+        else:
+            colour, icon = CALLOUTS.get(name, CALLOUTS["note"])
+            label = name.capitalize()
+        title = found[3].strip() or label
+        children = list(node.children)
+        lines = []
+        if children and children[0].type == "paragraph":
+            words = children.pop(0).children[0]
+            breaks = [
+                k
+                for k, c in enumerate(words.children)
+                if c.type in ("softbreak", "hardbreak")
+            ]
+            after = words.children[breaks[0] + 1 :] if breaks else []
+            rest = [
+                c
+                for c in after
+                if c.type not in ("softbreak", "hardbreak")
+                and (c.type != "text" or c.content.strip())
+            ]
+            if len(rest) == 1 and rest[0].type == "math_inline_double":
+                self.depth += 1
+                lines = self.visual("math", rest[0].content.strip(), width - 3)
+                self.depth -= 1
+            elif breaks:
+                lines = wrap(self.inline(words, skip=breaks[0] + 1), width - 3)
+        more = self.callout_body(name, children, width - 3, colour)
+        if lines and more:
+            lines.append([])
+        lines += more
+        bg = BLOCK
+        bar = ("▌", style(colour) + bg)
+
+        def row(spans):
+            used = sum(width_of(t) for t, _ in spans)
+            return [
+                bar,
+                ("  ", bg),
+                *[(t, bg + s) for t, s in spans],
+                (" " * max(0, width - 3 - used), bg),
+            ]
+
+        title = self.inline(
+            SyntaxTreeNode(self.md.parseInline(title)).children[0],
+            style("fg" if name in ("def", "q") else colour, bold=True),
+        )
+        head = [(f"{icon} ", style(colour)), *wrap(title, width - 5)[0]]
+        gap = [("╌" * (width - 3), RULE)] if name == "q" else []
+        return (
+            [row(head)] + ([row(gap)] if lines else []) + [row(line) for line in lines]
+        )
+
+    def callout_body(self, name, children, width, colour):
+        if name in ("vs", "cards"):
+            return self.grid(children, width)
+        self.depth += 1
+        out = []
+        for child in children:
+            if name == "steps" and child.type == "ordered_list":
+                lines = self.steps(child, width, colour)
+            elif name == "timeline" and child.type == "bullet_list":
+                lines = self.timeline(child, width, colour)
+            else:
+                lines = self.block(child, width)
+            if lines is None:
+                continue
+            if out:
+                out.append([])
+            out.extend(lines)
+        self.depth -= 1
+        return out
+
+    def grid(self, children, width):
+        intro, cells = [], []
+        for child in children:
+            if child.type == "heading":
+                cells.append((child, []))
+            elif cells:
+                cells[-1][1].append(child)
+            else:
+                intro.append(child)
+        if not cells:
+            return self.blocks(children, width)
+        out = self.blocks(intro, width)
+        if out:
+            out.append([])
+        most = max(1, min(len(cells), (width + 2) // (MIN_CELL + 2)))
+        per_row = math.ceil(len(cells) / math.ceil(len(cells) / most))
+        cw = (width - 2 * (per_row - 1)) // per_row
+        for r in range(0, len(cells), per_row):
+            drawn = []
+            for k, (head, body) in enumerate(cells[r : r + per_row]):
+                c = CELL_COLOURS[(r + k) % len(CELL_COLOURS)]
+                title = self.inline(head.children[0], style(c, bold=True))
+                drawn.append(
+                    [[("━" * cw, style(c))], *wrap(title, cw), *self.blocks(body, cw)]
+                )
+            for i in range(max(map(len, drawn))):
+                line = []
+                for k, lines in enumerate(drawn):
+                    spans = lines[i] if i < len(lines) else []
+                    if k:
+                        line.append(("  ", ""))
+                    line += spans
+                    if k < len(drawn) - 1:
+                        used = sum(width_of(t) for t, _ in spans)
+                        line.append((" " * (cw - used), ""))
+                out.append(line)
+            if r + per_row < len(cells):
+                out.append([])
+        return out
+
+    def steps(self, node, width, colour):
+        start = int(node.attrs.get("start", 1))
+        items = node.children
+        bw = len(str(start + len(items) - 1)) + 2
+        pad = (bw - 1) // 2
+        rail = [(" " * pad, ""), ("│", style(colour)), (" " * (bw - pad - 1), "")]
+        out = []
+        for k, item in enumerate(items):
+            last = k == len(items) - 1
+            badge = [(f"{start + k}".center(bw), style("bg", colour, bold=True))]
+            body = self.blocks(
+                item.children, width - bw - 1, gap=not node.meta.get("tight", True)
+            ) or [[]]
+            for i, line in enumerate(body):
+                lead = badge if i == 0 else [(" " * bw, "")] if last else rail
+                out.append([*lead, (" ", ""), *line])
+            if not last:
+                out.append(rail)
+        return out
+
+    def timeline(self, node, width, colour):
+        items = node.children
+        out = []
+        for k, item in enumerate(items):
+            last = k == len(items) - 1
+            kids = list(item.children)
+            lines = []
+            if kids and kids[0].type == "paragraph":
+                words = kids[0].children[0]
+                lead = 0
+                while (
+                    lead < len(words.children)
+                    and words.children[lead].type == "text"
+                    and not words.children[lead].content.strip()
+                ):
+                    lead += 1
+                first = words.children[lead] if lead < len(words.children) else None
+                if first is not None and first.type in ("strong", "code_inline"):
+                    date = first.content or "".join(
+                        c.content for c in first.walk() if c.type == "text"
+                    )
+                    lines = [[(date, style(colour, bold=True))]]
+                    lines += [
+                        line
+                        for line in wrap(self.inline(words, skip=lead + 1), width - 2)
+                        if line
+                    ]
+                    kids = kids[1:]
+            lines += self.blocks(kids, width - 2)
+            for i, line in enumerate(lines or [[]]):
+                lead = ("■ ", style(colour)) if i == 0 else ("  ", "")
+                if i and not last:
+                    lead = ("│ ", style(colour))
+                out.append([lead, *line])
+            if not last:
+                out.append([("│", style(colour))])
+        return out
+
     def list(self, node, width):
         ordered = node.type == "ordered_list"
         start = int(node.attrs.get("start", 1)) if ordered else 1
-        marker_width = len(f"{start + len(node.children) - 1}.") + 1 if ordered else 2
+        depth = self.list_depth
+        labels = [marker(ordered, start + k, depth) for k in range(len(node.children))]
+        marker_width = max(map(len, labels)) + 1 if ordered else 2
         out = []
+        self.list_depth += 1
         for k, item in enumerate(node.children):
             task = not ordered and item.attrs.get("class") == "task-list-item"
-            marker = f"{start + k}." if ordered else "" if task else "•"
             body = self.blocks(
                 item.children,
                 width - marker_width,
@@ -378,11 +855,12 @@ class Document:
             ) or [[]]
             for n, line in enumerate(body):
                 head = (
-                    ("" if task else marker.ljust(marker_width))
+                    ("" if task else labels[k].ljust(marker_width))
                     if n == 0
                     else " " * marker_width
                 )
-                out.append([(head, style("accent")), *line])
+                out.append([(head, MUTED), *line])
+        self.list_depth -= 1
         return out
 
     def table(self, node, width):
@@ -426,9 +904,10 @@ class Document:
         while sum(widths) > room:
             k = max(range(len(widths)), key=lambda k: (widths[k] > floor[k], widths[k]))
             widths[k] -= 1
-        edge = lambda left, mid, right: [
-            (left + mid.join("─" * (w + 2) for w in widths) + right, RULE)
-        ]
+
+        def edge(left, mid, right):
+            return [(left + mid.join("─" * (w + 2) for w in widths) + right, RULE)]
+
         out = [edge("┌", "┬", "┐")]
         for n, r in enumerate(cells):
             wrapped = [
@@ -515,7 +994,7 @@ class Document:
         return self.image(str(local), width, alt=alt)
 
     def visual(self, kind, src, width, height=255):
-        color = self.math_color if kind == "math" else ""
+        color = self.ink
         state = self.renders.get(kind, src, color)
         if state[0] == "ok":
             base = 1 if kind == "plantuml" else 2
@@ -528,7 +1007,108 @@ class Document:
             [(note, MUTED)],
         ]
 
-    def inline(self, node, base=""):
+    def footnotes(self, node, width):
+        out = [[("─" * min(width, 20), RULE)]]
+        for note in node.children:
+            label = f"{note.meta['id'] + 1}. "
+            body = self.blocks(note.children, width - len(label), gap=False) or [[]]
+            for k, line in enumerate(body):
+                lead = (label, style("accent")) if k == 0 else (" " * len(label), "")
+                out.append([lead, *[(t, s + MUTED) for t, s in line]])
+        return out
+
+    def map_label(self, node, depth, tone, room):
+        sgr = (
+            style("fg", bold=True)
+            if depth == 0
+            else style(tone, bold=True)
+            if depth == 1
+            else style(tone)
+            if depth == 2
+            else style("fgDim")
+        )
+        self.tone = tone
+        spans = self.inline(
+            SyntaxTreeNode(self.md.parseInline(node[0])).children[0], sgr
+        )
+        self.tone = "accent"
+        return wrap(spans, max(1, room))
+
+    def mindmap(self, src, width):
+        rows = []
+        for raw in src.split("\n"):
+            if raw.strip():
+                found = re.match(r"(\s*)(?:[-*+]\s+)?(.*)", raw)
+                rows.append((len(found[1].replace("\t", "  ")), found[2]))
+        if not rows:
+            return []
+        root = (rows[0][1], [])
+        stack = [(-1, root)]
+        for indent, text in rows[1:]:
+            node = (text, [])
+            while len(stack) > 1 and stack[-1][0] >= indent:
+                stack.pop()
+            stack[-1][1][1].append(node)
+            stack.append((indent, node))
+
+        def span_width(line):
+            return sum(width_of(t) for t, _ in line)
+
+        def across(node, depth, tone):
+            label = self.map_label(node, depth, tone, MAP_LABEL)
+            lw = max(map(span_width, label))
+            label = [[*line, (" " * (lw - span_width(line)), "")] for line in label]
+            kids = node[1]
+            if not kids:
+                return label, lw
+            drawn = []
+            for i, kid in enumerate(kids):
+                t = MAP_TONES[i % len(MAP_TONES)] if depth == 0 else tone
+                drawn.append((*across(kid, depth + 1, t), t))
+            right, n = [], len(drawn)
+            for i, (lines, _, t) in enumerate(drawn):
+                below = style(drawn[i + 1][2]) if i < n - 1 else ""
+                for j, line in enumerate(lines):
+                    if j == 0:
+                        conn = (
+                            "─── "
+                            if n == 1
+                            else "─┬─ "
+                            if i == 0
+                            else " └─ "
+                            if i == n - 1
+                            else " ├─ "
+                        )
+                        right.append(([(conn, style(t))], line))
+                    else:
+                        right.append(([(" │  " if i < n - 1 else "    ", below)], line))
+                if depth == 0 and i < n - 1:
+                    right.append(([(" │  ", below)], []))
+            out = []
+            for r in range(max(len(label), len(right))):
+                left = label[r] if r < len(label) else [(" " * lw, "")]
+                conn, line = right[r] if r < len(right) else ([("    ", "")], [])
+                out.append([*left, *conn, *line])
+            return out, lw + 4 + max(w for _, w, _ in drawn)
+
+        def down(node, depth, tone, lead, out):
+            for i, kid in enumerate(node[1]):
+                t = MAP_TONES[i % len(MAP_TONES)] if depth == 0 else tone
+                last = i == len(node[1]) - 1
+                cont = [*lead, ("   " if last else "│  ", style(t))]
+                label = self.map_label(kid, depth + 1, t, width - span_width(lead) - 3)
+                out.append([*lead, ("└─ " if last else "├─ ", style(t)), *label[0]])
+                out.extend([*cont, *line] for line in label[1:])
+                down(kid, depth + 1, t, cont, out)
+
+        lines, used = across(root, 0, "accent")
+        if used <= width:
+            return lines
+        out = self.map_label(root, 0, "accent", width)
+        down(root, 0, "accent", [], out)
+        return out
+
+    def inline(self, node, base="", skip=0):
         out = []
         marks = []
 
@@ -545,7 +1125,7 @@ class Document:
                 out.append((n.content, current + style("green")))
             elif t in ("math_inline", "math_inline_double"):
                 out.append(
-                    (inline_math(n.content), current + style("magenta", italic=True))
+                    (MATH.get(n.content), current + style("magenta", italic=True))
                 )
             elif t == "html_inline":
                 if "task-list-item-checkbox" in n.content:
@@ -556,6 +1136,13 @@ class Document:
                     )
                 else:
                     out.append((n.content, current + MUTED))
+            elif t == "icon":
+                out.append((ICONS[n.content], current + style(self.tone)))
+            elif t == "footnote_ref":
+                number = str(n.meta["id"] + 1).translate(SUPERSCRIPT)
+                out.append((number, current + style("accent")))
+            elif t == "footnote_anchor":
+                pass
             elif t == "image":
                 out.append(
                     (
@@ -569,6 +1156,8 @@ class Document:
                     "em": style(italic=True),
                     "s": style(strike=True),
                     "link": style("accent", underline=True),
+                    "mark": mix("yellow", "bg", 0.3) + style("fg"),
+                    "cloze": underline("magenta", dotted=True),
                 }.get(t, "")
                 marks.append(mark)
                 for child in n.children:
@@ -580,7 +1169,7 @@ class Document:
                     if href and href != label and not href.startswith("#"):
                         out.append((f" {href}", base + MUTED))
 
-        for child in node.children:
+        for child in node.children[skip:]:
             walk(child)
         return out
 
@@ -621,6 +1210,33 @@ def wrap(spans, width):
                     used += w
     lines.append(line)
     return lines
+
+
+def sized_heading(spans, level, width):
+    s, n, d, chunk = SIZES[level]
+    if chunk > 1 and any(wcwidth(c) != 1 for t, _ in spans for c in t):
+        return None
+    per = width * d // (s * n) // chunk * chunk
+    rows = []
+    for line in wrap(spans, per):
+        chars = [(c, sgr) for t, sgr in line for c in t]
+        if chunk == 1:
+            groups, meta = [], f"s={s}"
+            for c, sgr in chars:
+                if groups and groups[-1][1] == sgr:
+                    groups[-1][0] += c
+                else:
+                    groups.append([c, sgr])
+        else:
+            chars += [(" ", "")] * (-len(chars) % chunk)
+            meta = f"s={s}:n={n}:d={d}:w={chunk * n // d}:v=2"
+            groups = [
+                ["".join(c for c, _ in chars[k : k + chunk]), chars[k][1]]
+                for k in range(0, len(chars), chunk)
+            ]
+        text = "".join(f"{sgr}\x1b]66;{meta};{g}\x07\x1b[0m" for g, sgr in groups)
+        rows += [[(text, ""), ("", HEAD)], [("", CONT)]]
+    return rows
 
 
 def code_block(src, lang, width):
@@ -760,16 +1376,18 @@ def main():
         nonlocal top
         view = rows - 1
         top = max(0, min(top, len(lines) - view))
-        out = ["\x1b[H"]
-        for line in lines[top : top + view]:
-            out.append(to_ansi(line) + "\x1b[K\r\n")
-        out.append("\x1b[J")
+        out = ["\x1b[?2026h\x1b[H\x1b[2J"]
+        shown = lines[top : top + view]
+        for k, line in enumerate(shown):
+            mark = line[-1][1] if line else ""
+            cut = (mark == CONT and k == 0) or (mark == HEAD and k == len(shown) - 1)
+            out.append(("" if cut else to_ansi(line)) + "\r\n")
         end = min(len(lines), top + view)
         pct = 100 if len(lines) <= view else round(100 * end / len(lines))
         zoom = f"  zoom {round(100 * 1.25**level)}%" if level else ""
         hint = "  h/l pan" if max_pan else ""
         status = f" {path.name}  {pct}%{zoom}{hint}  q quit"
-        out.append(f"\x1b[{rows};1H{MUTED}{status}\x1b[0m\x1b[K")
+        out.append(f"\x1b[{rows};1H{MUTED}{status}\x1b[0m\x1b[K\x1b[?2026l")
         sys.stdout.write("".join(out))
         sys.stdout.flush()
 

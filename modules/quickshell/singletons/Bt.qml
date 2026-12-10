@@ -165,6 +165,7 @@ Singleton {
         running: !!root.buds
         repeat: true
         interval: root.ear || root.earMisses >= 15 ? 300000 : 2000
+        triggeredOnStart: true
         onTriggered: root.earRefresh()
     }
 

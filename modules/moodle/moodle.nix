@@ -51,11 +51,18 @@
         "quickshell/moodle/menus".source = utils.create_symlink "${utils.dotfiles}/quickshell/menus";
       };
 
+      home.packages = [ (utils.appIcon "moodle-app" ./moodle.svg.tmpl) ];
+
+      theme-engine.apps.moodle-icon = {
+        target = "~/.local/share/icons/hicolor/scalable/apps/moodle-app.svg";
+        template = builtins.readFile ./moodle.svg.tmpl;
+      };
+
       xdg.desktopEntries.moodle = {
         name = "Moodle";
         genericName = "Course materials";
         exec = "${app}/bin/moodle-app";
-        icon = "applications-education";
+        icon = "moodle-app";
         terminal = false;
         categories = [
           "Education"

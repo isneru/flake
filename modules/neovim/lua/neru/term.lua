@@ -78,6 +78,16 @@ end
 
 function M.setup()
 	vim.keymap.set({ "n", "t" }, "<C-\\>", M.toggle, { desc = "Toggle terminal" })
+	if vim.env.KITTY_WINDOW_ID then
+		vim.env.CLAUDE_CODE_FORCE_TERMINAL_IMAGES = "1"
+		vim.api.nvim_create_autocmd("TermRequest", {
+			callback = function(ev)
+				if ev.data.sequence:sub(1, 3) == "\27_G" then
+					vim.api.nvim_ui_send(ev.data.sequence .. ev.data.terminator)
+				end
+			end,
+		})
+	end
 end
 
 return M

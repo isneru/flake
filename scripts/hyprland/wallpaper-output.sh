@@ -1,9 +1,19 @@
 output=$1
 shown=${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/wallpaper
+retried=${XDG_RUNTIME_DIR:-/tmp}/wallpaper-output-retried-$output
 
 for _ in $(seq 50); do
-  awww query | grep -qF ": $output:" && break
+  if awww query | grep -qF ": $output:"; then
+    rmdir "$retried" 2>/dev/null || true
+    exec awww img -o "$output" "$(<"$shown")"
+  fi
   sleep 0.1
 done
 
-exec awww img -o "$output" "$(<"$shown")"
+awww query | grep -q . || exit 0
+hyprctl -j monitors | jq -e --arg o "$output" 'any(.name == $o)' >/dev/null || exit 0
+mkdir "$retried" 2>/dev/null || exit 0
+
+hyprctl eval "hl.monitor({ output = \"$output\", disabled = true })"
+sleep 1
+hyprctl reload

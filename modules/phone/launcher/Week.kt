@@ -151,9 +151,14 @@ class Week(private val home: Home) : View(home) {
         val tint = home.color(if (over) "fgMuted" else if (event.begin <= now) "success" else "accent")
         val fade = if (over) 0x99 else 0xff
         paint.color = tint and 0xffffff or (0x2e * fade / 0xff shl 24)
-        canvas.drawRect(box, paint)
-        paint.color = tint and 0xffffff or (fade shl 24)
-        canvas.drawRect(box.left, box.top, box.left + home.dp(3), box.bottom, paint)
+        if (home.oneui) {
+            paint.isAntiAlias = true
+            canvas.drawRoundRect(box, home.dp(6).toFloat(), home.dp(6).toFloat(), paint)
+        } else {
+            canvas.drawRect(box, paint)
+            paint.color = tint and 0xffffff or (fade shl 24)
+            canvas.drawRect(box.left, box.top, box.left + home.dp(3), box.bottom, paint)
+        }
         canvas.save()
         canvas.clipRect(box)
         var y = box.top + home.dp(3)
@@ -204,7 +209,7 @@ class Week(private val home: Home) : View(home) {
             paint.textAlign = Paint.Align.CENTER
             paint.isFakeBoldText = current
             paint.color = home.color(if (current) "accent" else "fgMuted")
-            canvas.drawText(day.format(HEAD).lowercase(), x + column / 2, header / 2 - (paint.ascent() + paint.descent()) / 2, paint)
+            canvas.drawText(home.say(day.format(HEAD)), x + column / 2, header / 2 - (paint.ascent() + paint.descent()) / 2, paint)
             paint.textAlign = Paint.Align.LEFT
             paint.isFakeBoldText = false
             whole[i].forEachIndexed { k, event ->
@@ -238,8 +243,8 @@ fun Home.weekScreen(): Screen {
         val zone = ZoneId.systemDefault()
         val monday = LocalDate.now().with(DayOfWeek.MONDAY).plusWeeks(shift.toLong())
         planner.show(monday, events(monday.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), monday.plusDays(8).atStartOfDay(zone).toInstant().toEpochMilli()))
-        title.text = "${monday.format(SHORT)} – ${monday.plusDays(planner.count - 1L).format(SHORT)}".lowercase()
-        mark(today, "locate-fixed", if (shift == 0) "fgMuted" else "accent")
+        title.text = say("${monday.format(SHORT)} – ${monday.plusDays(planner.count - 1L).format(SHORT)}")
+        mark(today, "locate-fixed", if (shift == 0) "fgMuted" else if (oneui) "fg" else "accent")
         if (direction == 0) return
         planner.translationX = direction * dp(SHIFT).toFloat()
         planner.alpha = 0f
@@ -254,6 +259,7 @@ fun Home.weekScreen(): Screen {
             button(glyph("chevron-left", "accent", 22)) { page(shift - 1, -1) },
             button(today) { if (shift != 0) page(0, -shift.sign) },
             button(glyph("chevron-right", "accent", 22)) { page(shift + 1, 1) },
+            large = false,
         ),
         { planner.invalidate() },
         { page(shift + it, it) },

@@ -74,8 +74,34 @@ function M.system_open(state)
 	end
 end
 
+local function quit_with_editor()
+	local tree = vim.api.nvim_get_current_win()
+	if vim.bo.filetype ~= "neo-tree" or vim.api.nvim_win_get_config(tree).relative ~= "" then
+		return
+	end
+	local others = {}
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if win ~= tree and vim.api.nvim_win_get_config(win).relative == "" then
+			table.insert(others, win)
+		end
+	end
+	if #others ~= 1 or vim.bo[vim.api.nvim_win_get_buf(others[1])].filetype == "neo-tree" then
+		return
+	end
+	for _, info in ipairs(vim.fn.getbufinfo({ buflisted = 1 })) do
+		if info.changed == 1 then
+			return
+		end
+	end
+	pcall(vim.api.nvim_win_close, others[1], false)
+end
+
 function M.setup()
 	local group = vim.api.nvim_create_augroup("NeruTree", { clear = true })
+	vim.api.nvim_create_autocmd("QuitPre", {
+		group = group,
+		callback = quit_with_editor,
+	})
 	vim.api.nvim_create_autocmd({ "WinNew", "WinClosed", "BufWinEnter" }, {
 		group = group,
 		callback = vim.schedule_wrap(restore),

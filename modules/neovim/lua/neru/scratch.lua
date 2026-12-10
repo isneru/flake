@@ -17,7 +17,6 @@ local function claim()
 	end
 	bo.buftype = "nofile"
 	bo.bufhidden = "hide"
-	bo.swapfile = false
 	vim.b[buf].scratch = true
 end
 

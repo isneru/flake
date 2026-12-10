@@ -14,56 +14,45 @@
     "use strict";
 
     const CSS = `
-[data-testid="sidebarColumn"],
-html:not(.x-nav) header[role="banner"] {
+div:has(> main) > aside,
+html:not(.x-nav) div:has(> div > main) > div:has(nav[aria-label="Primary"]) {
     display: none !important;
 }
 
-html.x-nav header[role="banner"] {
+html.x-nav div:has(> div > main) > div:has(nav[aria-label="Primary"]) {
     position: fixed !important;
     top: 0;
     bottom: 0;
     left: 0;
-    padding-left: 0 !important;
-    align-items: flex-start !important;
+    z-index: 10;
+    padding-top: 48px;
+    background: var(--x-bg-primary);
 }
 
-main[role="main"] > div {
-    width: 100% !important;
+div:has(> div > div > main) {
+    --x-main-column-width: 1100px !important;
     max-width: none !important;
 }
 
-[data-testid="primaryColumn"] > div > .r-1ye8kvj {
-    max-width: none !important;
+div:has(> main) {
+    grid-template-columns: minmax(0, 1fr) !important;
 }
 
-[data-testid="primaryColumn"] {
-    width: 100% !important;
-    max-width: 1100px !important;
-    margin: 0 auto !important;
-    border-left-width: 1px !important;
-    border-right-width: 1px !important;
+main {
+    --x-timeline-max-width: none;
 }
 
-[aria-label="Timeline: Trending now"],
-[aria-label="Who to follow"],
-[aria-label="Subscribe to Premium"],
 [data-testid="premium-signup-tab"],
-[data-testid="inlinePrompt"],
-[data-testid="pinned-timeline-item"] {
-    display: none !important;
-}
-
 article a[href$="/analytics"] {
     display: none !important;
 }
 
-[data-testid="tweet"] [data-testid="caret"] {
+article button[aria-label="More"] {
     opacity: 0;
     transition: opacity 120ms ease;
 }
 
-[data-testid="tweet"]:hover [data-testid="caret"] {
+article:hover button[aria-label="More"] {
     opacity: 1;
 }
 
@@ -74,10 +63,10 @@ article a[href$="/analytics"] {
     z-index: 1000;
     width: 36px;
     height: 36px;
-    border: 1px solid rgba(113, 118, 123, 0.4);
+    border: 1px solid var(--x-border-normal);
     border-radius: 9999px;
     background: transparent;
-    color: rgb(113, 118, 123);
+    color: var(--x-fg-secondary);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -85,9 +74,13 @@ article a[href$="/analytics"] {
     cursor: pointer;
 }
 
+html:has([data-immersive-viewer]) #x-nav-toggle {
+    display: none;
+}
+
 #x-nav-toggle:hover {
-    border-color: rgb(29, 155, 240);
-    color: rgb(29, 155, 240);
+    border-color: var(--x-fg-brand);
+    color: var(--x-fg-brand);
 }
 `;
 
