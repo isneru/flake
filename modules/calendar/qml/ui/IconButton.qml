@@ -12,9 +12,10 @@ Rectangle {
     property color tint: Style.dim
     signal activated
 
-    implicitWidth: 28
-    implicitHeight: 28
-    color: root.active ? Style.surfaceActive : (hover.hovered ? Style.surfaceHover : "transparent")
+    implicitWidth: 30
+    implicitHeight: 30
+    radius: Style.r(9)
+    color: root.active ? Style.picked : (hover.hovered ? Style.hover : Style.clear)
 
     Behavior on color {
         ColorAnimation {

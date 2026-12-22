@@ -34,9 +34,8 @@ Item {
 
         Empty {
             anchors.centerIn: parent
-            glyph: "event_available"
+            glyph: "calendar-check"
             title: "Nothing coming up"
-            detail: Cal.ready ? "Press n to add an event" : ""
         }
     }
 
@@ -69,23 +68,14 @@ Item {
             }
 
             Rectangle {
-                visible: row.modelData.head
-                anchors.bottom: parent.bottom
-                width: parent.width
-                height: 1
-                color: Theme.border
-            }
-
-            Rectangle {
                 visible: !row.modelData.head
                 anchors.fill: parent
                 anchors.topMargin: 2
                 readonly property bool selected: row.modelData.e !== null && Cal.editing !== null && Cal.editing.key === row.modelData.e.key
 
                 opacity: row.modelData.e && row.modelData.e.pending ? 0.5 : 1
-                color: selected ? Style.surfaceActive : (hover.hovered ? Style.surfaceHover : "transparent")
-                border.color: selected ? Theme.accent : "transparent"
-                border.width: selected ? 1 : 0
+                radius: Style.r(9)
+                color: selected ? Style.picked : (hover.hovered ? Style.hover : Style.clear)
 
                 Behavior on color {
                     ColorAnimation {
@@ -120,7 +110,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 3
                     height: parent.height - 14
-                    color: row.modelData.e ? row.modelData.e.tint : "transparent"
+                    radius: 1.5
+                    color: row.modelData.e ? row.modelData.e.tint : Style.clear
                 }
 
                 Column {

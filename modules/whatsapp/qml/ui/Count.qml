@@ -10,7 +10,7 @@ Rectangle {
 
     implicitWidth: Math.max(root.implicitHeight, label.implicitWidth + 9)
     implicitHeight: 17
-    radius: 0
+    radius: Style.r(8)
     color: root.tint
 
     Text {

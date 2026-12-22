@@ -41,8 +41,9 @@ Column {
 
     Rectangle {
         width: root.width
-        height: Math.max(32, input.implicitHeight + 14)
-        color: input.activeFocus ? Style.surfaceActive : Style.surface
+        height: Math.max(34, input.implicitHeight + 14)
+        radius: Style.r(10)
+        color: input.activeFocus ? Style.picked : Style.well
 
         Behavior on color {
             ColorAnimation {

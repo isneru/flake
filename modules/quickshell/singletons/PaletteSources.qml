@@ -9,7 +9,7 @@ Singleton {
 
     property int rev: 0
 
-    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, recordMenu, reposMenu, timerMenu, clipboardMenu, notesMenu, savedNetworksMenu, windowsMenu, displaysMenu, audioMenu, musicMenu, calcMenu, bluetoothMenu, sendAndShelfMenu, shareMenu, phoneMenu, monitorMenu, inputMenu, wifiMenu, nightMenu, powerMenu, fansMenu, controlMenu, themeMenu, wallpaperMenu, appsMenu]
+    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, captureMenu, recordMenu, replayMenu, reposMenu, timerMenu, clipboardMenu, notesMenu, savedNetworksMenu, windowsMenu, displaysMenu, audioMenu, musicMenu, calcMenu, bluetoothMenu, sendAndShelfMenu, shareMenu, phoneMenu, monitorMenu, rebuildMenu, inputMenu, wifiMenu, nightMenu, powerMenu, fansMenu, controlMenu, themeMenu, wallpaperMenu, appsMenu]
 
     M.WeatherMenu {
         id: weatherMenu
@@ -23,8 +23,14 @@ Singleton {
     M.CalendarMenu {
         id: calendarMenu
     }
+    M.CaptureMenu {
+        id: captureMenu
+    }
     M.RecordMenu {
         id: recordMenu
+    }
+    M.ReplayMenu {
+        id: replayMenu
     }
     M.ReposMenu {
         id: reposMenu
@@ -70,6 +76,9 @@ Singleton {
     }
     M.MonitorMenu {
         id: monitorMenu
+    }
+    M.RebuildMenu {
+        id: rebuildMenu
     }
     M.InputMenu {
         id: inputMenu
@@ -140,7 +149,12 @@ Singleton {
 
     function emptyText(lv) {
         const g = root.of(lv.key);
-        return g?.emptyText ? g.emptyText(lv) : "";
+        return g?.emptyText ? g.emptyText(lv) : null;
+    }
+
+    function placeholder(lv) {
+        const g = root.of(lv.key);
+        return g?.placeholder ? g.placeholder(lv) : "";
     }
 
     function enter(lv) {

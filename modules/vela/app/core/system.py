@@ -218,7 +218,7 @@ class System(QObject):
             if found is not None:
                 program = str(found)
             elif not shutil.which(program):
-                self.message.emit("error", f"userscript not found: {argv[0]}")
+                self.message.emit("error", f"Userscript not found: {argv[0]}")
                 return
         process = QProcess(self)
         environment = QProcessEnvironment.systemEnvironment()
@@ -255,7 +255,7 @@ class System(QObject):
 
         def failed(_error):
             if process.state() == QProcess.ProcessState.NotRunning:
-                self.message.emit("error", f"could not start {argv[0]}")
+                self.message.emit("error", f"Could not start {argv[0]}")
                 if fifo is not None:
                     fifo.close()
                 process.deleteLater()

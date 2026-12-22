@@ -17,7 +17,8 @@
 @define-color sidebar_bg_color {{bgDim}};
 @define-color sidebar_fg_color {{fg}};
 @define-color sidebar_backdrop_color {{bgDim}};
-@define-color sidebar_border_color {{border}};
+@define-color sidebar_border_color transparent;
+@define-color borders transparent;
 @define-color panel_bg_color {{bgDim}};
 @define-color panel_fg_color {{fg}};
 @define-color accent_bg_color {{accent}};
@@ -31,3 +32,11 @@
 @define-color warning_color {{warning}};
 @define-color error_bg_color {{error}};
 @define-color error_color {{error}};
+separator {
+  background: none;
+}
+headerbar,
+.card,
+list.boxed-list {
+  box-shadow: none;
+}

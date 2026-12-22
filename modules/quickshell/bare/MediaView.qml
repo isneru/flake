@@ -1,17 +1,19 @@
 import QtQuick
 import "root:/singletons"
+import "root:/components"
 
 Item {
     id: root
 
     readonly property var p: BareState.mediaPlayer
-    readonly property int art: Math.round(Mode.barFont * 8)
+    readonly property int art: cover.status === Image.Ready ? Math.round(Mode.barFont * 8) : 0
+    readonly property int lead: art ? art + gap : 0
     readonly property bool timed: !!p && p.length > 0
     readonly property real frac: timed ? Math.max(0, Math.min(1, p.position / p.length)) : 0
 
     readonly property int gap: 20
 
-    implicitHeight: Math.max(art, info.implicitHeight + 16 + progress.implicitHeight)
+    implicitHeight: Math.max(art, info.implicitHeight + (progress.visible ? 16 + progress.implicitHeight : 0))
 
     property real shown: 0
 
@@ -41,39 +43,26 @@ Item {
         elide: Text.ElideRight
     }
 
-    Rectangle {
+    Image {
+        id: cover
         width: root.art
         height: root.art
-        color: Theme.bgAlt
-        border.width: 1
-        border.color: Theme.border
-
-        Image {
-            id: cover
-            anchors.fill: parent
-            anchors.margins: 1
-            source: root.p?.trackArtUrl ?? ""
-            sourceSize: Qt.size(root.art * 2, root.art * 2)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-        }
-        Label {
-            visible: cover.status !== Image.Ready
-            anchors.centerIn: parent
-            text: root.p ? "no cover" : "nothing playing"
-            color: Theme.fgMuted
-        }
+        visible: root.art > 0
+        source: root.p?.trackArtUrl ?? ""
+        sourceSize: Qt.size(Math.round(Mode.barFont * 16), Math.round(Mode.barFont * 16))
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
     }
 
     Column {
         id: info
-        x: root.art + root.gap
+        x: root.lead
         width: root.width - x
         spacing: 4
 
         Label {
             width: parent.width
-            text: root.p ? (root.p.trackTitle ? BareState.bareTitle(root.p.trackTitle, root.p.trackArtist ?? "") : "no track") : "Nothing is playing."
+            text: BareState.bareTitle(root.p?.trackTitle ?? "", root.p?.trackArtist ?? "")
             font.pixelSize: Math.round(Mode.barFont * 1.6)
         }
         Label {
@@ -93,7 +82,7 @@ Item {
     Row {
         id: progress
         visible: root.timed
-        x: root.art + root.gap
+        x: root.lead
         y: root.height - height
         width: root.width - x
         spacing: 12
@@ -103,17 +92,16 @@ Item {
             text: Menu.clock(root.p?.position ?? 0)
             color: Theme.fgDim
         }
-        Rectangle {
+        Led {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - at.width - len.width - parent.spacing * 2
-            height: 3
-            color: Theme.border
+            cell: 4
+            rows: 2
+            outline: false
+            interactive: false
+            glide: 0
+            segments: [{ start: 0, end: Math.max(0, Math.min(1, root.shown)), color: Theme.accent, density: 0.6, gain: 1 }]
 
-            Rectangle {
-                width: parent.width * root.shown
-                height: parent.height
-                color: Theme.accent
-            }
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -6

@@ -4,6 +4,14 @@ KEEP=20
 
 bare() { quickshell ipc call bare "$@" >/dev/null 2>&1 || true; }
 
+prune() {
+  shopt -s nullglob
+  local shots=("$CACHE"/screenshot-*.png)
+  if [ "${#shots[@]}" -gt "$KEEP" ]; then
+    rm -f -- "${shots[@]:0:${#shots[@]}-KEEP}"
+  fi
+}
+
 if [ "${1:-}" = "--save" ]; then
   mkdir -p "$LIBRARY"
   dest="$LIBRARY/${2##*/}"
@@ -13,8 +21,16 @@ if [ "${1:-}" = "--save" ]; then
 fi
 
 MODE="${1:-full}"
-EDIT=""
-[ "${2:-}" = "--edit" ] && EDIT=1
+
+if [ "$MODE" = select ]; then
+  mkdir -p "$CACHE"
+  FILE="$CACHE/screenshot-$(date +%Y%m%d-%H%M%S).png"
+  output=$(hyprctl -j activeworkspace | jq -r .monitor)
+  grim -l 0 -o "$output" "$FILE"
+  prune
+  quickshell ipc call shot edit "$FILE" "$output" >/dev/null
+  exit 0
+fi
 
 geom=""
 case "$MODE" in
@@ -35,20 +51,6 @@ fi
 grim "${args[@]}" - | tee "$FILE" | wl-copy -t image/png
 thaw
 
-shopt -s nullglob
-shots=("$CACHE"/screenshot-*.png)
-if [ "${#shots[@]}" -gt "$KEEP" ]; then
-  rm -f -- "${shots[@]:0:${#shots[@]}-KEEP}"
-fi
-
-if [ -n "$EDIT" ]; then
-  satty --filename "$FILE" -o "$FILE" \
-    --no-window-decoration \
-    --floating-hack \
-    --disable-notifications \
-    --copy-command wl-copy \
-    --actions-on-enter save-to-clipboard,save-to-file,exit \
-    --actions-on-escape exit || true
-fi
+prune
 
 bare screenshot "$FILE"

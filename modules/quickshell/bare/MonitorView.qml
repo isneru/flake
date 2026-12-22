@@ -1,5 +1,6 @@
 import QtQuick
 import "root:/singletons"
+import "root:/components"
 
 Column {
     id: root
@@ -78,67 +79,11 @@ Column {
         height: root.plotH
 
         function at(v) {
-            return 1 + (height - 2) * (1 - Math.min(v, peak) / peak);
-        }
-
-        Rectangle {
-            id: frame
-            width: parent.width - root.scale
-            height: parent.height
-            color: "transparent"
-            border.width: 1
-            border.color: Theme.border
-
-            Canvas {
-                anchors.fill: parent
-                property var data: Sensors.history
-                property real peak: chart.peak
-                property color grid: Theme.border
-                onDataChanged: requestPaint()
-                onPeakChanged: requestPaint()
-                onWidthChanged: requestPaint()
-
-                onPaint: {
-                    const ctx = getContext("2d");
-                    ctx.reset();
-                    const w = width - 2, step = w / 59;
-                    const x = i => 1 + w - (data.length - 1 - i) * step;
-                    ctx.strokeStyle = grid;
-                    ctx.lineWidth = 1;
-                    for (const t of chart.ticks.slice(0, -1)) {
-                        ctx.beginPath();
-                        ctx.moveTo(1, Math.round(chart.at(t)) + 0.5);
-                        ctx.lineTo(1 + w, Math.round(chart.at(t)) + 0.5);
-                        ctx.stroke();
-                    }
-                    if (data.length < 2)
-                        return;
-                    for (const s of chart.series) {
-                        ctx.beginPath();
-                        for (let i = 0; i < data.length; i++)
-                            i ? ctx.lineTo(x(i), chart.at(data[i][s.field])) : ctx.moveTo(x(i), chart.at(data[i][s.field]));
-                        if (s.fill) {
-                            ctx.lineTo(x(data.length - 1), height - 1);
-                            ctx.lineTo(x(0), height - 1);
-                            ctx.closePath();
-                            ctx.fillStyle = Mode.alpha(s.color, 0.14);
-                            ctx.fill();
-                            ctx.beginPath();
-                            for (let i = 0; i < data.length; i++)
-                                i ? ctx.lineTo(x(i), chart.at(data[i][s.field])) : ctx.moveTo(x(i), chart.at(data[i][s.field]));
-                        }
-                        ctx.strokeStyle = s.color;
-                        ctx.lineWidth = 2;
-                        ctx.lineJoin = "round";
-                        ctx.stroke();
-                    }
-                }
-            }
+            return plot.y + plot.height * (1 - Math.min(v, peak) / peak);
         }
 
         Row {
-            x: 8
-            y: 4
+            id: legend
             spacing: 14
             Repeater {
                 model: chart.series
@@ -150,13 +95,26 @@ Column {
             }
         }
 
+        LedPlot {
+            id: plot
+            y: legend.height + 6
+            width: parent.width - root.scale
+            rows: Math.floor((chart.height - y) / cell)
+            data: Sensors.history
+            field: chart.series[0]?.field ?? ""
+            lineField: chart.series[1]?.field ?? ""
+            tint: chart.series[0]?.color ?? Theme.accent
+            lineTint: chart.series[1]?.color ?? Theme.fgDim
+            peak: chart.peak
+        }
+
         Repeater {
             model: chart.ticks
             Label {
                 required property real modelData
                 visible: modelData > 0
-                x: frame.width + 8
-                y: Math.round(chart.at(modelData) - height / 2)
+                x: plot.width + 8
+                y: Math.round(Math.max(plot.y, chart.at(modelData) - height / 2))
                 text: chart.unit === "%" ? modelData + "%" : root.rate(modelData)
                 color: Theme.fgMuted
             }
@@ -218,6 +176,10 @@ Column {
         }
     }
 
+    MemoryLed {
+        width: parent.width
+    }
+
     Column {
         width: parent.width
         spacing: 6
@@ -238,19 +200,13 @@ Column {
                     width: root.side
                     text: modelData.name
                 }
-                Rectangle {
+                Led {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.round(root.width * 0.35)
-                    height: 6
-                    color: Theme.bgAlt
-                    border.width: 1
-                    border.color: Theme.border
-
-                    Rectangle {
-                        width: Math.min(1, parseFloat(modelData.cpu) / 100) * parent.width
-                        height: parent.height
-                        color: Theme.accent
-                    }
+                    rows: 2
+                    outline: false
+                    interactive: false
+                    segments: [{ start: 0, end: Math.min(1, parseFloat(modelData.cpu) / 100), color: Theme.accent, density: 0.6, gain: 1 }]
                 }
                 Label {
                     width: Math.round(Mode.barFont * 5)
@@ -269,7 +225,7 @@ Column {
 
     Label {
         width: parent.width
-        text: `up ${Sensors.uptime}, disk ${Sensors.disk}% full, hyprland ${Sensors.hyprland}, kernel ${Sensors.kernel}`
+        text: [`up ${Sensors.uptime}`, `disk ${Sensors.disk}% full`, Sensors.hyprland ? `hyprland ${Sensors.hyprland}` : "", Sensors.kernel ? `kernel ${Sensors.kernel}` : ""].filter(s => s).join(", ")
         color: Theme.fgMuted
     }
 }

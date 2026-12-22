@@ -64,7 +64,7 @@ PanelWindow {
             height: implicitHeight
             color: Mode.alpha(Theme.bgDim, 0.94)
             border.width: 1
-            border.color: Theme.border
+            border.color: Theme.edge
 
             Column {
                 id: col

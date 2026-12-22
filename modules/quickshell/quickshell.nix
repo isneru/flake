@@ -22,7 +22,7 @@ in
       template = pkgs.writeText "bare-theme.tmpl" hm.theme-engine.apps.bare.template;
       fonts = fontsConf [
         (outfit pkgs)
-        pkgs.material-symbols
+        pkgs.lucide
         pkgs.nerd-fonts.geist-mono
         pkgs.nerd-fonts.go-mono
       ];
@@ -50,6 +50,7 @@ in
         ln -s ${shader pkgs "dither"} "$XDG_DATA_HOME/quickshell/dither.frag.qsb"
         ln -s ${shader pkgs "portal"} "$XDG_DATA_HOME/quickshell/portal.frag.qsb"
         ln -s ${shader pkgs "wave"} "$XDG_DATA_HOME/quickshell/wave.frag.qsb"
+        ln -s ${shader pkgs "led"} "$XDG_DATA_HOME/quickshell/led.frag.qsb"
         export FONTCONFIG_FILE=${fonts}
         export QS_NO_RELOAD_POPUP=1
         exec ${
@@ -108,7 +109,7 @@ in
         pkgs.hyprsunset
         pkgs.libqalculate
         pkgs.qrencode
-        pkgs.material-symbols
+        pkgs.lucide
       ];
 
       systemd.user.services.quickshell = {
@@ -160,6 +161,7 @@ in
           {
             "theme": "{{theme}}",
             "scheme": "{{scheme}}",
+            "escape": "{{escape}}",
             "accent": "{{accent}}",
             "success": "{{success}}",
             "warning": "{{warning}}",
@@ -169,6 +171,7 @@ in
             "bgDim": "{{bgDim}}",
             "bgAlt": "{{bgAlt}}",
             "border": "{{border}}",
+            "line": "{{line}}",
             "fg": "{{fg}}",
             "fgDim": "{{fgDim}}",
             "fgMuted": "{{fgMuted}}",
@@ -202,6 +205,7 @@ in
       xdg.dataFile."quickshell/dither.frag.qsb".source = shader pkgs "dither";
       xdg.dataFile."quickshell/portal.frag.qsb".source = shader pkgs "portal";
       xdg.dataFile."quickshell/wave.frag.qsb".source = shader pkgs "wave";
+      xdg.dataFile."quickshell/led.frag.qsb".source = shader pkgs "led";
 
       xdg.configFile."quickshell/default".source = utils.create_symlink "${utils.dotfiles}/quickshell";
     };

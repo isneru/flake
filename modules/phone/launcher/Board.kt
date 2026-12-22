@@ -223,6 +223,8 @@ class Board(private val home: Home, private val save: (String) -> Unit, private 
         invalidate()
     }
 
+    fun hold() = removeCallbacks(lift)
+
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         if (editing) {
             if (event.actionMasked == MotionEvent.ACTION_UP && mode == "move") up(event.x, event.y, true)

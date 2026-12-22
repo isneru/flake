@@ -62,6 +62,10 @@ func (a *App) do(ctx context.Context, req request) (string, error) {
 		}
 		return "", err
 	}
+	if req.Op == "presence" {
+		chat, _ := types.ParseJID(req.Chat)
+		return "", a.setAvailable(ctx, req.Text == "on", chat)
+	}
 	chat, err := types.ParseJID(req.Chat)
 	if err != nil || skip(chat) {
 		return "", fmt.Errorf("bad chat %q", req.Chat)
@@ -75,6 +79,14 @@ func (a *App) do(ctx context.Context, req request) (string, error) {
 		go a.prefetch(context.Background(), chat.String())
 		go a.membersOf(context.Background(), chat)
 		return "", a.markRead(ctx, chat)
+	case "react":
+		return "", a.react(ctx, chat, req.ID, req.Text)
+	case "edit":
+		return "", a.editMessage(ctx, chat, req.ID, req.Text)
+	case "delete":
+		return "", a.revoke(ctx, chat, req.ID)
+	case "typing":
+		return "", a.typing(ctx, chat, req.Text == "on")
 	case "fetch":
 		return a.fetch(ctx, chat.String(), req.ID)
 	case "save":
@@ -203,7 +215,7 @@ func (a *App) markRead(ctx context.Context, chat types.JID) error {
 
 func (a *App) prefetch(ctx context.Context, chat string) {
 	rows, err := a.db.Query(`SELECT id FROM messages
-		WHERE chat = ? AND kind = 'sticker' AND path = '' AND deleted = 0 AND raw IS NOT NULL
+		WHERE chat = ? AND kind IN ('sticker', 'image') AND size < 16777216 AND path = '' AND deleted = 0 AND raw IS NOT NULL
 		ORDER BY ts DESC LIMIT 40`, chat)
 	if err != nil {
 		return

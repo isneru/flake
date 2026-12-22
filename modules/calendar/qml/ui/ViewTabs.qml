@@ -9,29 +9,34 @@ Item {
     property string current: ""
     signal picked(string key)
 
-    implicitHeight: 34
-    implicitWidth: tabs.implicitWidth - root.pad
-    readonly property real pad: 9
+    implicitHeight: 32
+    implicitWidth: tabs.implicitWidth
 
     Row {
         id: tabs
         anchors.left: parent.left
-        anchors.leftMargin: -root.pad
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        spacing: 0
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 4
 
         Repeater {
             model: root.options
 
-            delegate: Item {
+            delegate: Rectangle {
                 id: tab
 
                 required property var modelData
                 readonly property bool active: root.current === tab.modelData.key
 
-                width: lbl.implicitWidth + root.pad * 2
-                height: root.height
+                width: lbl.implicitWidth + 24
+                height: 32
+                radius: Style.r(9)
+                color: tab.active ? Style.picked : hov.hovered ? Style.hover : Style.clear
+
+                Behavior on color {
+                    ColorAnimation {
+                        duration: 140
+                    }
+                }
 
                 HoverHandler {
                     id: hov
@@ -46,7 +51,6 @@ Item {
                 Text {
                     id: lbl
                     anchors.centerIn: parent
-                    anchors.verticalCenterOffset: -1
                     text: tab.modelData.label
                     font.family: Style.family
                     font.pixelSize: Style.body
@@ -55,21 +59,6 @@ Item {
 
                     Behavior on color {
                         ColorAnimation {
-                            duration: 160
-                        }
-                    }
-                }
-
-                Rectangle {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.bottom: parent.bottom
-                    width: lbl.implicitWidth
-                    height: 2
-                    color: Theme.accent
-                    opacity: tab.active ? 1 : 0
-
-                    Behavior on opacity {
-                        NumberAnimation {
                             duration: 160
                         }
                     }

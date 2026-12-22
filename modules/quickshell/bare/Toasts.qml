@@ -6,15 +6,34 @@ import "root:/singletons"
 PanelWindow {
     id: root
 
-    readonly property int fullH: {
+    readonly property int liveH: {
         let h = 0;
         for (let i = 0; i < rep.count; i++) {
             const it = rep.itemAt(i);
             if (it)
-                h += it.full + (h ? col.spacing : 0);
+                h += it.height;
         }
-        return Math.max(1, h);
+        return Math.max(1, h - root.gap);
     }
+    readonly property bool live: Notifs.cards.length > 0
+    readonly property int inkW: {
+        let w = 0, all = 0;
+        for (let i = 0; i < rep.count; i++) {
+            const it = rep.itemAt(i);
+            if (!it)
+                continue;
+            all = Math.max(all, it.ink);
+            if (!it.modelData.leaving)
+                w = Math.max(w, it.ink);
+        }
+        return Math.max(120, w || all);
+    }
+    readonly property int maxW: Math.round((screen ? screen.width : 1920) / 2)
+    readonly property int padTop: 18
+    readonly property int padBottom: 20
+    readonly property int padSide: 26
+    readonly property int fall: 210
+    readonly property int gap: 16
 
     function sync() {
         const want = Notifs.cards;
@@ -36,11 +55,12 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
 
     anchors.top: true
-    anchors.right: true
-    margins.top: Math.round((root.screen?.height ?? 1080) * 0.1)
-    margins.right: 12
-    implicitWidth: 340
-    implicitHeight: root.fullH
+    anchors.left: true
+    implicitWidth: root.maxW + root.padSide * 2 + root.fall
+    implicitHeight: screen ? screen.height : 1080
+    mask: Region {
+        item: col
+    }
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-bare-toasts"
@@ -65,10 +85,27 @@ PanelWindow {
 
     Component.onCompleted: sync()
 
+    Scrim {
+        x: -60
+        y: -60
+        width: root.inkW + root.padSide * 2 + 60
+        height: 60 + root.padTop + root.liveH + root.padBottom
+        opacity: root.live ? 1 : 0
+
+        Behavior on opacity {
+            NumberAnimation { duration: root.live ? Motion.enter : Motion.exit; easing.type: Motion.curve }
+        }
+
+        Behavior on width {
+            NumberAnimation { duration: Motion.morph; easing.type: Motion.curve }
+        }
+    }
+
     Column {
         id: col
-        width: parent.width
-        spacing: 6
+        x: root.padSide
+        y: root.padTop - root.gap
+        width: root.inkW
 
         Repeater {
             id: rep
@@ -81,10 +118,11 @@ PanelWindow {
                 required property int index
                 readonly property var modelData: model
                 readonly property int full: card.height
+                readonly property real ink: Math.min(root.maxW, card.lead + Math.max(appRow.implicitWidth, titleText.implicitWidth, bodyText.implicitWidth, actions.visible ? actions.childrenRect.width : 0))
                 property real grow: 0
 
-                width: col.width
-                height: Math.round(full * grow)
+                width: root.maxW
+                height: Math.round((full + root.gap) * grow)
                 clip: true
 
                 Component.onCompleted: grow = 1
@@ -96,20 +134,23 @@ PanelWindow {
 
                 Reveal {
                     id: reveal
+                    y: root.gap
                     shown: !slot.modelData.leaving
-                    dir: -1
                     width: card.width
                     height: card.height
                     onMappedChanged: if (!mapped) slot.grow = 0
 
-                    Rectangle {
+                    Item {
                         id: card
 
                         readonly property var modelData: slot.modelData
+                        readonly property color tint: modelData.urgent ? Theme.error : Theme.accent
+                        readonly property var acts: JSON.parse(modelData.acts || "[]")
+                        readonly property int pic: Math.round(Theme.themeSize * 2.6)
+                        readonly property int lead: pictureBox.visible ? pic + 14 : 0
 
-                        width: col.width
-                        height: body.implicitHeight + 16
-                        color: modelData.urgent ? Theme.error : Theme.accent
+                        width: root.maxW
+                        height: Math.max(body.implicitHeight, pictureBox.visible ? card.pic : 0)
 
                         MouseArea {
                             anchors.fill: parent
@@ -119,31 +160,83 @@ PanelWindow {
                             onClicked: mouse => mouse.button === Qt.RightButton ? Notifs.dismiss(card.modelData.uid) : Notifs.activate(card.modelData.uid)
                         }
 
+                        Image {
+                            id: pictureBox
+                            width: card.pic
+                            height: card.pic
+                            visible: card.modelData.image !== "" && status === Image.Ready
+                            source: card.modelData.image
+                            sourceSize.width: card.pic * 2
+                            sourceSize.height: card.pic * 2
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            smooth: true
+                            mipmap: true
+                        }
+
                         Column {
                             id: body
                             anchors.left: parent.left
+                            anchors.leftMargin: card.lead
                             anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
                             spacing: 4
 
-                            Text {
-                                width: parent.width
-                                text: card.modelData.app
-                                visible: text !== ""
-                                color: Theme.bg
-                                elide: Text.ElideRight
-                                font.family: Theme.themeMono
-                                font.pixelSize: Theme.themeSize - 3
-                                renderType: Text.NativeRendering
+                            Row {
+                                id: appRow
+                                spacing: 8
+                                visible: card.modelData.app !== ""
+
+                                Item {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: appIcon.ready ? appIcon.width : dots.width
+                                    height: appIcon.height
+
+                                    MarkIcon {
+                                        id: appIcon
+                                        width: Theme.themeSizeSmall
+                                        height: Theme.themeSizeSmall
+                                        source: card.modelData.icon
+                                        tint: card.tint
+                                    }
+
+                                    Grid {
+                                        id: dots
+                                        visible: !appIcon.ready
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        columns: 2
+                                        spacing: 2
+
+                                        Repeater {
+                                            model: 4
+
+                                            Rectangle {
+                                                required property int index
+                                                width: 4
+                                                height: 4
+                                                color: index === 0 || index === 3 ? card.tint : Theme.alpha(card.tint, 0.35)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    width: Math.min(implicitWidth, root.maxW - card.lead - 18)
+                                    text: card.modelData.app.toLowerCase()
+                                    color: card.tint
+                                    elide: Text.ElideRight
+                                    font.family: Theme.themeMono
+                                    font.pixelSize: Theme.themeSizeSmall
+                                    renderType: Text.NativeRendering
+                                }
                             }
 
                             Text {
-                                width: parent.width
+                                id: titleText
+                                width: Math.min(implicitWidth, root.maxW - card.lead)
                                 text: card.modelData.title
                                 visible: text !== ""
-                                color: Theme.bg
+                                maximumLineCount: 1
+                                color: Theme.fg
                                 elide: Text.ElideRight
                                 font.family: Theme.themeMono
                                 font.pixelSize: Theme.themeSize
@@ -151,16 +244,39 @@ PanelWindow {
                             }
 
                             Text {
-                                width: parent.width
+                                id: bodyText
+                                width: Math.min(implicitWidth, root.maxW - card.lead)
                                 text: card.modelData.body
                                 visible: text !== ""
-                                wrapMode: Text.Wrap
                                 maximumLineCount: 3
-                                color: Theme.bg
+                                color: Theme.fgDim
                                 elide: Text.ElideRight
                                 font.family: Theme.themeMono
-                                font.pixelSize: Theme.themeSize - 2
+                                font.pixelSize: Theme.themeSizeSmall
                                 renderType: Text.NativeRendering
+                            }
+
+                            Flow {
+                                id: actions
+                                width: root.maxW - card.lead
+                                spacing: 8
+                                topPadding: 4
+                                visible: card.acts.length > 0
+
+                                Repeater {
+                                    model: card.acts
+
+                                    TextButton {
+                                        required property var modelData
+                                        required property int index
+                                        label: modelData.label
+                                        primary: index === 0
+                                        color: primary ? Theme.accent : Theme.bgAlt
+                                        size: Theme.themeSizeSmall
+                                        width: Math.min(implicitWidth, actions.width)
+                                        onClicked: Notifs.invoke(card.modelData.uid, modelData.id)
+                                    }
+                                }
                             }
                         }
                     }

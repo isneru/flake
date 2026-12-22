@@ -10,20 +10,20 @@ Rectangle {
 
     readonly property var groups: [
         {
-            name: "nix",
-            links: [["packages", "https://search.nixos.org/packages"], ["options", "https://search.nixos.org/options"], ["home manager", "https://home-manager-options.extranix.com/"], ["noogle", "https://noogle.dev/"]]
+            name: "Nix",
+            links: [["Packages", "https://search.nixos.org/packages"], ["Options", "https://search.nixos.org/options"], ["Home Manager", "https://home-manager-options.extranix.com/"], ["Noogle", "https://noogle.dev/"]]
         },
         {
-            name: "code",
-            links: [["github", "https://github.com/"], ["arch wiki", "https://wiki.archlinux.org/"], ["quickshell", "https://quickshell.org/docs/"], ["hyprland", "https://wiki.hypr.land/"]]
+            name: "Code",
+            links: [["GitHub", "https://github.com/"], ["Arch Wiki", "https://wiki.archlinux.org/"], ["Quickshell", "https://quickshell.org/docs/"], ["Hyprland", "https://wiki.hypr.land/"]]
         },
         {
-            name: "watch",
-            links: [["youtube", "https://www.youtube.com/"], ["subscriptions", "https://www.youtube.com/feed/subscriptions"]]
+            name: "Watch",
+            links: [["YouTube", "https://www.youtube.com/"], ["Subscriptions", "https://www.youtube.com/feed/subscriptions"]]
         },
         {
-            name: "local",
-            links: [["history", "vela://history"], ["keybindings", "vela://bindings"]]
+            name: "Local",
+            links: [["History", "vela://history"], ["Key bindings", "vela://bindings"]]
         }
     ]
 
@@ -92,7 +92,7 @@ Rectangle {
             spacing: 14
 
             Text {
-                text: Qt.formatDate(start.now, "dddd, d MMMM").toLowerCase()
+                text: Qt.formatDate(start.now, "dddd, d MMMM")
                 color: Theme.fgMuted
                 font.family: Theme.sans
                 font.pixelSize: Theme.size
@@ -124,7 +124,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.left: parent.left
                 anchors.leftMargin: 14
-                text: "search or type a url"
+                text: "Search or type a URL"
                 color: Theme.fgMuted
                 font.family: Theme.sans
                 font.pixelSize: Theme.size
@@ -175,19 +175,11 @@ Rectangle {
                     width: 180
                     spacing: 6
                     opacity: t
-                    transform: Translate {
-                        y: Math.round((1 - group.t) * Motion.shift)
-                    }
 
                     Behavior on t {
-                        SequentialAnimation {
-                            PauseAnimation {
-                                duration: start.active ? Motion.delay(group.index + 1) : 0
-                            }
-                            NumberAnimation {
-                                duration: start.active ? Motion.enter : Motion.exit
-                                easing.type: Motion.curve
-                            }
+                        NumberAnimation {
+                            duration: start.active ? Motion.enter : Motion.exit
+                            easing.type: Motion.curve
                         }
                     }
 

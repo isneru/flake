@@ -13,8 +13,9 @@ Rectangle {
     signal activated
 
     implicitWidth: row.implicitWidth + 22
-    implicitHeight: 32
-    color: root.filled ? Theme.alpha(Theme.accent, hover.hovered ? 0.85 : 1) : (hover.hovered ? Style.surfaceHover : Style.surface)
+    implicitHeight: 34
+    radius: Style.r(10)
+    color: root.filled ? Theme.alpha(Theme.accent, hover.hovered ? 0.85 : 1) : (hover.hovered ? Theme.bgAlt : Style.well)
 
     Behavior on color {
         ColorAnimation {

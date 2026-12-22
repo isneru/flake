@@ -110,3 +110,22 @@ test('a table wider than the screen wraps its cells instead of falling back', as
   expect(all).not.toContain('| # |')
   expect(all).not.toContain('Problema:')
 })
+
+test('a paragraph wraps at 90 columns on a wide terminal while a code block keeps the width', async $ => {
+  const ui = await $.ui.mount({
+    plugin: 'readable',
+    surface: 'terminal',
+    component: 'AssistantMessage',
+    viewport: { columns: 200, rows: 40 },
+    props: { text: 'word '.repeat(60) + '\n\n```\nx\n```', isFirstOfReply: true },
+  })
+  const widths: number[] = []
+  const walk = (node: any) => {
+    if (!node || typeof node !== 'object') return
+    if (typeof node.props?.width === 'number') widths.push(node.props.width)
+    ;(Array.isArray(node.children) ? node.children : [node.children]).forEach(walk)
+  }
+  walk(await ui.drawn())
+  expect(widths).toContain(90)
+  expect(widths).toContain(196)
+})

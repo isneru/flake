@@ -6,7 +6,6 @@ BareFace {
     user: userModel.lastUser
     wallpaper: "/var/lib/sddm-theme/wallpaper.png"
     tag: "login"
-    verb: "log in"
     capsLock: keyboard.capsLock
 
     showPower: true
@@ -16,6 +15,8 @@ BareFace {
 
     bg: config.stringValue("bg") || "#11121a"
     bgDim: config.stringValue("bgDim") || "#0d0e14"
+    bgAlt: config.stringValue("bgAlt") || "#1c1d27"
+    fgDim: config.stringValue("fgDim") || "#9da2b3"
     borderColor: config.stringValue("border") || "#2a2b3a"
     fg: config.stringValue("fg") || "#c8ccd8"
     fgMuted: config.stringValue("fgMuted") || "#5a5f70"

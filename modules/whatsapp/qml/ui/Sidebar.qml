@@ -10,7 +10,7 @@ Rectangle {
 
     property alias list: chats
 
-    color: Style.sidebar
+    color: Style.clear
 
     signal done
     signal picked
@@ -35,10 +35,10 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 8
 
-            Icon {
-                text: "forum"
-                size: 20
-                color: Theme.accent
+            Avatar {
+                size: 30
+                name: Chats.me ? "You" : "WhatsApp"
+                source: Chats.meAvatar
             }
 
             Column {
@@ -80,7 +80,7 @@ Rectangle {
             }
 
             IconButton {
-                glyph: "left_panel_close"
+                glyph: "panel-left-close"
                 onActivated: Chats.sidebar = false
             }
         }
@@ -89,7 +89,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 34
             radius: Style.r(10)
-            color: field.activeFocus ? Style.surfaceActive : Style.surface
+            color: field.activeFocus ? Style.picked : Style.well
 
             Behavior on color {
                 ColorAnimation {
@@ -174,9 +174,9 @@ Rectangle {
                 readonly property var last: row.modelData.last
 
                 width: ListView.view.width
-                height: 54
-                radius: Style.r(8)
-                color: row.current ? Style.surfaceActive : (hover.hovered ? Style.surfaceHover : "transparent")
+                height: 64
+                radius: Style.r(12)
+                color: row.current ? Style.picked : (hover.hovered ? Style.hover : Style.clear)
 
                 HoverHandler {
                     id: hover
@@ -191,9 +191,32 @@ Rectangle {
                     }
                 }
 
+                Avatar {
+                    id: face
+                    anchors.left: parent.left
+                    anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 36
+                    name: row.modelData.name
+                    source: row.modelData.avatar ?? ""
+                    group: row.modelData.group
+
+                    Rectangle {
+                        visible: !!row.modelData.online
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        width: 11
+                        height: 11
+                        radius: Style.r(6)
+                        color: Theme.success
+                        border.width: 2
+                        border.color: Theme.bgDim
+                    }
+                }
+
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 10
+                    anchors.leftMargin: face.width + 20
                     anchors.rightMargin: 10
                     anchors.topMargin: 8
                     anchors.bottomMargin: 8
@@ -202,13 +225,6 @@ Rectangle {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 6
-
-                        Icon {
-                            visible: row.modelData.group
-                            text: "group"
-                            size: 14
-                            color: Style.muted
-                        }
 
                         Text {
                             Layout.fillWidth: true
@@ -233,7 +249,7 @@ Rectangle {
                         spacing: 4
 
                         Icon {
-                            visible: !!row.last && !row.last.deleted && Chats.glyph(row.last.kind) !== ""
+                            visible: !row.modelData.typing && !!row.last && !row.last.deleted && Chats.glyph(row.last.kind) !== ""
                             text: row.last ? Chats.glyph(row.last.kind) : ""
                             size: 13
                             color: Style.muted
@@ -242,6 +258,8 @@ Rectangle {
                         Text {
                             Layout.fillWidth: true
                             text: {
+                                if (row.modelData.typing)
+                                    return row.modelData.typing;
                                 const l = row.last;
                                 if (!l)
                                     return "";
@@ -252,20 +270,20 @@ Rectangle {
                             elide: Text.ElideRight
                             font.family: Style.family
                             font.pixelSize: Style.body
-                            font.italic: !!row.last && row.last.deleted
-                            color: Style.dim
+                            font.italic: !!row.modelData.typing || (!!row.last && row.last.deleted)
+                            color: row.modelData.typing ? Theme.accent : Style.dim
                         }
 
                         Icon {
                             visible: row.modelData.pinned
-                            text: "keep"
+                            text: "pin"
                             size: 13
                             color: Style.muted
                         }
 
                         Icon {
                             visible: row.modelData.muted
-                            text: "notifications_off"
+                            text: "bell-off"
                             size: 13
                             color: Style.muted
                         }

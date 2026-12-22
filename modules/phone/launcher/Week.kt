@@ -246,9 +246,8 @@ fun Home.weekScreen(): Screen {
         title.text = say("${monday.format(SHORT)} – ${monday.plusDays(planner.count - 1L).format(SHORT)}")
         mark(today, "locate-fixed", if (shift == 0) "fgMuted" else if (oneui) "fg" else "accent")
         if (direction == 0) return
-        planner.translationX = direction * dp(SHIFT).toFloat()
         planner.alpha = 0f
-        glide(planner).translationX(0f).alpha(1f).start()
+        glide(planner).alpha(1f).start()
     }
     page(shift, 0)
     return Screen(

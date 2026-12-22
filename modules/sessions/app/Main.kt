@@ -13,12 +13,14 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.text.Editable
+import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -28,6 +30,7 @@ import android.text.style.StyleSpan
 import android.util.Base64
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.EditText
@@ -77,6 +80,10 @@ class Main : Activity() {
     private var ask: LinearLayout? = null
     private var action: FrameLayout? = null
     private var ending = false
+    private var end: TextView? = null
+    private var again: TextView? = null
+    private var sid: String? = null
+    private var resuming = false
     private var field: EditText? = null
     private var hints: ScrollView? = null
     private var tray: LinearLayout? = null
@@ -156,6 +163,7 @@ class Main : Activity() {
 
     private fun leave() {
         key = null
+        resuming = false
         Link.viewing = null
         Link.send(JSONObject().put("t", "close"))
         render()
@@ -270,7 +278,7 @@ class Main : Activity() {
         view.visibility = View.VISIBLE
     }
 
-    private fun fillRows() = with(look) {
+    private fun fillRows(): Unit = with(look) {
         val box = rows ?: return
         box.removeAllViews()
         if (Link.state == "unauthorized") {
@@ -295,10 +303,12 @@ class Main : Activity() {
         }
         box.addView(section("On the PC"))
         if (Link.rows.isEmpty()) {
-            if (Link.state == "connecting") return
-            val why = if (Link.state == "connected") "Nothing is running on the PC." else "Not connected to the PC."
-            box.addView(text(14f, "fgMuted", why).apply { setPadding(dp(if (oneui) 18 else 2), dp(4), 0, 0) })
-            if (Link.state != "connected" && Link.reason.isNotEmpty()) box.addView(text(13f, "fgDim", Link.reason).apply { setPadding(dp(if (oneui) 18 else 2), 0, 0, 0) }.below(8))
+            if (Link.state != "connecting") {
+                val why = if (Link.state == "connected") "Nothing is running on the PC." else "Not connected to the PC."
+                box.addView(text(14f, "fgMuted", why).apply { setPadding(dp(if (oneui) 18 else 2), dp(4), 0, 0) })
+                if (Link.state != "connected" && Link.reason.isNotEmpty()) box.addView(text(13f, "fgDim", Link.reason).apply { setPadding(dp(if (oneui) 18 else 2), 0, 0, 0) }.below(8))
+            }
+            fillEnded(box)
             return
         }
         val list = group().apply { alpha = if (Link.state == "offline") 0.5f else 1f }
@@ -320,6 +330,33 @@ class Main : Activity() {
             list.addView(press(card, 0.98f) { open(row.getString("key")) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         box.addView(list, wide(0))
+        fillEnded(box)
+    }
+
+    private fun fillEnded(box: LinearLayout): Unit = with(look) {
+        if (Link.ended.isEmpty()) return
+        box.addView(section("Ended"))
+        val list = group().apply { alpha = if (Link.state == "offline") 0.5f else 1f }
+        for (row in Link.ended) {
+            val top = strip(
+                line(16f, "fg", row.optString("name")).apply { typeface = heavy }.grow(),
+                line(13f, "fgMuted", ago(row.optLong("since"))).after(8),
+            )
+            val card = column(top, line(13f, "fgMuted", row.optString("cwd")).below(2)).apply { setPadding(0, dp(14), 0, dp(14)) }
+            list.addView(press(card, 0.98f) { open(row.getString("key")) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        box.addView(list, wide(0))
+    }
+
+    private fun ago(at: Long): String {
+        val left = Duration.ofMillis(System.currentTimeMillis() - at)
+        val text = when {
+            left.toMinutes() < 1 -> "Just now"
+            left.toHours() < 1 -> "${left.toMinutes()} min ago"
+            left.toDays() < 1 -> "${left.toHours()} h ago"
+            else -> Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE d MMM"))
+        }
+        return look.say(text)
     }
 
     private fun meters(): View? = with(look) {
@@ -403,29 +440,35 @@ class Main : Activity() {
         val row = row()
         state = line(12f, statusColor(row?.optString("status").orEmpty()), statusWord(row?.optString("status").orEmpty())).apply { gravity = Gravity.CENTER }
         ending = false
-        lateinit var end: TextView
-        end = word(say("End"), "error") {
+        resuming = false
+        sid = key?.takeIf { it.startsWith("s:") }?.drop(2) ?: row?.optString("id")?.takeIf { it.isNotEmpty() }
+        lateinit var stop: TextView
+        stop = word(say("End"), "error") {
             val target = key ?: return@word
             if (!ending) {
                 ending = true
-                end.text = say("End?")
-                end.postDelayed({
+                stop.text = say("End?")
+                stop.postDelayed({
                     ending = false
-                    end.text = say("End")
+                    stop.text = say("End")
                 }, 3000)
             } else {
                 Link.send(JSONObject().put("t", "kill").put("key", target))
-                end.text = say("Ending")
+                stop.text = say("Ending")
             }
         }
-        val title = line(17f, "fg", row?.optString("name") ?: say("Session")).apply {
+        end = stop
+        again = word(say("Resume"), "accent") { submit(true) }
+        val name = row?.optString("name") ?: Link.ended.firstOrNull { it.optString("key") == key }?.optString("name")
+        val title = line(17f, "fg", name ?: say("Session")).apply {
             typeface = heavy
             gravity = Gravity.CENTER
         }
         val head = strip(
             icon("arrow-left") { leave() }.apply { layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = -dp(8) } },
             column(title, state!!).apply { gravity = Gravity.CENTER_HORIZONTAL }.grow().after(4),
-            end.after(4),
+            stop.after(4),
+            again!!.after(4),
         ).apply { minimumHeight = dp(56) }
         feed = column().apply { setPadding(dp(4), dp(4), dp(4), dp(12)) }
         scroller = scroll(feed!!).apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(4) } }
@@ -486,20 +529,28 @@ class Main : Activity() {
         if (working() && field?.text.isNullOrBlank() && attached.isEmpty()) key?.let { Link.keys(it, "esc") } else submit()
     }
 
-    private fun submit() {
+    private fun submit(wake: Boolean = false) {
         val box = field ?: return
         val text = box.text.toString().trim()
         val target = key ?: return
-        if (text.isEmpty() && attached.isEmpty()) return
+        val over = row() == null
+        if (text.isEmpty() && attached.isEmpty() && !(over && wake)) return
+        if (over && (resuming || sid == null)) return
+        if (over && Link.state != "connected") return append(listOf(note(look.say("Not connected to the PC"))))
         Link.send(
-            JSONObject().put("t", "send").put("key", target).put("text", text).apply {
+            JSONObject().put("t", if (over) "resume" else "send").put("key", target).put("text", text).apply {
+                if (over) put("id", sid)
                 if (attached.isNotEmpty()) put("images", JSONArray(attached.map { JSONObject().put("data", it.first) }))
             },
         )
         box.text.clear()
         attached.clear()
         paint()
-        append(listOf(note(look.say("Sent"))))
+        append(listOf(note(look.say(if (over) "Resuming on the PC" else "Sent"))))
+        if (over) {
+            resuming = true
+            refresh()
+        }
     }
 
     private fun hint(): Unit = with(look) {
@@ -598,11 +649,15 @@ class Main : Activity() {
         flip()
     }
 
-    private fun refresh() = with(look) {
+    private fun refresh(): Unit = with(look) {
         val row = row()
         val status = row?.optString("status").orEmpty()
         state?.text = if (row == null) say("Ended") else statusWord(status)
         state?.setTextColor(color(statusColor(status)))
+        row?.optString("id")?.takeIf { it.isNotEmpty() }?.let { sid = it }
+        end?.visibility = if (row == null) View.GONE else View.VISIBLE
+        again?.visibility = if (row == null && sid != null) View.VISIBLE else View.GONE
+        again?.text = say(if (resuming) "Resuming" else "Resume")
         flip()
         val panel = ask ?: return
         val pending = row?.optJSONObject("ask")
@@ -615,19 +670,19 @@ class Main : Activity() {
             return
         }
         val target = key ?: return
+        val questions = pending?.optJSONArray("questions")
         val card = column().apply {
-            background = marked()
+            background = frame()
             if (oneui) setPadding(dp(18), dp(16), dp(18), dp(16)) else setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        card.addView(line(13f, "accent", say("Waiting for ") + row?.optString("waiting")).apply { typeface = heavy })
-        val questions = pending?.optJSONArray("questions")
+        if (questions == null || questions.length() == 0) card.addView(line(13f, "accent", say("Waiting for ") + row?.optString("waiting")).apply { typeface = heavy })
         if (pending != null && questions == null) {
             card.addView(text(14f, "fg", "${pending.optString("name")}: ${pending.optString("head")}").below(4))
         }
         val options = pending?.optJSONArray("options")
         val buttons = LinearLayout(this@Main).apply { orientation = LinearLayout.VERTICAL }
         if (questions != null && questions.length() > 0) {
-            answers(buttons, target, (0 until questions.length()).map { questions.getJSONObject(it) })
+            buttons.addView(Questions(target, (0 until questions.length()).map { questions.getJSONObject(it) }).view)
         } else if (options != null && options.length() > 0) {
             for (i in 0 until options.length()) {
                 val keys = Array(i) { "down" } + "enter"
@@ -651,65 +706,204 @@ class Main : Activity() {
         rise(holder)
     }
 
-    private fun answers(box: LinearLayout, target: String, asks: List<JSONObject>) = with(look) {
-        val picks = asks.map { mutableSetOf<Int>() }
-        val quick = asks.size == 1 && !asks[0].optBoolean("multi")
-        val send = word(say("Send"), "accent") { Link.keys(target, *strokes(asks, picks)) }
-        fun ready() {
-            send.isEnabled = picks.all { it.isNotEmpty() }
-            send.alpha = if (send.isEnabled) 1f else 0.4f
-        }
-        asks.forEachIndexed { q, ask ->
-            val multi = ask.optBoolean("multi")
-            val question = ask.optString("question") + if (multi) " (pick any)" else ""
-            box.addView(text(14f, "fg", question).below(if (q == 0) 4 else 14))
-            val options = ask.getJSONArray("options")
-            val words = mutableListOf<TextView>()
-            for (i in 0 until options.length()) {
-                words += word(options.getString(i)) {
-                    if (quick) {
-                        Link.keys(target, *Array(i) { "down" }, "enter")
-                        return@word
-                    }
-                    if (multi) {
-                        if (!picks[q].remove(i)) picks[q].add(i)
-                    } else {
-                        picks[q].clear()
-                        picks[q].add(i)
-                    }
-                    words.forEachIndexed { j, w -> choice(w, j in picks[q]) }
-                    ready()
-                }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }.below(6)
-            }
-            words.forEach(box::addView)
-        }
-        val dismiss = word(say("Dismiss"), "error") { Link.keys(target, "esc") }
-        if (quick) {
-            box.addView(dismiss.below(10))
-        } else {
-            ready()
-            box.addView(strip(send, dismiss.after(8)).below(12))
-        }
-    }
+    private inner class Questions(private val target: String, private val asks: List<JSONObject>) {
+        private val quick = asks.size == 1 && !asks[0].optBoolean("multi")
+        private val picks = asks.map { mutableSetOf<Int>() }
+        private val typed = Array(asks.size) { "" }
+        private val paints = mutableListOf<() -> Unit>()
+        private var go: TextView? = null
+        private var at = 0
+        private val tabs = look.strip()
+        private val page = look.column()
+        val view: View = look.column(
+            HorizontalScrollView(this@Main).apply {
+                isHorizontalScrollBarEnabled = false
+                visibility = if (quick) View.GONE else View.VISIBLE
+                addView(tabs)
+            },
+            page,
+        )
 
-    private fun strokes(asks: List<JSONObject>, picks: List<Set<Int>>): Array<String> {
-        val keys = mutableListOf<String>()
-        asks.forEachIndexed { q, ask ->
-            if (ask.optBoolean("multi")) {
-                var at = 0
-                picks[q].sorted().forEach { i ->
-                    repeat(i - at) { keys += "down" }
-                    keys += "space"
-                    at = i
-                }
-                repeat(ask.getJSONArray("options").length() + 1 - at) { keys += "down" }
-            } else {
-                repeat(picks[q].first()) { keys += "down" }
-            }
-            keys += "enter"
+        init {
+            show(0)
         }
-        keys += "enter"
-        return keys.toTypedArray()
+
+        private fun size(q: Int) = asks[q].optJSONArray("options")?.length() ?: 0
+
+        private fun multi(q: Int) = asks[q].optBoolean("multi")
+
+        private fun header(q: Int) = asks[q].optString("header").ifEmpty { look.say("Question ${q + 1}") }
+
+        private fun answer(q: Int) = picks[q].sorted().joinToString(", ") {
+            if (it == size(q)) typed[q].trim() else asks[q].getJSONArray("options").getString(it)
+        }
+
+        private fun ready(q: Int) = if (q < asks.size) picks[q].isNotEmpty() else picks.all { it.isNotEmpty() }
+
+        private fun show(step: Int): Unit = with(look) {
+            at = step
+            paints.clear()
+            tabs.removeAllViews()
+            if (!quick) {
+                for (s in 0..asks.size) {
+                    val done = s < asks.size && picks[s].isNotEmpty()
+                    val name = line(13f, if (s == at) "accent" else if (done) "fg" else "fgMuted", if (s == asks.size) say("Submit") else header(s)).apply { typeface = heavy }
+                    val top = strip(name).apply { setPadding(dp(12), dp(8), dp(12), dp(6)) }
+                    if (done && s != at) top.addView(glyph("check", "fgDim", 14).after(4))
+                    val bar = View(this@Main).apply {
+                        setBackgroundColor(color("accent"))
+                        visibility = if (s == at) View.VISIBLE else View.INVISIBLE
+                        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(2))
+                    }
+                    tabs.addView(press(column(top, bar), 0.95f) { show(s) })
+                }
+            }
+            page.removeAllViews()
+            if (at == asks.size) review() else question(at)
+            repaint()
+        }
+
+        private fun question(q: Int) = with(look) {
+            page.addView(text(16f, "fg", asks[q].optString("question")).apply { typeface = heavy }.below(if (quick) 0 else 12))
+            if (multi(q)) page.addView(line(12f, "fgMuted", say("Pick any")).below(2))
+            val notes = asks[q].optJSONArray("notes")
+            val list = column().below(8)
+            for (i in 0 until size(q)) {
+                val body = column(text(15f, "fg", asks[q].getJSONArray("options").getString(i)))
+                notes?.optString(i)?.takeIf { it.isNotBlank() }?.let { body.addView(text(13f, "fgDim", it).below(2)) }
+                list.addView(row(q, i, body, true))
+            }
+            list.addView(other(q))
+            page.addView(list)
+            footer(if (quick) say("Send") else say("Next")) { if (quick) send() else show(q + 1) }
+        }
+
+        private fun review() = with(look) {
+            val list = column().below(10)
+            asks.indices.forEach { q ->
+                val answered = picks[q].isNotEmpty()
+                val item = column(
+                    line(12f, "fgMuted", header(q)),
+                    text(15f, if (answered) "fg" else "fgMuted", if (answered) answer(q) else say("Not answered")).below(2),
+                ).apply { setPadding(dp(12), dp(10), dp(12), dp(10)) }
+                list.addView(press(item, 0.98f) { show(q) })
+            }
+            page.addView(list)
+            footer(say("Send")) { send() }
+        }
+
+        private fun footer(label: String, act: () -> Unit) = with(look) {
+            go = word(label, "accent") { if (ready(at)) act() }
+            page.addView(
+                strip(word(say("Dismiss"), "error") { Link.keys(target, "esc") }, View(this@Main).grow(), go!!).below(12),
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
+            )
+        }
+
+        private fun row(q: Int, i: Int, body: View, tap: Boolean): LinearLayout = with(look) {
+            val tick = glyph("check", "bgDim", 14)
+            val mark = FrameLayout(this@Main).apply {
+                addView(tick, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER))
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { topMargin = dp(1) }
+            }
+            val line = strip(mark, body.grow().after(14)).apply {
+                gravity = Gravity.TOP
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+            }
+            paints += {
+                val on = i in picks[q]
+                mark.background = GradientDrawable().apply {
+                    shape = if (oneui && !multi(q)) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
+                    if (oneui && multi(q)) cornerRadius = dp(6).toFloat()
+                    if (on) setColor(color("accent")) else setStroke(dp(2), color("fgMuted"))
+                }
+                tick.visibility = if (on) View.VISIBLE else View.GONE
+                line.background = if (on) round(fill("accent", 0x1f), 14) else null
+            }
+            if (tap) press(line, 0.98f) { choose(q, i) } else line
+        }
+
+        private fun other(q: Int): View = with(look) {
+            val n = size(q)
+            val input = field(say("Type something else")).apply {
+                setText(typed[q])
+                textSize = 15f
+                setPadding(0, 0, 0, 0)
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                imeOptions = EditorInfo.IME_ACTION_DONE
+                setOnEditorActionListener { _, _, _ ->
+                    if (quick && ready(q)) send() else if (!quick && ready(q)) show(q + 1)
+                    true
+                }
+                addTextChangedListener(
+                    object : TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+
+                        override fun afterTextChanged(s: Editable?) {
+                            typed[q] = s?.toString().orEmpty()
+                            if (typed[q].isBlank()) {
+                                picks[q].remove(n)
+                            } else {
+                                if (!multi(q)) picks[q].clear()
+                                picks[q].add(n)
+                            }
+                            repaint()
+                        }
+                    },
+                )
+            }
+            row(q, n, input, false)
+        }
+
+        private fun choose(q: Int, i: Int) {
+            if (multi(q)) {
+                if (!picks[q].remove(i)) picks[q].add(i)
+            } else {
+                picks[q].clear()
+                picks[q].add(i)
+            }
+            repaint()
+            if (multi(q)) return
+            if (quick) return send()
+            page.postDelayed({ if (at == q) show(q + 1) }, 160)
+        }
+
+        private fun repaint() {
+            paints.forEach { it() }
+            go?.alpha = if (ready(at)) 1f else 0.4f
+        }
+
+        private fun send() {
+            val steps = JSONArray()
+            asks.forEachIndexed { q, _ ->
+                val n = size(q)
+                val own = typed[q].trim().takeIf { n in picks[q] && it.isNotEmpty() }
+                if (multi(q)) {
+                    var pos = 0
+                    picks[q].filter { it < n }.sorted().forEach { i ->
+                        repeat(i - pos) { steps.put("down") }
+                        steps.put("space")
+                        pos = i
+                    }
+                    if (own != null) {
+                        repeat(n - pos) { steps.put("down") }
+                        steps.put(JSONObject().put("text", own))
+                        pos = n
+                    }
+                    repeat(n + 1 - pos) { steps.put("down") }
+                } else if (own != null) {
+                    repeat(n) { steps.put("down") }
+                    steps.put(JSONObject().put("text", own))
+                } else {
+                    repeat(picks[q].first()) { steps.put("down") }
+                }
+                steps.put("enter")
+            }
+            if (!quick) steps.put("enter")
+            Link.send(JSONObject().put("t", "keys").put("key", target).put("keys", steps))
+        }
     }
 
     private fun receive(message: JSONObject) {
@@ -755,8 +949,16 @@ class Main : Activity() {
                 creating = false
                 prompt?.text?.clear()
                 open(message.getString("key"))
+            } else if (resuming) {
+                open(message.getString("key"))
             }
-            "failed" -> if (creating) say(message.optString("text"), "error")
+            "failed" -> if (creating) {
+                say(message.optString("text"), "error")
+            } else if (resuming) {
+                resuming = false
+                append(listOf(note(message.optString("text"))))
+                refresh()
+            }
         }
     }
 

@@ -12,80 +12,80 @@ QtObject {
     readonly property string searchUrl: "https://www.google.com/search?q="
 
     readonly property var help: ({
-            "open": "open a url or search, -t tab, -b background, -w window, -p private",
-            "tab-close": "close the tab, -o select the left one",
-            "tab-only": "close every other unpinned tab",
-            "tab-clone": "duplicate the tab",
-            "tab-next": "next tab",
-            "tab-prev": "previous tab",
-            "tab-focus": "select tab n, -1 for the last, last for the previous one",
-            "tab-select": "find a tab by title or url",
-            "tab-move": "move the tab, + / - / position",
-            "tab-pin": "pin or unpin the tab",
-            "tab-mute": "mute or unmute the tab",
-            "tab-give": "move the tab to a new window",
-            "split": "open a url in a split view beside the tab, or focus the other side",
-            "split-tab": "show tab n, or the first tab matching the text, beside this one",
-            "split-swap": "swap the two sides of the split view",
-            "unsplit": "separate the split view into two tabs",
-            "group": "put the tab in a named group, no name removes it",
-            "group-collapse": "collapse or expand the tab's group",
-            "group-close": "close every tab in the group",
-            "undo": "reopen the last closed tab",
-            "back": "go back, -t in a new tab",
-            "forward": "go forward, -t in a new tab",
-            "reload": "reload, -f bypasses the cache",
-            "stop": "stop loading",
-            "home": "go to the start page",
-            "navigate": "prev, next or up",
-            "scroll": "scroll up/down/left/right",
-            "scroll-page": "scroll by a fraction of the page",
-            "scroll-to-perc": "scroll to a percentage",
-            "zoom-in": "zoom in",
-            "zoom-out": "zoom out",
-            "zoom": "set the zoom level in percent",
-            "hint": "show hints: group (all, links, images, inputs) and target",
-            "search": "find text in the page",
-            "search-next": "next match",
-            "search-prev": "previous match",
-            "yank": "copy url, title, domain, pretty-url or inline text",
-            "quickmark-save": "save the page as a quickmark",
-            "quickmark-load": "open a quickmark",
-            "quickmark-del": "delete a quickmark",
-            "bookmark-add": "bookmark the page, or remove the bookmark",
-            "bookmark-load": "open a bookmark",
-            "bookmark-del": "delete a bookmark",
-            "cmd-set-text": "open the command line with text, -s adds a space",
-            "mode-enter": "enter insert or passthrough mode",
-            "mode-leave": "back to normal mode",
-            "jseval": "run javascript in the page",
-            "spawn": "run a program, --userscript for a userscript",
-            "message-info": "show a message",
-            "message-warning": "show a warning",
-            "message-error": "show an error",
-            "insert-text": "type text into the focused field",
-            "download": "save the page",
-            "download-cancel": "cancel the newest download",
-            "download-clear": "remove finished downloads",
-            "download-open": "open the newest finished download",
-            "download-retry": "retry the newest failed download",
-            "devtools": "open the inspector",
-            "view-source": "show the page source",
-            "reader": "read the article without the page around it",
-            "print": "save the page as a pdf",
-            "darkmode-site": "toggle forced dark mode for this site",
-            "adblock-site": "toggle ad blocking for this site",
-            "adblock-update": "download the filter lists again",
-            "greasemonkey-reload": "reload user scripts",
-            "config-source": "reload key bindings and user scripts",
-            "toggle-tabs": "show or hide the tab bar",
-            "fullscreen": "toggle fullscreen",
-            "history": "open the history page",
-            "help": "open the key bindings page",
-            "close": "close the window",
-            "quit": "save the session and quit",
-            "clear": "clear the keychain, search and messages",
-            "nop": "do nothing"
+            "open": "Open a url or search, -t tab, -b background, -w window, -p private",
+            "tab-close": "Close the tab, -o select the left one",
+            "tab-only": "Close every other unpinned tab",
+            "tab-clone": "Duplicate the tab",
+            "tab-next": "Next tab",
+            "tab-prev": "Previous tab",
+            "tab-focus": "Select tab n, -1 for the last, last for the previous one",
+            "tab-select": "Find a tab by title or url",
+            "tab-move": "Move the tab, + / - / position",
+            "tab-pin": "Pin or unpin the tab",
+            "tab-mute": "Mute or unmute the tab",
+            "tab-give": "Move the tab to a new window",
+            "split": "Open a url in a split view beside the tab, or focus the other side",
+            "split-tab": "Show tab n, or the first tab matching the text, beside this one",
+            "split-swap": "Swap the two sides of the split view",
+            "unsplit": "Separate the split view into two tabs",
+            "group": "Put the tab in a named group, no name removes it",
+            "group-collapse": "Collapse or expand the tab's group",
+            "group-close": "Close every tab in the group",
+            "undo": "Reopen the last closed tab",
+            "back": "Go back, -t in a new tab",
+            "forward": "Go forward, -t in a new tab",
+            "reload": "Reload, -f bypasses the cache",
+            "stop": "Stop loading",
+            "home": "Go to the start page",
+            "navigate": "Prev, next or up",
+            "scroll": "Scroll up/down/left/right",
+            "scroll-page": "Scroll by a fraction of the page",
+            "scroll-to-perc": "Scroll to a percentage",
+            "zoom-in": "Zoom in",
+            "zoom-out": "Zoom out",
+            "zoom": "Set the zoom level in percent",
+            "hint": "Show hints: group (all, links, images, inputs) and target",
+            "search": "Find text in the page",
+            "search-next": "Next match",
+            "search-prev": "Previous match",
+            "yank": "Copy url, title, domain, pretty-url or inline text",
+            "quickmark-save": "Save the page as a quickmark",
+            "quickmark-load": "Open a quickmark",
+            "quickmark-del": "Delete a quickmark",
+            "bookmark-add": "Bookmark the page, or remove the bookmark",
+            "bookmark-load": "Open a bookmark",
+            "bookmark-del": "Delete a bookmark",
+            "cmd-set-text": "Open the command line with text, -s adds a space",
+            "mode-enter": "Enter insert or passthrough mode",
+            "mode-leave": "Back to normal mode",
+            "jseval": "Run javascript in the page",
+            "spawn": "Run a program, --userscript for a userscript",
+            "message-info": "Show a message",
+            "message-warning": "Show a warning",
+            "message-error": "Show an error",
+            "insert-text": "Type text into the focused field",
+            "download": "Save the page",
+            "download-cancel": "Cancel the newest download",
+            "download-clear": "Remove finished downloads",
+            "download-open": "Open the newest finished download",
+            "download-retry": "Retry the newest failed download",
+            "devtools": "Open the inspector",
+            "view-source": "Show the page source",
+            "reader": "Read the article without the page around it",
+            "print": "Save the page as a pdf",
+            "darkmode-site": "Toggle forced dark mode for this site",
+            "adblock-site": "Toggle ad blocking for this site",
+            "adblock-update": "Download the filter lists again",
+            "greasemonkey-reload": "Reload user scripts",
+            "config-source": "Reload key bindings and user scripts",
+            "toggle-tabs": "Show or hide the tab bar",
+            "fullscreen": "Toggle fullscreen",
+            "history": "Open the history page",
+            "help": "Open the key bindings page",
+            "close": "Close the window",
+            "quit": "Save the session and quit",
+            "clear": "Clear the keychain, search and messages",
+            "nop": "Do nothing"
         })
 
     function commandNames() {
@@ -392,7 +392,7 @@ QtObject {
                     }
                 }
                 if (!uid || uid === win.currentUid) {
-                    win.message("error", "no other tab matches " + arg);
+                    win.message("error", "No other tab matches " + arg);
                     return;
                 }
                 win.splitWith(uid);
@@ -401,7 +401,7 @@ QtObject {
         case "split-swap":
         case "unsplit":
             if (!win.currentSplit) {
-                win.message("warning", "this tab is not in a split view");
+                win.message("warning", "This tab is not in a split view");
                 return;
             }
             if (name === "unsplit")
@@ -444,7 +444,7 @@ QtObject {
                             page.view.goForward();
                     } else {
                         if (i === 0)
-                            win.message("warning", back ? "at the beginning of history" : "at the end of history");
+                            win.message("warning", back ? "At the beginning of history" : "At the end of history");
                         break;
                     }
                 }
@@ -525,7 +525,7 @@ QtObject {
                 else
                     i = Math.max(0, i - n);
                 page.zoom = zoomLevels[i];
-                win.message("info", "zoom " + Math.round(page.zoom * 100) + "%");
+                win.message("info", "Zoom " + Math.round(page.zoom * 100) + "%");
                 return;
             }
         case "zoom":
@@ -534,7 +534,7 @@ QtObject {
                     return;
                 const v = text.trim() !== "" ? parseFloat(text) : (count ? count : 100);
                 page.zoom = Math.min(Math.max(v / 100, 0.25), 5);
-                win.message("info", "zoom " + Math.round(page.zoom * 100) + "%");
+                win.message("info", "Zoom " + Math.round(page.zoom * 100) + "%");
                 return;
             }
         case "hint":
@@ -589,7 +589,7 @@ QtObject {
                     page.run("window.getSelection().toString()", 0, s => {
                         if (s) {
                             Sys.copy(s, f["-s"]);
-                            win.message("info", "yanked selection");
+                            win.message("info", "Yanked selection");
                         }
                     });
                     return;
@@ -597,7 +597,7 @@ QtObject {
                     value = page.url;
                 Sys.copy(value, !!f["-s"]);
                 if (!f["-q"])
-                    win.message("info", "yanked " + (what === "inline" ? "text" : what) + (f["-s"] ? " to primary" : "") + ": " + value);
+                    win.message("info", "Yanked " + (what === "inline" ? "text" : what) + (f["-s"] ? " to primary" : "") + ": " + value);
                 return;
             }
         case "quickmark-save":
@@ -608,7 +608,7 @@ QtObject {
                 if (name2 === "") {
                     win.ask({
                         kind: "text",
-                        title: "add quickmark",
+                        title: "Add quickmark",
                         text: "",
                         accept: v => {
                             if (v.trim())
@@ -618,7 +618,7 @@ QtObject {
                     return;
                 }
                 Store.setQuickmark(name2, page.url);
-                win.message("info", "quickmark " + name2 + " saved");
+                win.message("info", "Quickmark " + name2 + " saved");
                 return;
             }
         case "quickmark-load":
@@ -626,7 +626,7 @@ QtObject {
                 const f = flags(text, ["-t", "-b", "-w", "-p"]);
                 const url = Store.quickmarks[f.rest];
                 if (url === undefined) {
-                    win.message("error", "no quickmark named " + f.rest);
+                    win.message("error", "No quickmark named " + f.rest);
                     return;
                 }
                 open(url, openTarget(f));
@@ -636,14 +636,14 @@ QtObject {
             {
                 const key = text.trim() || Object.keys(Store.quickmarks).find(k => page && Store.quickmarks[k] === page.url);
                 if (key && Store.dropQuickmark(key))
-                    win.message("info", "quickmark " + key + " deleted");
+                    win.message("info", "Quickmark " + key + " deleted");
                 else
-                    win.message("error", "no such quickmark");
+                    win.message("error", "No such quickmark");
                 return;
             }
         case "bookmark-add":
             if (page && page.url)
-                win.message("info", Store.toggleBookmark(page.url, page.title) ? "bookmarked " + page.url : "bookmark removed");
+                win.message("info", Store.toggleBookmark(page.url, page.title) ? "Bookmarked " + page.url : "Bookmark removed");
             return;
         case "bookmark-load":
             {
@@ -656,7 +656,7 @@ QtObject {
                 const url = text.trim() || (page ? page.url : "");
                 if (Store.bookmarks[url] !== undefined) {
                     Store.toggleBookmark(url, "");
-                    win.message("info", "bookmark removed");
+                    win.message("info", "Bookmark removed");
                 }
                 return;
             }
@@ -772,7 +772,7 @@ QtObject {
             if (page && page.view) {
                 const file = Sys.downloadDir + "/" + (page.title || "page").replace(/[\/\\:*?"<>|]+/g, " ").trim().slice(0, 80) + ".pdf";
                 page.view.printToPdf(file);
-                win.message("info", "printing to " + file);
+                win.message("info", "Printing to " + file);
             }
             return;
         case "darkmode-site":
@@ -784,7 +784,7 @@ QtObject {
         case "adblock-site":
             if (page && page.host) {
                 const on = Blocker.toggleHost(page.host);
-                win.message("info", "ad blocking " + (on ? "on" : "off") + " for " + page.host + ", reload to apply");
+                win.message("info", "Ad blocking " + (on ? "on" : "off") + " for " + page.host + ", reload to apply");
             }
             return;
         case "adblock-update":
@@ -792,12 +792,12 @@ QtObject {
             return;
         case "greasemonkey-reload":
             Scripts.reload();
-            win.message("info", "user scripts reloaded");
+            win.message("info", "User scripts reloaded");
             return;
         case "config-source":
             Core.reloadBindings();
             Scripts.reload();
-            win.message("info", "bindings and user scripts reloaded");
+            win.message("info", "Bindings and user scripts reloaded");
             return;
         case "toggle-tabs":
             win.showTabs = !win.showTabs;
@@ -816,7 +816,7 @@ QtObject {
             open("vela://bindings", "tab");
             return;
         }
-        win.message("error", "unknown command: " + name);
+        win.message("error", "Unknown command: " + name);
     }
 
     function spawn(words, userscript, hintUrl) {
@@ -851,7 +851,7 @@ QtObject {
             if (url)
                 open(url, openTarget(f));
             else
-                win.message("error", "no " + rel + " link found");
+                win.message("error", "No " + rel + " link found");
         });
     }
 }

@@ -51,6 +51,7 @@
       text = ''
         export ZDOTDIR=${zdotdir}
         export BAT_CONFIG_PATH=${hm.xdg.configFile."bat/config".source}
+        export BAT_THEME=ansi
         export STARSHIP_CONFIG=${hm.home.file."${hm.xdg.configHome}/starship.toml".source}
         exec ${pkgs.zsh}/bin/zsh "$@"
       '';
@@ -65,12 +66,36 @@
   flake.modules.homeManager.cli =
     {
       pkgs,
+      lib,
       ...
     }:
+    let
+      ezaLucide = lib.getExe (
+        pkgs.writeShellApplication {
+          name = "eza-lucide";
+          runtimeInputs = with pkgs; [
+            eza
+            ncurses
+            perl
+          ];
+          text = builtins.readFile ../../scripts/cli/eza-lucide.sh;
+        }
+      );
+    in
     {
+      theme-engine.apps.bat = {
+        target = "~/.config/bat/themes/system.tmTheme";
+        template = builtins.readFile ./bat.tmTheme.tmpl;
+        reload = [
+          (lib.getExe pkgs.bat)
+          "cache"
+          "--build"
+        ];
+      };
+
       programs.bat = {
         enable = true;
-        config.theme = "ansi";
+        config.theme = "system";
         extraPackages = with pkgs.bat-extras; [
           # keep-sorted start
           batdiff
@@ -88,7 +113,7 @@
         settings = {
           color_theme = "TTY";
           theme_background = false;
-          rounded_corners = true;
+          rounded_corners = false;
           terminal_sync = true;
           graph_symbol = "braille";
           presets = "cpu:1:default,proc:0:default cpu:0:default,mem:0:default,net:0:default cpu:0:block,net:0:tty";
@@ -120,10 +145,10 @@
           ":q" = "exit";
           cat = "bat -p";
           cdt = ''cd "$(git rev-parse --show-toplevel)"'';
-          la = "eza -la --icons=always --group-directories-first --git";
+          la = "${ezaLucide} -la --group-directories-first --git";
           lg = "lazygit";
-          ll = "eza -l --icons=always --group-directories-first --git";
-          ls = "eza --icons=always --group-directories-first";
+          ll = "${ezaLucide} -l --group-directories-first --git";
+          ls = "${ezaLucide} --group-directories-first";
           man = "batman";
           pdf = "zathura";
           # keep-sorted end

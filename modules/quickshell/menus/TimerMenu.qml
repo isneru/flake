@@ -6,6 +6,7 @@ Scope {
     id: root
 
     readonly property var levels: ["timer"]
+    readonly property var visual: ({ timer: Countdown.active && PaletteState.q === "" ? "TimerView" : "" })
 
     function dur(text) {
         const s = String(text).replace(/\s/g, "");
@@ -34,7 +35,11 @@ Scope {
     }
 
     function header(lv) {
-        return [{ type: "text", label: Countdown.active ? `${Countdown.title.toLowerCase()} ${Countdown.label}${Countdown.paused ? " (paused)" : ""}` : "no timer running, type a length (12m, 1h30, 90s)" }];
+        return Countdown.active ? [{ type: "text", label: `${Countdown.title.toLowerCase()} ${Countdown.label}${Countdown.paused ? " (paused)" : ""}` }] : [];
+    }
+
+    function placeholder(lv) {
+        return "length (12m, 1h30, 90s)";
     }
 
     function run(lv, it) {

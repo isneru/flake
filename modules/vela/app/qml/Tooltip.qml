@@ -24,7 +24,7 @@ Rectangle {
     radius: Theme.radius - 4
     color: Theme.bgDim
     border.width: 1
-    border.color: Theme.border
+    border.color: Theme.edge
     z: 20
 
     Text {

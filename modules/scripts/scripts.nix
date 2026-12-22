@@ -5,9 +5,9 @@ let
       name = "screenshot";
       runtimeInputs = with pkgs; [
         grim
+        jq
         slurp
         wl-clipboard
-        satty
         wayfreeze
       ];
       text =
@@ -46,7 +46,6 @@ let
         slurp
         wf-recorder
         jq
-        libnotify
         pipewire
         procps
         wireplumber
@@ -113,7 +112,7 @@ in
         };
         shot = {
           package = scripts.screenshot;
-          desc = "take a screenshot (full, region [--edit])";
+          desc = "take a screenshot (full, select, region)";
         };
       };
     };

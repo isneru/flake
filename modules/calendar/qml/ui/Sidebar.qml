@@ -7,45 +7,22 @@ import "root:/store"
 Rectangle {
     id: root
 
-    color: Style.sidebar
+    color: Style.clear
 
     signal create
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 14
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-
-            Icon {
-                text: "calendar_month"
-                size: 20
-                color: Theme.accent
-            }
-
-            Text {
-                Layout.fillWidth: true
-                text: "Calendar"
-                font.family: Style.family
-                font.pixelSize: Style.row
-                font.weight: Font.DemiBold
-                color: Style.text
-            }
-
-            IconButton {
-                glyph: "sync"
-                spinning: Cal.syncing
-                onActivated: Cal.sync()
-            }
-        }
+        anchors.leftMargin: 14
+        anchors.rightMargin: 14
+        anchors.topMargin: 16
+        anchors.bottomMargin: 14
+        spacing: 16
 
         TextButton {
             Layout.fillWidth: true
             text: "New event"
-            glyph: "add"
+            glyph: "plus"
             filled: true
             onActivated: root.create()
         }
@@ -56,12 +33,12 @@ Rectangle {
 
         Text {
             Layout.topMargin: 4
-            text: "CALENDARS"
+            Layout.leftMargin: 4
+            text: "Calendars"
             font.family: Style.family
-            font.pixelSize: Style.tiny
+            font.pixelSize: Style.body
             font.weight: Font.DemiBold
-            font.letterSpacing: 1
-            color: Style.muted
+            color: Style.dim
         }
 
         Column {
@@ -80,8 +57,9 @@ Rectangle {
                     readonly property color tint: Cal.palette[cal.index % Cal.palette.length]
 
                     width: parent.width
-                    height: 32
-                    color: hover.hovered ? Style.surfaceHover : "transparent"
+                    height: 34
+                    radius: Style.r(9)
+                    color: hover.hovered ? Style.hover : Style.clear
 
                     HoverHandler {
                         id: hover
@@ -99,7 +77,8 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 14
                         height: 14
-                        color: cal.on ? cal.tint : "transparent"
+                        radius: Style.r(4)
+                        color: cal.on ? cal.tint : Style.clear
                         border.color: cal.tint
                         border.width: 2
                     }
@@ -124,13 +103,25 @@ Rectangle {
             Layout.fillHeight: true
         }
 
-        Text {
+        RowLayout {
             Layout.fillWidth: true
-            text: Cal.writing ? "saving..." : (Cal.syncing ? "syncing..." : Cal.stampAgo(Cal.updated))
-            elide: Text.ElideRight
-            font.family: Style.family
-            font.pixelSize: Style.tiny
-            color: Style.faint
+            spacing: 4
+
+            Text {
+                Layout.fillWidth: true
+                Layout.leftMargin: 4
+                text: Cal.writing ? "Saving" : (Cal.syncing ? "Syncing" : Cal.stampAgo(Cal.updated).replace(/^./, c => c.toUpperCase()))
+                elide: Text.ElideRight
+                font.family: Style.family
+                font.pixelSize: Style.small
+                color: Cal.writing || Cal.syncing ? Theme.accent : Style.faint
+            }
+
+            IconButton {
+                glyph: "refresh-cw"
+                spinning: Cal.syncing
+                onActivated: Cal.sync()
+            }
         }
     }
 }

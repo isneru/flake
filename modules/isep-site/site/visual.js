@@ -1,5 +1,5 @@
 const OCCLUDE = "#ffc9c9"
-const kinds = { mermaid: "mermaid", plantuml: "plantuml", puml: "plantuml", dot: "dot", graphviz: "dot" }
+const kinds = { mermaid: "mermaid", plantuml: "plantuml", puml: "plantuml", dot: "dot", graphviz: "dot", typst: "typst" }
 const SVGNS = "http://www.w3.org/2000/svg"
 
 const strip = (src) => {
@@ -50,9 +50,9 @@ const clean = (markup) => {
   return document.importNode(svg, true)
 }
 
-const fit = (svg) => {
+const fit = (svg, scale = 1) => {
   const box = svg.viewBox?.baseVal
-  const width = box?.width || parseFloat(svg.getAttribute("width")) || 0
+  const width = (box?.width || parseFloat(svg.getAttribute("width")) || 0) * scale
   svg.removeAttribute("height")
   svg.setAttribute("width", "100%")
   svg.style.cssText = width ? `max-width: ${width}px; height: auto;` : "height: auto;"
@@ -170,7 +170,7 @@ export const draw = async (root) => {
         try {
           const svg = clean(await server(j.kind, j.text, j.fig))
           delete j.fig.dataset.wait
-          fit(svg)
+          fit(svg, j.kind === "typst" ? 4 / 3 : 1)
           j.fig.append(svg)
         } catch (e) {
           failed(j, `This ${j.kind} diagram could not be drawn (${e.message}).`)
@@ -223,8 +223,8 @@ export const terms = async (article, md) => {
   } catch {}
   let defs = cached && Date.now() - cached.at < 6e5 ? cached.defs : null
   if (!defs) {
-    const links = [...document.querySelectorAll('#tree a[href$=".md" i]')]
-      .map((a) => a.getAttribute("href"))
+    const links = [...document.querySelectorAll("#tree a[data-note]")]
+      .map((a) => a.dataset.note)
       .filter((h) => decodeURIComponent(h).startsWith(`/${course}/`) && !/\/(claude|deadlines)\//.test(decodeURIComponent(h)))
     const found = await Promise.all(
       links.map(async (href) => {

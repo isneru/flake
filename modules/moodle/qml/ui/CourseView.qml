@@ -23,91 +23,102 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 22
-        spacing: 14
+        anchors.margins: 32
+        anchors.rightMargin: 24
+        anchors.bottomMargin: 20
+        spacing: 18
 
-        ColumnLayout {
+        RowLayout {
             Layout.fillWidth: true
             spacing: 6
 
-            RowLayout {
+            ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 10
+                spacing: 4
 
                 Text {
                     Layout.fillWidth: true
-                    text: root.course ? root.course.fullname : ""
+                    text: root.course ? Moodle.title(root.course.fullname) : ""
                     elide: Text.ElideRight
                     font.family: Style.family
-                    font.pixelSize: Style.title
+                    font.pixelSize: Style.display
                     font.weight: Font.DemiBold
                     color: Style.text
                 }
 
-                IconButton {
-                    glyph: "push_pin"
-                    active: root.course && root.course.pinned
-                    onActivated: Moodle.toggle("pin", Moodle.courseId, !(root.course && root.course.pinned))
-                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
 
-                IconButton {
-                    glyph: root.course && root.course.hidden ? "visibility_off" : "visibility"
-                    active: root.course && root.course.hidden
-                    onActivated: Moodle.toggle("hide", Moodle.courseId, !(root.course && root.course.hidden))
-                }
+                    Text {
+                        text: root.course ? Moodle.code(root.course.shortname) : ""
+                        font.family: Style.monoFamily
+                        font.pixelSize: Style.small
+                        font.letterSpacing: 0.6
+                        color: Theme.accent
+                    }
 
-                IconButton {
-                    glyph: "edit_note"
-                    visible: root.course && root.course.home ? true : false
-                    onActivated: Moodle.newNote()
-                }
-
-                IconButton {
-                    glyph: "folder_open"
-                    onActivated: Moodle.reveal((root.course && root.course.dir ? root.course.dir : "") + "/.")
-                }
-
-                IconButton {
-                    glyph: "refresh"
-                    spinning: Moodle.refreshing
-                    onActivated: Moodle.refresh(Moodle.courseId)
-                }
-
-                IconButton {
-                    glyph: "open_in_new"
-                    onActivated: Moodle.browse(root.course ? root.course.url : "")
+                    Text {
+                        Layout.fillWidth: true
+                        text: {
+                            const c = root.course;
+                            if (!c)
+                                return "";
+                            const parts = [];
+                            if (c.term)
+                                parts.push(c.term);
+                            if (c.classification === "past")
+                                parts.push("archived");
+                            if (c.files > 0)
+                                parts.push(c.files + " files");
+                            return parts.join(", ");
+                        }
+                        elide: Text.ElideRight
+                        font.family: Style.family
+                        font.pixelSize: Style.row
+                        color: Style.dim
+                    }
                 }
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
+            IconButton {
+                Layout.alignment: Qt.AlignTop
+                glyph: "pin"
+                active: root.course && root.course.pinned
+                onActivated: Moodle.toggle("pin", Moodle.courseId, !(root.course && root.course.pinned))
+            }
 
-                Chip {
-                    visible: root.course && root.course.shortname
-                    text: root.course ? root.course.shortname : ""
-                    tint: Theme.accent
-                }
+            IconButton {
+                Layout.alignment: Qt.AlignTop
+                glyph: root.course && root.course.hidden ? "eye-off" : "eye"
+                active: root.course && root.course.hidden
+                onActivated: Moodle.toggle("hide", Moodle.courseId, !(root.course && root.course.hidden))
+            }
 
-                Chip {
-                    visible: root.course && root.course.term
-                    text: root.course ? root.course.term : ""
-                }
+            IconButton {
+                Layout.alignment: Qt.AlignTop
+                glyph: "notebook-pen"
+                visible: root.course && root.course.home ? true : false
+                onActivated: Moodle.newNote()
+            }
 
-                Chip {
-                    visible: root.course && root.course.classification === "past"
-                    text: "archived"
-                    tint: Style.faint
-                }
+            IconButton {
+                Layout.alignment: Qt.AlignTop
+                glyph: "folder-open"
+                onActivated: Moodle.reveal((root.course && root.course.dir ? root.course.dir : "") + "/.")
+            }
 
-                Chip {
-                    visible: root.course && root.course.files > 0
-                    text: (root.course ? root.course.files : 0) + " files"
-                }
+            IconButton {
+                Layout.alignment: Qt.AlignTop
+                glyph: "refresh-cw"
+                spinning: Moodle.refreshing
+                onActivated: Moodle.refresh(Moodle.courseId)
+            }
 
-                Item {
-                    Layout.fillWidth: true
-                }
+            IconButton {
+                Layout.alignment: Qt.AlignTop
+                glyph: "external-link"
+                onActivated: Moodle.browse(root.course ? root.course.url : "")
             }
         }
 
@@ -147,15 +158,14 @@ Item {
             Empty {
                 anchors.centerIn: parent
                 visible: !Moodle.detailReady && !root.excluded && Moodle.tab !== "notes"
-                glyph: "hourglass_empty"
+                glyph: "hourglass"
                 title: "Fetching this course"
-                detail: "It will appear here as soon as the first sync finishes."
             }
 
             Empty {
                 anchors.centerIn: parent
                 visible: root.excluded
-                glyph: "visibility_off"
+                glyph: "eye-off"
                 title: "Excluded from sync"
                 detail: "Nothing is mirrored for this course and its files were removed.\nUnhide it, then run a full sync to get it back."
             }
@@ -178,7 +188,7 @@ Item {
                     spacing: 6
 
                     Heading {
-                        text: String(section.modelData.name).toUpperCase()
+                        text: String(section.modelData.name)
                     }
 
                     Rich {
@@ -220,8 +230,8 @@ Item {
 
                     width: ListView.view.width
                     height: 58
-                    radius: Style.r(Theme.rRow)
-                    color: workHover.hovered ? Style.surfaceHover : Style.surface
+                    radius: Style.r(10)
+                    color: workHover.hovered ? Theme.alpha(Theme.bgAlt, 0.6) : Theme.alpha(Theme.bgAlt, 0)
 
                     HoverHandler {
                         id: workHover
@@ -243,10 +253,27 @@ Item {
                         anchors.rightMargin: 12
                         spacing: 10
 
-                        Icon {
-                            text: Moodle.modIcon(work.modelData.kind)
-                            size: 18
-                            color: Style.muted
+                        Column {
+                            Layout.preferredWidth: 34
+                            spacing: -2
+
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: work.modelData.due ? Qt.formatDateTime(new Date(work.modelData.due * 1000), "d") : "-"
+                                font.family: Style.family
+                                font.pixelSize: Style.title
+                                font.weight: Font.DemiBold
+                                color: work.submitted ? Style.muted : Style.text
+                            }
+
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                visible: work.modelData.due > 0
+                                text: work.modelData.due ? Qt.formatDateTime(new Date(work.modelData.due * 1000), "MMM") : ""
+                                font.family: Style.family
+                                font.pixelSize: Style.tiny
+                                color: Style.muted
+                            }
                         }
 
                         ColumnLayout {
@@ -255,7 +282,7 @@ Item {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: work.modelData.name
+                                text: Moodle.tidy(work.modelData.name)
                                 elide: Text.ElideRight
                                 font.family: Style.family
                                 font.pixelSize: Style.row
@@ -265,7 +292,7 @@ Item {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: work.modelData.due ? "due " + Moodle.stamp(work.modelData.due) : "no due date"
+                                text: work.modelData.due ? Qt.formatDateTime(new Date(work.modelData.due * 1000), "dddd, HH:mm") : "No due date"
                                 elide: Text.ElideRight
                                 font.family: Style.family
                                 font.pixelSize: Style.small
@@ -281,11 +308,11 @@ Item {
 
                         Text {
                             visible: work.modelData.due > 0
-                            text: Moodle.due(work.modelData.due)
+                            text: Moodle.until(work.modelData.due)
                             font.family: Style.family
                             font.pixelSize: Style.body
                             font.weight: Font.DemiBold
-                            color: work.modelData.due - Date.now() / 1000 < 172800 ? Theme.warning : Style.muted
+                            color: work.submitted ? Style.muted : work.modelData.due < Date.now() / 1000 ? Theme.error : work.modelData.due - Date.now() / 1000 < 172800 ? Theme.warning : Style.dim
                         }
                     }
                 }
@@ -304,28 +331,38 @@ Item {
                     id: grade
 
                     required property var modelData
+                    readonly property bool marked: /\d/.test(grade.modelData.grade || "")
+                    readonly property string outOf: String(grade.modelData.range || "").split("-")[1] || ""
+                    readonly property real frac: {
+                        const pc = parseFloat(String(grade.modelData.percentage || "").replace(",", "."));
+                        if (!isNaN(pc))
+                            return Math.max(0, Math.min(1, pc / 100));
+                        const g = parseFloat(String(grade.modelData.grade || "").replace(",", "."));
+                        const t = parseFloat(grade.outOf);
+                        return !isNaN(g) && t > 0 ? Math.max(0, Math.min(1, g / t)) : 0;
+                    }
 
                     width: ListView.view.width
-                    height: gradeBody.implicitHeight + 20
-                    radius: Style.r(Theme.rRow)
-                    color: Style.surface
+                    height: gradeBody.implicitHeight + 26
+                    radius: Style.r(12)
+                    color: Style.well
 
                     ColumnLayout {
                         id: gradeBody
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 12
+                        anchors.leftMargin: 16
+                        anchors.rightMargin: 16
                         spacing: 3
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 10
+                            spacing: 14
 
                             Text {
                                 Layout.fillWidth: true
-                                text: grade.modelData.name
+                                text: Moodle.tidy(grade.modelData.name)
                                 elide: Text.ElideRight
                                 font.family: Style.family
                                 font.pixelSize: Style.row
@@ -340,12 +377,30 @@ Item {
                                 color: Style.faint
                             }
 
+                            Row {
+                                spacing: 3
+
+                                Repeater {
+                                    model: 20
+
+                                    Rectangle {
+                                        required property int index
+                                        width: 6
+                                        height: 6
+                                        radius: Style.r(3)
+                                        color: index < Math.round(grade.frac * 20) ? Theme.accent : Theme.alpha(Theme.fg, 0.08)
+                                    }
+                                }
+                            }
+
                             Text {
-                                text: grade.modelData.grade || "—"
+                                Layout.preferredWidth: 70
+                                horizontalAlignment: Text.AlignRight
+                                text: grade.marked ? grade.modelData.grade + (grade.outOf ? " / " + grade.outOf : "") : "-"
                                 font.family: Style.monoFamily
-                                font.pixelSize: Style.row
+                                font.pixelSize: Style.body
                                 font.weight: Font.DemiBold
-                                color: grade.modelData.grade ? Theme.accent : Style.faint
+                                color: grade.marked ? Style.text : Style.faint
                             }
                         }
 
@@ -379,8 +434,8 @@ Item {
 
                     width: ListView.view.width
                     height: postBody.implicitHeight + 22
-                    radius: Style.r(Theme.rRow)
-                    color: postHover.hovered || post.open ? Style.surfaceHover : Style.surface
+                    radius: Style.r(10)
+                    color: postHover.hovered || post.open ? Style.surfaceHover : Style.well
 
                     HoverHandler {
                         id: postHover
@@ -459,9 +514,8 @@ Item {
             Empty {
                 anchors.centerIn: parent
                 visible: Moodle.tab === "notes" && !root.excluded && Moodle.notes.length === 0
-                glyph: "edit_note"
+                glyph: "notebook-pen"
                 title: "No notes yet"
-                detail: "Press n to start one for today."
             }
 
             ListView {
@@ -481,7 +535,7 @@ Item {
                     width: ListView.view.width
                     height: 34
                     radius: Style.r(9)
-                    color: noteHover.hovered ? Style.surfaceHover : "transparent"
+                    color: noteHover.hovered ? Theme.alpha(Theme.bgAlt, 0.6) : Theme.alpha(Theme.bgAlt, 0)
 
                     HoverHandler {
                         id: noteHover
@@ -504,7 +558,7 @@ Item {
                         spacing: 8
 
                         Icon {
-                            text: "description"
+                            text: "file-text"
                             size: 16
                             color: Style.muted
                         }

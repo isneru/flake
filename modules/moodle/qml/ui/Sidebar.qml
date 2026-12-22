@@ -4,10 +4,8 @@ import "root:/singletons"
 import "root:/components"
 import "root:/store"
 
-Rectangle {
+Item {
     id: root
-
-    color: Style.sidebar
 
     signal done
 
@@ -22,41 +20,18 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 12
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-
-            Icon {
-                text: "school"
-                size: 20
-                color: Theme.accent
-            }
-
-            Text {
-                Layout.fillWidth: true
-                text: Moodle.user || "Moodle"
-                elide: Text.ElideRight
-                font.family: Style.family
-                font.pixelSize: Style.row
-                font.weight: Font.DemiBold
-                color: Style.text
-            }
-
-            IconButton {
-                glyph: "home"
-                active: Moodle.courseId === 0
-                onActivated: Moodle.courseId = 0
-            }
-        }
+        anchors.leftMargin: 14
+        anchors.rightMargin: 14
+        anchors.topMargin: 16
+        anchors.bottomMargin: 14
+        spacing: 14
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 34
+            Layout.preferredHeight: 36
             radius: Style.r(10)
-            color: field.activeFocus ? Style.surfaceActive : Style.surface
+            color: field.activeFocus ? Style.picked : Style.well
+
             Behavior on color {
                 ColorAnimation {
                     duration: 140
@@ -65,14 +40,14 @@ Rectangle {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 8
-                spacing: 6
+                anchors.leftMargin: 12
+                anchors.rightMargin: 10
+                spacing: 8
 
                 Icon {
                     text: "search"
-                    size: 15
-                    color: Style.muted
+                    size: 16
+                    color: field.activeFocus ? Theme.accent : Style.muted
                 }
 
                 TextInput {
@@ -106,36 +81,142 @@ Rectangle {
             }
         }
 
-        ViewTabs {
+        Row {
             Layout.fillWidth: true
-            current: Moodle.filter
-            options: [
-                {
-                    key: "current",
-                    label: "Current"
-                },
-                {
-                    key: "past",
-                    label: "Past"
-                },
-                {
-                    key: "all",
-                    label: "All"
+            spacing: 4
+
+            Repeater {
+                model: [
+                    {
+                        key: "current",
+                        label: "Current"
+                    },
+                    {
+                        key: "past",
+                        label: "Past"
+                    },
+                    {
+                        key: "all",
+                        label: "All"
+                    }
+                ]
+
+                delegate: Rectangle {
+                    id: seg
+
+                    required property var modelData
+                    readonly property bool on: Moodle.filter === seg.modelData.key
+
+                    width: segLabel.implicitWidth + 22
+                    height: 28
+                    radius: Style.r(8)
+                    color: seg.on ? Style.picked : segHover.hovered ? Theme.alpha(Theme.bgAlt, 0.5) : Theme.alpha(Theme.bgAlt, 0)
+
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: 140
+                        }
+                    }
+
+                    HoverHandler {
+                        id: segHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+
+                    TapHandler {
+                        gesturePolicy: TapHandler.ReleaseWithinBounds
+                        onTapped: Moodle.filter = seg.modelData.key
+                    }
+
+                    Hint {
+                        onActivated: Moodle.filter = seg.modelData.key
+                    }
+
+                    Text {
+                        id: segLabel
+                        anchors.centerIn: parent
+                        text: seg.modelData.label
+                        font.family: Style.family
+                        font.pixelSize: Style.body
+                        font.weight: Font.Medium
+                        color: seg.on ? Style.text : segHover.hovered ? Style.dim : Style.muted
+                    }
                 }
-            ]
-            onPicked: key => Moodle.filter = key
+            }
         }
 
         ListView {
+            id: courses
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            spacing: 3
+            spacing: 2
             model: Moodle.shown
             boundsBehavior: Flickable.StopAtBounds
             currentIndex: Moodle.shown.findIndex(c => c.id === Moodle.courseId)
             onCurrentIndexChanged: if (currentIndex >= 0)
                 positionViewAtIndex(currentIndex, ListView.Contain)
+
+            header: Item {
+                width: ListView.view.width
+                height: 48
+
+                Rectangle {
+                    id: home
+                    readonly property bool on: Moodle.courseId === 0 && !Moodle.query
+                    width: parent.width
+                    height: 40
+                    radius: Style.r(10)
+                    color: home.on ? Style.picked : homeHover.hovered ? Theme.alpha(Theme.bgAlt, 0.5) : Theme.alpha(Theme.bgAlt, 0)
+
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: 140
+                        }
+                    }
+
+                    HoverHandler {
+                        id: homeHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+
+                    TapHandler {
+                        onTapped: {
+                            Moodle.query = "";
+                            Moodle.courseId = 0;
+                        }
+                    }
+
+                    Hint {
+                        onActivated: {
+                            Moodle.query = "";
+                            Moodle.courseId = 0;
+                        }
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 10
+
+                        Icon {
+                            text: "layout-dashboard"
+                            size: 18
+                            color: home.on ? Theme.accent : Style.muted
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Overview"
+                            font.family: Style.family
+                            font.pixelSize: Style.row
+                            font.weight: Font.Medium
+                            color: home.on ? Style.text : Style.dim
+                        }
+                    }
+                }
+            }
 
             delegate: Rectangle {
                 id: entry
@@ -145,9 +226,9 @@ Rectangle {
                 readonly property int pending: root.dueCount(entry.modelData.id)
 
                 width: ListView.view.width
-                height: 48
-                radius: Style.r(Theme.rRow)
-                color: entry.active ? Style.surfaceActive : (hover.hovered ? Style.surfaceHover : "transparent")
+                height: 54
+                radius: Style.r(10)
+                color: entry.active ? Style.picked : hover.hovered ? Theme.alpha(Theme.bgAlt, 0.5) : Theme.alpha(Theme.bgAlt, 0)
 
                 Behavior on color {
                     ColorAnimation {
@@ -157,6 +238,7 @@ Rectangle {
 
                 HoverHandler {
                     id: hover
+                    cursorShape: Qt.PointingHandCursor
                 }
 
                 TapHandler {
@@ -167,104 +249,118 @@ Rectangle {
                     onActivated: Moodle.select(entry.modelData.id)
                 }
 
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 3
-                    height: 22
-                    radius: Style.r(2)
-                    color: Theme.accent
-                    opacity: entry.active ? 1 : 0
-
-                    Behavior on opacity {
-                        NumberAnimation {
-                            duration: 140
-                        }
-                    }
-                }
-
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 12
-                    anchors.rightMargin: 10
+                    anchors.rightMargin: 12
                     spacing: 8
                     opacity: entry.modelData.hidden ? 0.5 : 1
 
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 1
+                        spacing: 2
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 5
+                            spacing: 6
+
+                            Text {
+                                text: Moodle.code(entry.modelData.shortname)
+                                font.family: Style.monoFamily
+                                font.pixelSize: Style.tiny
+                                font.letterSpacing: 0.6
+                                color: entry.active ? Theme.accent : Style.muted
+                            }
 
                             Icon {
                                 visible: entry.modelData.pinned
-                                text: "push_pin"
-                                size: 12
-                                filled: true
-                                color: Theme.warning
+                                text: "pin"
+                                size: 11
+                                color: Style.muted
                             }
 
                             Icon {
                                 visible: entry.modelData.hidden
-                                text: "visibility_off"
-                                size: 12
+                                text: "eye-off"
+                                size: 11
                                 color: Style.faint
                             }
 
-                            Text {
+                            Item {
                                 Layout.fillWidth: true
-                                text: entry.modelData.shortname || entry.modelData.fullname
-                                elide: Text.ElideRight
-                                font.family: Style.family
-                                font.pixelSize: Style.row
-                                font.weight: Font.DemiBold
-                                color: entry.active ? Style.text : Style.dim
                             }
                         }
 
                         Text {
                             Layout.fillWidth: true
-                            text: entry.modelData.fullname
+                            text: Moodle.title(entry.modelData.fullname)
                             elide: Text.ElideRight
                             font.family: Style.family
-                            font.pixelSize: Style.small
-                            color: Style.faint
+                            font.pixelSize: Style.row
+                            font.weight: entry.active ? Font.DemiBold : Font.Medium
+                            color: entry.active ? Style.text : Style.dim
                         }
                     }
 
-                    Count {
+                    Row {
                         visible: entry.pending > 0
-                        text: String(entry.pending)
-                        tint: Theme.warning
+                        spacing: 3
+
+                        Repeater {
+                            model: Math.min(entry.pending, 4)
+
+                            Rectangle {
+                                width: 6
+                                height: 6
+                                radius: Style.r(3)
+                                color: Theme.warning
+                            }
+                        }
                     }
                 }
             }
         }
 
-        RowLayout {
+        ColumnLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 2
 
             Text {
                 Layout.fillWidth: true
-                text: Moodle.syncing ? "Syncing..." : (Moodle.updated ? "Synced " + Moodle.stamp(Moodle.updated) : "Never synced")
+                Layout.leftMargin: 4
+                visible: Moodle.user !== ""
+                text: Moodle.user
                 elide: Text.ElideRight
                 font.family: Style.family
                 font.pixelSize: Style.small
-                color: Moodle.syncing ? Theme.accent : Style.faint
+                font.weight: Font.Medium
+                color: Style.dim
             }
 
-            IconButton {
-                glyph: "refresh"
-                spinning: Moodle.syncing
-                onActivated: Moodle.sync()
-            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
 
-            IconButton {
-                glyph: "open_in_new"
-                onActivated: Moodle.browse("")
+                Text {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 4
+                    text: Moodle.syncing ? "Syncing" : (Moodle.updated ? "Synced " + Moodle.stamp(Moodle.updated) : "Never synced")
+                    elide: Text.ElideRight
+                    font.family: Style.family
+                    font.pixelSize: Style.small
+                    color: Moodle.syncing ? Theme.accent : Style.faint
+                }
+
+                IconButton {
+                    glyph: "refresh-cw"
+                    spinning: Moodle.syncing
+                    onActivated: Moodle.sync()
+                }
+
+                IconButton {
+                    glyph: "external-link"
+                    onActivated: Moodle.browse("")
+                }
             }
         }
     }

@@ -1,6 +1,9 @@
 ;;; -*- lexical-binding: t -*-
 
 (add-to-list 'load-path (expand-file-name "lisp" (file-name-directory load-file-name)))
+(defvar neru-helix (and (member "--helix" command-line-args) t))
+(setq command-line-args (delete "--helix" command-line-args))
+(add-to-list 'command-switch-alist '("--helix" . ignore))
 (require 'compile)
 (require 'treesit)
 (package-activate-all)
@@ -17,4 +20,5 @@
 (require 'neru-read)
 (require 'neru-markdown)
 (require 'neru-keys)
+(when neru-helix (require 'neru-helix))
 (require 'neru-bar)

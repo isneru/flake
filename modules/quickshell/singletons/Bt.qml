@@ -10,23 +10,23 @@ Singleton {
     readonly property var macRe: /^([0-9a-f]{2}[-:]){5}[0-9a-f]{2}$/i
 
     readonly property var kinds: ({
-            "audio-card": "Speaker",
-            "audio-headphones": "Headphones",
-            "audio-headset": "Headset",
-            "audio-speakers": "Speaker",
-            "camera-photo": "Camera",
-            "camera-video": "Camera",
-            "computer": "Computer",
-            "input-gaming": "Controller",
-            "input-keyboard": "Keyboard",
-            "input-mouse": "Mouse",
-            "input-tablet": "Tablet",
-            "modem": "Modem",
-            "multimedia-player": "Media player",
-            "network-wireless": "Network device",
-            "phone": "Phone",
-            "printer": "Printer",
-            "scanner": "Scanner"
+            "audio-card": "speaker",
+            "audio-headphones": "headphones",
+            "audio-headset": "headset",
+            "audio-speakers": "speaker",
+            "camera-photo": "camera",
+            "camera-video": "camera",
+            "computer": "computer",
+            "input-gaming": "controller",
+            "input-keyboard": "keyboard",
+            "input-mouse": "mouse",
+            "input-tablet": "tablet",
+            "modem": "modem",
+            "multimedia-player": "media player",
+            "network-wireless": "network device",
+            "phone": "phone",
+            "printer": "printer",
+            "scanner": "scanner"
         })
 
     readonly property var adapter: Bluetooth.defaultAdapter
@@ -40,7 +40,7 @@ Singleton {
     }
 
     function display(d) {
-        return root.named(d) || root.kinds[d?.icon ?? ""] || "Unknown device";
+        return root.named(d) || root.kinds[d?.icon ?? ""] || "unknown device";
     }
 
     function tail(d) {

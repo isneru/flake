@@ -1,23 +1,30 @@
 @font-face {
   font-family: "{{mono}}";
-  src: url("fonts/{{mono}}-Regular.woff2?2") format("woff2");
+  src: url("fonts/{{mono}}-Regular.woff2?4") format("woff2");
   font-display: block;
 }
 @font-face {
   font-family: "{{mono}}";
   font-weight: 700;
-  src: url("fonts/{{mono}}-Bold.woff2?2") format("woff2");
+  src: url("fonts/{{mono}}-Bold.woff2?4") format("woff2");
+  font-display: block;
+}
+@font-face {
+  font-family: "{{mono}}";
+  font-weight: 100 900;
+  src: url("fonts/lucide.woff2?4") format("woff2");
+  unicode-range: U+E000-E6FF;
   font-display: block;
 }
 @font-face {
   font-family: "{{sans}}";
-  src: url("fonts/{{sans}}-Regular.woff2?2") format("woff2");
+  src: url("fonts/{{sans}}-Regular.woff2?4") format("woff2");
   font-display: block;
 }
 @font-face {
   font-family: "{{sans}}";
   font-weight: 700;
-  src: url("fonts/{{sans}}-Bold.woff2?2") format("woff2");
+  src: url("fonts/{{sans}}-Bold.woff2?4") format("woff2");
   font-display: block;
 }
 :root {
@@ -38,4 +45,15 @@
   --number: {{yellow}};
   --func: {{blue}};
   --type: {{cyan}};
+  --code-keyword: {{accent}};
+  --code-string: {{success}};
+  --code-number: {{brightYellow}};
+  --code-func: {{brightBlue}};
+  --code-type: {{brightCyan}};
+  --red: {{red}};
+  --green: {{green}};
+  --yellow: {{yellow}};
+  --blue: {{blue}};
+  --magenta: {{magenta}};
+  --cyan: {{cyan}};
 }

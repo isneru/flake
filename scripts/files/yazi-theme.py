@@ -1,7 +1,6 @@
 import colorsys
 import json
 import sys
-
 import tomllib
 
 HUES = [

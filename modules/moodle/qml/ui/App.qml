@@ -4,8 +4,10 @@ import Quickshell
 import "root:/singletons"
 import "root:/store"
 
-Item {
+Rectangle {
     id: root
+
+    color: Style.chrome
 
     readonly property bool searching: Moodle.query.trim().length >= 2
     readonly property Item page: root.searching ? search : Moodle.courseId !== 0 ? course : home
@@ -238,15 +240,9 @@ Item {
 
         Sidebar {
             id: sidebar
-            Layout.preferredWidth: 278
+            Layout.preferredWidth: 272
             Layout.fillHeight: true
             onDone: root.forceActiveFocus()
-        }
-
-        Rectangle {
-            Layout.preferredWidth: 1
-            Layout.fillHeight: true
-            color: Theme.border
         }
 
         Rectangle {
@@ -254,11 +250,23 @@ Item {
             readonly property string key: (root.searching ? "search" : "") + ":" + Moodle.courseId
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: Theme.bg
+            Layout.topMargin: Style.inset
+            Layout.rightMargin: Style.inset
+            Layout.bottomMargin: Style.inset
+            radius: Style.r(14)
+            color: Style.card
+
+            Rectangle {
+                z: 100
+                anchors.fill: parent
+                radius: parent.radius
+                color: "transparent"
+                border.width: 1
+                border.color: Theme.border
+            }
             clip: true
 
             property real rise: 1
-            property int dir: 1
 
             NumberAnimation {
                 id: paneIn
@@ -275,7 +283,6 @@ Item {
             Item {
                 anchors.fill: parent
                 opacity: pane.rise
-                transform: Translate { x: (1 - pane.rise) * 14 * pane.dir }
 
                 SearchView {
                     id: search
@@ -304,9 +311,8 @@ Item {
                 width: Math.min(parent.width - 60, problem.implicitWidth + 28)
                 height: problem.implicitHeight + 16
                 z: 20
-                color: Theme.alpha(Theme.error, 0.18)
-                border.color: Theme.error
-                border.width: 1
+                radius: Style.r(10)
+                color: Qt.tint(Theme.bgAlt, Theme.alpha(Theme.error, 0.22))
 
                 TapHandler {
                     onTapped: Moodle.error = ""
@@ -344,8 +350,6 @@ Item {
             height: label.implicitHeight + 2
             radius: Style.r(3)
             color: Theme.accent
-            border.color: Theme.border
-            border.width: 1
 
             Row {
                 id: label

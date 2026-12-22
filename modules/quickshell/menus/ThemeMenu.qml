@@ -66,7 +66,7 @@ Scope {
 
     function themeRows() {
         const cur = Theme.loaded.theme ?? "";
-        return Object.keys(root.palettes).sort().map(n => ({ key: "theme:" + n, name: n, kind: "theme", label: "theme: " + n, short: n, aliases: ["colours", "colors", "scheme"], cat: "theme", detail: n === cur ? "current" : "" }));
+        return Object.keys(root.palettes).sort().map(n => ({ key: "theme:" + n, name: n, kind: "theme", label: "theme: " + n, short: n, aliases: ["colours", "colors", "scheme"], cat: "theme", box: "radio", on: n === cur }));
     }
 
     function fontRows() {

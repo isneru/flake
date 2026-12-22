@@ -17,6 +17,30 @@ end
 
 local MOD = "SUPER"
 
+local PLACES = {
+	{ name = "code", panes = 2, apps = { "kitty", "yazi", "[Ee]macs" } },
+	{ name = "web", panes = 1, apps = { "vela" } },
+	{ name = "school", panes = 1, apps = { "moodle", "outlook", "calendar", "deadlines" } },
+	{ name = "chat", panes = 1, apps = { "whatsapp" } },
+	{
+		name = "games",
+		apps = {
+			"steam",
+			"steam_app_.*",
+			"gamescope",
+			"heroic",
+			"org\\.prismlauncher\\.PrismLauncher",
+			"Minecraft.*",
+			"com\\.vysp3r\\.ProtonPlus",
+		},
+	},
+}
+
+local function paned(ws)
+	local p = ws and PLACES[ws.id]
+	return p and p.panes and p
+end
+
 local function solid_look()
 	local state = os.getenv("XDG_STATE_HOME") or (os.getenv("HOME") .. "/.local/state")
 	local f = io.open(state .. "/quickshell/look", "r")
@@ -110,8 +134,12 @@ hl.config({
 	group = {
 		auto_group = false,
 		groupbar = {
-			render_titles = false,
+			enabled = false,
 		},
+	},
+	dwindle = {
+		force_split = 2,
+		preserve_split = true,
 	},
 	scrolling = {
 		column_width = 1.0,
@@ -401,8 +429,42 @@ local function column_focus(dir)
 			tag(w, w.fullscreen == 1 and "+remaximize" or "+refullscreen")
 			hl.dispatch(hl.dsp.window.fullscreen_state({ internal = 0, client = w.fullscreen_client, window = w }))
 		end
-		hl.dispatch(hl.dsp.layout("focus " .. dir))
+		if paned(hl.get_active_workspace()) then
+			hl.dispatch(hl.dsp.focus({ direction = dir }))
+		else
+			hl.dispatch(hl.dsp.layout("focus " .. dir))
+		end
 	end)
+end
+
+local function swap_column(dir)
+	return function()
+		if paned(hl.get_active_workspace()) then
+			hl.dispatch(hl.dsp.window.swap({ direction = dir }))
+		else
+			hl.dispatch(hl.dsp.layout("swapcol " .. dir))
+		end
+	end
+end
+
+local function widen(step)
+	return function()
+		local w = hl.get_active_window()
+		if not (w and paned(w.workspace)) then
+			hl.dispatch(hl.dsp.layout("colresize " .. step .. "conf"))
+			return
+		end
+		local ratio = 1
+		if step == "+" then
+			ratio = 1.5
+			for _, o in ipairs(hl.get_windows({ workspace = w.workspace.id, floating = false })) do
+				if o.at.x < w.at.x then
+					ratio = 0.5
+				end
+			end
+		end
+		hl.dispatch(hl.dsp.layout("splitratio " .. ratio .. " exact"))
+	end
 end
 
 local function pip_slots(w, width, height)
@@ -524,6 +586,12 @@ bind(
 )
 bind({ MOD, "ALT" }, "ESCAPE", hl.dsp.exec_cmd("quickshell ipc call lock lock"), { desc = "Lock the session" })
 bind(
+	{ MOD, "SHIFT" },
+	"W",
+	hl.dsp.exec_cmd("quickshell ipc call desktop led"),
+	{ desc = "Try the dot shader day line" }
+)
+bind(
 	nil,
 	"XF86Launch2",
 	hl.dsp.exec_cmd("quickshell ipc call look toggle"),
@@ -582,8 +650,8 @@ end, { desc = "Pin small in the corner, on top, everywhere / unpin" })
 local directions = {
 	{ "Up", "K", focus_vertical("u", hl.dsp.group.prev()), pip_move("u", swap_vertical("u")) },
 	{ "Down", "J", focus_vertical("d", hl.dsp.group.next()), pip_move("d", swap_vertical("d")) },
-	{ "Left", "H", column_focus("l"), pip_move("l", hl.dsp.layout("swapcol l")) },
-	{ "Right", "L", column_focus("r"), pip_move("r", hl.dsp.layout("swapcol r")) },
+	{ "Left", "H", column_focus("l"), pip_move("l", swap_column("l")) },
+	{ "Right", "L", column_focus("r"), pip_move("r", swap_column("r")) },
 }
 
 local focus = { desc = "Move focus, then workspace" }
@@ -602,9 +670,9 @@ end
 local stack = { desc = "Stack into the column left / right" }
 bind({ MOD, "CTRL" }, "H", hl.dsp.layout("consume_or_expel prev"), stack)
 bind({ MOD, "CTRL" }, "L", hl.dsp.layout("consume_or_expel next"), stack)
-local widen = { desc = "Widen / narrow the column" }
-bind(MOD, "plus", hl.dsp.layout("colresize +conf"), widen)
-bind(MOD, "minus", hl.dsp.layout("colresize -conf"), widen)
+local wider = { desc = "Widen / narrow the column; in a place, this pane to 75% / back to 50%" }
+bind(MOD, "plus", widen("+"), wider)
+bind(MOD, "minus", widen("-"), wider)
 bind(MOD, "W", column_tabs, { desc = "Tab the column / untab it" })
 local wheel = { desc = "Workspace up / down" }
 bind(MOD, "mouse_down", hl.dsp.focus({ workspace = "e+1" }), wheel)
@@ -637,22 +705,8 @@ end
 
 section("CAPTURE")
 bind(nil, "PRINT", hl.dsp.exec_cmd("system-manager shot full"), { desc = "Screenshot everything" })
-bind("SHIFT", "PRINT", hl.dsp.exec_cmd("system-manager shot region"), { desc = "Screenshot a region" })
-bind(MOD, "PRINT", hl.dsp.exec_cmd("system-manager shot region --edit"), { desc = "A region, then edit it" })
-bind("CTRL", "PRINT", hl.dsp.exec_cmd("ocr"), { desc = "Read the text in a region" })
-bind("ALT", "PRINT", hl.dsp.exec_cmd("colorpicker"), { desc = "Pick a colour" })
-bind(
-	{ MOD, "SHIFT" },
-	"PRINT",
-	hl.dsp.exec_cmd("quickshell ipc call recording toggle"),
-	{ desc = "Record (asks for audio) / stop" }
-)
-bind(
-	{ MOD, "ALT" },
-	"PRINT",
-	hl.dsp.exec_cmd("system-manager rec system screen"),
-	{ desc = "Record this screen with system audio, no picker / stop" }
-)
+bind("SHIFT", "PRINT", hl.dsp.exec_cmd("system-manager shot select"), { desc = "Select and edit a screenshot" })
+bind(MOD, "PRINT", hl.dsp.exec_cmd("system-manager clip 30"), { desc = "Save the last 30 seconds" })
 
 section("SYSTEM")
 local brightness = { locked = true, repeating = true, desc = "Screen brightness", keys = "Brightness keys" }
@@ -673,6 +727,12 @@ bind(
 	hl.dsp.exec_cmd("quickshell ipc call bare micMute"),
 	{ locked = true, desc = "Mute - unmute the microphone", keys = "Mic mute" }
 )
+bind(
+	nil,
+	"Num_Lock",
+	hl.dsp.exec_cmd("quickshell ipc call bare caps"),
+	{ release = true, ignore_mods = true, non_consuming = true, desc = "Caps Lock", keys = "Shift+NumLock" }
+)
 local media = { locked = true, desc = "Play-pause, next, previous", keys = "Media keys" }
 bind(nil, "XF86AudioPlay", hl.dsp.exec_cmd("quickshell ipc call bare playPause"), media)
 bind(nil, "XF86AudioNext", hl.dsp.exec_cmd("quickshell ipc call bare next"), media)
@@ -684,7 +744,7 @@ bind(
 	{ locked = true }
 )
 
-local blur = { "kitty", "yazi", "filepicker", "org\\.pwmt\\.zathura", "[Ee]macs" }
+local blur = { "kitty", "yazi", "filepicker", "org\\.pwmt\\.zathura", "[Ee]macs", "vesktop" }
 
 optional("extra", bind, MOD, blur)
 
@@ -707,12 +767,6 @@ hl.window_rule({
 	center = true,
 	animation = "popin 70%",
 	size = { 1100, 650 },
-})
-
-hl.window_rule({
-	match = { class = "com.gabm.satty" },
-	float = true,
-	animation = "popin 70%",
 })
 
 hl.window_rule({
@@ -739,6 +793,23 @@ hl.window_rule({
 })
 
 hl.workspace_rule({ workspace = "special:pad", gaps_in = 24, gaps_out = 48 })
+
+for id, p in ipairs(PLACES) do
+	hl.workspace_rule({
+		workspace = tostring(id),
+		default_name = p.name,
+		persistent = true,
+		layout = p.panes and "dwindle" or nil,
+	})
+	hl.window_rule({ match = { class = "^(" .. table.concat(p.apps, "|") .. ")$" }, workspace = tostring(id) })
+end
+
+for _, ws in ipairs(hl.get_workspaces()) do
+	local p = PLACES[ws.id]
+	if p and ws.name ~= p.name then
+		hl.dispatch(hl.dsp.workspace.rename({ workspace = ws.id, name = p.name }))
+	end
+end
 
 hl.window_rule({
 	match = { class = "vesktop" },
@@ -786,7 +857,9 @@ if FLAT then
 	})
 
 	hl.layer_rule({
-		match = { namespace = "^(quickshell-bare-(bar|osd|palette|desk|share|auth|send|keys|overview|dock|transfer))$" },
+		match = {
+			namespace = "^(quickshell-bare-(bar|palette|share|auth|keys|overview|dock|transfer))$",
+		},
 		blur = true,
 		ignore_alpha = 0.5,
 	})
@@ -828,6 +901,55 @@ hl.on("window.active", function(w)
 	end
 end)
 
+local function tab_in(w)
+	local p = paned(w.workspace)
+	if not p or w.floating or w.group then
+		return
+	end
+	local panes, n, into = {}, 0, nil
+	for _, o in ipairs(hl.get_windows({ workspace = w.workspace.id, floating = false })) do
+		if o.address ~= w.address then
+			local head = o.group and o.group.members[1].address or o.address
+			if not panes[head] then
+				panes[head], n = true, n + 1
+			end
+			local id = o.focus_history_id
+			if not into or id >= 0 and (into.focus_history_id < 0 or id < into.focus_history_id) then
+				into = o
+			end
+		end
+	end
+	if n < p.panes or not into then
+		return
+	end
+	local act = hl.get_active_window()
+	if not into.group then
+		hl.dispatch(hl.dsp.group.toggle({ window = into }))
+	end
+	if into.group then
+		into.group:add(w)
+	end
+	if act then
+		hl.dispatch(hl.dsp.focus({ window = act }))
+	end
+end
+
+hl.on("window.open", tab_in)
+
+local function lone_groups()
+	for _, o in ipairs(hl.get_windows({})) do
+		if o.group and o.group.size == 1 then
+			hl.dispatch(hl.dsp.group.toggle({ window = o }))
+		end
+	end
+end
+
+hl.on("window.destroy", function()
+	hl.timer(lone_groups, { timeout = 1, type = "oneshot" })
+end)
+
+hl.timer(lone_groups, { timeout = 1, type = "oneshot" })
+
 local FLOAT_WS = 5
 
 local function claim(w)
@@ -851,6 +973,11 @@ hl.on("window.move_to_workspace", function(w, ws)
 		end, { timeout = 1, type = "oneshot" })
 		return
 	end
+	if paned(ws) then
+		hl.timer(function()
+			tab_in(w)
+		end, { timeout = 1, type = "oneshot" })
+	end
 	if ws.id == FLOAT_WS then
 		hl.timer(function()
 			claim(w)
@@ -871,11 +998,6 @@ hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.49, bezier = "ease
 hl.animation({ leaf = "fadeIn", enabled = true, speed = 1.73, bezier = "easeOutQuint" })
 hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.46, bezier = "easeOutQuint" })
 hl.animation({ leaf = "fade", enabled = true, speed = 3.03, bezier = "easeOutQuint" })
-hl.animation({ leaf = "layers", enabled = true, speed = 3.81, bezier = "easeOutQuint" })
-hl.animation({ leaf = "layersIn", enabled = true, speed = 4, bezier = "easeOutQuint", style = "fade" })
-hl.animation({ leaf = "layersOut", enabled = true, speed = 1.5, bezier = "easeOutQuint", style = "fade" })
-hl.animation({ leaf = "fadeLayersIn", enabled = true, speed = 1.79, bezier = "easeOutQuint" })
-hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.39, bezier = "easeOutQuint" })
 hl.animation({ leaf = "workspaces", enabled = true, speed = 2.4, bezier = "easeOutQuint", style = "slidevert" })
 hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 1.6, bezier = "easeOutQuint", style = "fade" })
 hl.animation({ leaf = "zoomFactor", enabled = true, speed = 7, bezier = "easeOutQuint" })

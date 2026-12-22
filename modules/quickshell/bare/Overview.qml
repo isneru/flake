@@ -5,7 +5,7 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import "root:/singletons"
 
-Sheet {
+Drop {
     id: root
 
     property var rows: []
@@ -26,15 +26,21 @@ Sheet {
     readonly property bool open: Mode.overview && rows.length > 0
 
     readonly property int widest: rows.reduce((a, r) => Math.max(a, root.groups(r).length), 0) + 1
-    readonly property int cell: Math.max(28, Math.min(Theme.themeSize * 5, Math.floor(root.area.height / (rows.length + 1) / 1.2), Math.floor((root.area.width - labelWidth.advanceWidth - 40) / root.widest / 1.2)))
+    readonly property int cell: Math.max(28, Math.min(Theme.themeSize * 10, Math.floor(root.availH / (rows.length + 1) / 1.2), Math.floor((root.availW - labelWidth.advanceWidth - 40) / root.widest / 1.2 / root.aspect)))
+    readonly property int availW: (screen ? screen.width : 1920) - pad * 4
+    readonly property int availH: Math.round((screen ? screen.height : 1080) * 0.8) - Theme.themeSize * 7 - Mode.barHeight
     readonly property int gap: Math.round(cell * 0.2)
-    readonly property int pitch: cell + gap
+    readonly property real aspect: rows.length > 0 && rows[0].vh > 0 ? rows[0].vw / rows[0].vh : 16 / 9
+    readonly property int cellW: Math.round(cell * aspect)
+    readonly property int pitch: cellW + gap
     readonly property int nextId: rows.reduce((a, r) => Math.max(a, r.id), 0) + 1
     readonly property var chosen: rows.reduce((a, r) => a.concat(r.wins), []).find(w => w.addr === root.sel) ?? null
 
     shown: root.open
     dismissable: true
-    title: "Overview"
+    bodyWidth: card.width
+    bodyHeight: card.height
+    title: "overview"
     sub: root.chosen ? Menu.short(root.chosen.cls) + (root.chosen.title ? ": " + Menu.line(root.chosen.title) : "") : ""
     WlrLayershell.namespace: "quickshell-bare-overview"
     WlrLayershell.keyboardFocus: root.grab && Mode.overview ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
@@ -95,6 +101,11 @@ Sheet {
                     root.build(root.last);
             }
         }
+    }
+
+    function surface(addr) {
+        const hex = addr.replace(/^0x/, "").toLowerCase();
+        return Hyprland.toplevels.values.find(t => (t.address ?? "").replace(/^0x/, "").toLowerCase() === hex)?.wayland ?? null;
     }
 
     function build(data) {
@@ -473,7 +484,6 @@ Sheet {
                     property real rise: 1
                     spacing: 24
                     opacity: rise
-                    transform: Translate { x: (1 - line.rise) * -Motion.shift }
 
                     Component.onCompleted: if (root.fresh) {
                         rise = 0;
@@ -482,18 +492,15 @@ Sheet {
 
                     SequentialAnimation {
                         id: lineIn
-                        PauseAnimation { duration: Motion.delay(line.index + 1) }
                         NumberAnimation { target: line; property: "rise"; to: 1; duration: Motion.enter; easing.type: Motion.curve }
                     }
 
                     Rectangle {
                         id: tab
                         width: labelWidth.advanceWidth + 16
-                        height: Math.round(root.cell * 0.5)
+                        height: root.cell
                         anchors.verticalCenter: parent.verticalCenter
                         color: line.modelData.current ? Theme.accent : line.target ? Theme.bgAlt : "transparent"
-                        border.width: line.target && !line.modelData.current ? 1 : 0
-                        border.color: Theme.accent
 
                         Text {
                             anchors.centerIn: parent
@@ -525,7 +532,7 @@ Sheet {
                                 readonly property bool lifted: root.dragged !== "" && group.modelData.length === 1 && group.modelData[0].addr === root.dragged
                                 readonly property real mid: group.modelData[0].x + group.modelData[0].w / 2
                                 x: root.slotOf(line.index, group.index) * root.pitch
-                                width: root.cell
+                                width: root.cellW
                                 height: root.cell
                                 opacity: group.lifted ? 0 : 1
 
@@ -545,33 +552,92 @@ Sheet {
                                             required property var modelData
                                             readonly property var win: modelData
                                             readonly property real onscreen: group.mid > 0 && group.mid < line.modelData.vw ? 1 : 0.45
-                                            width: root.cell
+                                            width: root.cellW
                                             height: Math.floor((root.cell - 2 * (group.modelData.length - 1)) / group.modelData.length)
                                             readonly property bool chosen: tile.win.addr === root.sel
                                             color: tile.win.focused ? Theme.bgAlt : Theme.bg
-                                            border.width: tile.chosen ? 2 : 1
-                                            border.color: tile.chosen ? Theme.accent : Theme.border
                                             opacity: root.dragged === tile.win.addr ? 0.3 : tile.chosen ? 1 : tile.onscreen
 
-                                            Behavior on border.color {
-                                                ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
+                                            readonly property bool captioned: height >= Mode.barFont * 4
+
+                                            Item {
+                                                anchors.fill: parent
+                                                anchors.bottomMargin: tile.captioned ? caption.height : 0
+                                                clip: true
+
+                                                ScreencopyView {
+                                                    id: shot
+                                                    readonly property real ar: sourceSize.height > 0 ? sourceSize.width / sourceSize.height : 16 / 9
+                                                    x: Math.round((parent.width - width) / 2)
+                                                    width: Math.max(parent.width, parent.height * ar)
+                                                    height: width / ar
+                                                    captureSource: tile.win.addr.startsWith("x11:") ? null : root.surface(tile.win.addr)
+                                                    live: false
+                                                    paintCursor: false
+                                                    visible: hasContent
+                                                }
+
+                                                Image {
+                                                    id: glyph
+                                                    anchors.centerIn: parent
+                                                    width: Math.round(Math.min(parent.width, parent.height) * 0.56)
+                                                    height: width
+                                                    visible: !shot.visible && status === Image.Ready
+                                                    source: tile.win.icon
+                                                    sourceSize: Qt.size(width * 2, height * 2)
+                                                    smooth: true
+                                                }
                                             }
 
-                                            Image {
-                                                id: glyph
-                                                anchors.centerIn: parent
-                                                width: Math.round(Math.min(parent.width, parent.height) * 0.56)
-                                                height: width
-                                                visible: status === Image.Ready
-                                                source: tile.win.icon
-                                                sourceSize: Qt.size(width * 2, height * 2)
-                                                smooth: true
+                                            Rectangle {
+                                                id: caption
+                                                visible: tile.captioned
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.bottom: parent.bottom
+                                                height: Mode.barFont + 10
+                                                color: tile.chosen ? Theme.accent : Theme.bgDim
+
+                                                Image {
+                                                    id: badge
+                                                    x: 6
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: Mode.barFont
+                                                    height: width
+                                                    visible: status === Image.Ready
+                                                    source: tile.win.icon
+                                                    sourceSize: Qt.size(width * 2, height * 2)
+                                                    smooth: true
+                                                }
+
+                                                Text {
+                                                    anchors.left: badge.visible ? badge.right : parent.left
+                                                    anchors.leftMargin: 6
+                                                    anchors.right: parent.right
+                                                    anchors.rightMargin: tile.win.tabs > 1 ? 28 : 6
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: tile.win.title || tile.win.label
+                                                    elide: Text.ElideRight
+                                                    color: tile.chosen ? Theme.bg : Theme.fgDim
+                                                    font.family: Theme.themeMono
+                                                    font.pixelSize: Math.round(Mode.barFont * 0.85)
+                                                    renderType: Text.NativeRendering
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                visible: tile.chosen && !tile.captioned
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.bottom: parent.bottom
+                                                height: 2
+                                                color: Theme.accent
                                             }
 
                                             Text {
                                                 anchors.fill: parent
                                                 anchors.margins: 4
-                                                visible: !glyph.visible
+                                                visible: !tile.captioned && !glyph.visible && !shot.visible
                                                 text: tile.win.label
                                                 elide: Text.ElideRight
                                                 horizontalAlignment: Text.AlignHCenter
@@ -588,7 +654,7 @@ Sheet {
                                                 anchors.margins: 4
                                                 visible: tile.win.tabs > 1
                                                 text: tile.win.tabs
-                                                color: Theme.fgMuted
+                                                color: tile.chosen && tile.captioned ? Theme.bg : Theme.fgMuted
                                                 font.family: Theme.themeMono
                                                 font.pixelSize: Math.round(Mode.barFont * 0.75)
                                                 renderType: Text.NativeRendering
@@ -607,7 +673,7 @@ Sheet {
                                                 onPositionChanged: mouse => {
                                                     if (armed && !tile.win.lost && !root.dragged && !root.dropped && Math.hypot(mouse.x - from.x, mouse.y - from.y) > 6) {
                                                         root.dragged = tile.win.addr;
-                                                        root.grabAt = Qt.point(root.cell / 2, root.cell / 2);
+                                                        root.grabAt = Qt.point(root.cellW / 2, root.cell / 2);
                                                     }
                                                     if (root.dragged !== tile.win.addr)
                                                         return;
@@ -645,16 +711,14 @@ Sheet {
                         Rectangle {
                             visible: line.target
                             x: (root.aim?.slot ?? 0) * root.pitch
-                            width: root.cell
+                            width: root.cellW
                             height: root.cell
-                            color: Theme.alpha(Theme.accent, 0.08)
-                            border.width: 1
-                            border.color: Theme.accent
+                            color: Theme.alpha(Theme.accent, 0.2)
                         }
 
                         Rectangle {
                             readonly property int at: line.count
-                            x: at * root.pitch + (root.cell - width) / 2
+                            x: at * root.pitch + (root.cellW - width) / 2
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(4, Math.round(root.cell * 0.08))
                             height: width
@@ -671,46 +735,18 @@ Sheet {
         }
     }
 
-    footer: [
-        Hint {
-            key: "←↑↓→"
-            label: "select"
-        },
-        Hint {
-            key: "Shift+←→"
-            label: "move the column"
-        },
-        Hint {
-            key: "Shift+↑↓"
-            label: "send to a workspace"
-        },
-        Hint {
-            key: "Enter"
-            label: "focus"
-            primary: true
-            interactive: true
-            onClicked: root.pick(root.sel)
-        },
-        Hint {
-            key: "Esc"
-            label: "close"
-            interactive: true
-            onClicked: Mode.overview = false
-        }
-    ]
-
     Rectangle {
         parent: root.stage
         readonly property var win: root.rows.reduce((a, r) => a.concat(r.wins), []).find(w => w.addr === root.dragged) ?? null
         visible: root.dragged !== ""
         x: root.dragAt.x - root.grabAt.x
         y: root.dragAt.y - root.grabAt.y
-        width: root.cell
+        width: root.cellW
         height: root.cell
         scale: 1.08
         color: Theme.bgAlt
-        border.width: 2
-        border.color: Theme.accent
+        border.width: 1
+        border.color: Theme.edge
 
         Image {
             id: ghostGlyph

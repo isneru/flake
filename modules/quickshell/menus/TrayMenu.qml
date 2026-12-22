@@ -17,7 +17,7 @@ Scope {
     function rows(lv) {
         if (lv.key === "tray") {
             const all = Menu.rows(Tray.items.values.map(i => [i.id, i.title || i.id]));
-            return all.length ? all : PaletteSources.info("Nothing is in the tray.");
+            return all.length ? all : PaletteSources.info("nothing is in the tray");
         }
         const top = root.stack[root.stack.length - 1];
         if (!top)

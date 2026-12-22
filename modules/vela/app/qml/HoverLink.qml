@@ -21,7 +21,7 @@ Rectangle {
     radius: Theme.radius - 4
     color: Theme.bgDim
     border.width: 1
-    border.color: Theme.border
+    border.color: Theme.edge
 
     Behavior on t {
         NumberAnimation {

@@ -10,6 +10,7 @@ Singleton {
     property var current: null
     property var daily: []
     property var hourly: []
+    property var today: []
     property string error: ""
     property double updated: 0
 
@@ -32,24 +33,24 @@ Singleton {
         + "&timezone=auto&forecast_days=5"
 
     readonly property var codes: [
-        { from: 0, to: 0, icon: "sunny", night: "clear_night", label: "Clear" },
-        { from: 1, to: 1, icon: "sunny", night: "clear_night", label: "Mainly clear" },
-        { from: 2, to: 2, icon: "partly_cloudy_day", night: "partly_cloudy_night", label: "Partly cloudy" },
-        { from: 3, to: 3, icon: "cloud", label: "Overcast" },
-        { from: 45, to: 45, icon: "foggy", label: "Fog" },
-        { from: 48, to: 48, icon: "foggy", label: "Fog" },
-        { from: 51, to: 57, icon: "rainy", label: "Drizzle" },
-        { from: 61, to: 67, icon: "rainy", label: "Rain" },
-        { from: 71, to: 77, icon: "weather_snowy", label: "Snow" },
-        { from: 80, to: 82, icon: "rainy", label: "Showers" },
-        { from: 85, to: 86, icon: "weather_snowy", label: "Snow showers" },
-        { from: 95, to: Infinity, icon: "thunderstorm", label: "Thunderstorm" }
+        { from: 0, to: 0, icon: "sun", night: "moon", label: "clear" },
+        { from: 1, to: 1, icon: "sun", night: "moon", label: "mainly clear" },
+        { from: 2, to: 2, icon: "cloud-sun", night: "cloud-moon", label: "partly cloudy" },
+        { from: 3, to: 3, icon: "cloud", label: "overcast" },
+        { from: 45, to: 45, icon: "cloud-fog", label: "fog" },
+        { from: 48, to: 48, icon: "cloud-fog", label: "fog" },
+        { from: 51, to: 57, icon: "cloud-rain", label: "drizzle" },
+        { from: 61, to: 67, icon: "cloud-rain", label: "rain" },
+        { from: 71, to: 77, icon: "cloud-snow", label: "snow" },
+        { from: 80, to: 82, icon: "cloud-rain", label: "showers" },
+        { from: 85, to: 86, icon: "cloud-snow", label: "snow showers" },
+        { from: 95, to: Infinity, icon: "cloud-lightning", label: "thunderstorm" }
     ]
 
     function codeInfo(code, day) {
         const c = code === null ? null : codes.find(r => code >= r.from && code <= r.to);
         if (!c)
-            return { icon: "cloud", label: "Unknown" };
+            return { icon: "cloud", label: "unknown" };
         return { icon: day === 0 && c.night ? c.night : c.icon, label: c.label };
     }
 
@@ -103,6 +104,10 @@ Singleton {
 
             const h = j.hourly;
             const now = Date.now();
+            const day = Qt.formatDateTime(new Date(now), "yyyy-MM-dd");
+            today = h.time
+                .map((t, i) => ({ time: t, temp: h.temperature_2m[i], rain: h.precipitation_probability?.[i] ?? 0 }))
+                .filter(e => e.time.startsWith(day));
             hourly = h.time
                 .map((t, i) => ({ time: t, temp: h.temperature_2m[i], code: h.weather_code[i], isDay: h.is_day[i], rain: h.precipitation_probability?.[i] ?? 0 }))
                 .filter(e => new Date(e.time).getTime() >= now - 3600000)
@@ -155,6 +160,7 @@ Singleton {
         current = null;
         daily = [];
         hourly = [];
+        today = [];
         refresh();
     }
 
@@ -163,6 +169,7 @@ Singleton {
         current = null;
         daily = [];
         hourly = [];
+        today = [];
         error = "";
     }
 

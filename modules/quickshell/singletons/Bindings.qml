@@ -6,19 +6,93 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    property var groups: [root.menu]
+    property var groups: root.extra
 
-    readonly property var menu: ({
-        title: "INSIDE A MENU",
-        items: [
-            ["ESC", "Close it"],
-            ["UP / DOWN", "Move the selection"],
-            ["CTRL+N / CTRL+P", "Move the selection"],
-            ["ENTER", "Pick the selection"],
-            ["SHIFT+ENTER", "Use what you typed"],
-            ["TAB", "Complete to the selection"]
-        ]
-    })
+    readonly property var extra: [
+        {
+            title: "INSIDE A MENU",
+            items: [
+                ["ESC", "Close it"],
+                ["UP / DOWN", "Move the selection"],
+                ["CTRL+N / CTRL+P", "Move the selection"],
+                ["ENTER", "Pick the selection"],
+                ["SHIFT+ENTER", "Use what you typed"],
+                ["TAB", "Complete to the selection"],
+                ["UP", "From the top row, reach the controls above the list"],
+                ["LEFT / RIGHT", "Step a control, or a volume by 5%"],
+                ["RIGHT", "Open a submenu, or add arguments to a command"],
+                ["CTRL+ENTER", "Toggle a switch row, or mark a file"]
+            ]
+        },
+        {
+            title: "MENU PREFIXES",
+            items: [
+                [">", "Commands"],
+                [":", "Shell command line"],
+                ["=", "Calculator"],
+                ["?", "Search the web"],
+                ["@", "Windows"]
+            ]
+        },
+        {
+            title: "MENU ROWS",
+            items: [
+                ["SHIFT+ENTER", "On an app, open a new window"],
+                ["SHIFT+ENTER", "On a song, play it next"],
+                ["SHIFT+ENTER", "On a command, run it in a terminal"]
+            ]
+        },
+        {
+            title: "CALCULATOR",
+            items: [
+                ["NAME = EXPR", "Store a variable"],
+                ["_", "The last result"]
+            ]
+        },
+        {
+            title: "OVERVIEW",
+            items: [
+                ["ARROWS", "Select a window"],
+                ["SHIFT+LEFT / RIGHT", "Move the column"],
+                ["SHIFT+UP / DOWN", "Send to a workspace"],
+                ["ENTER", "Focus it"],
+                ["ESC", "Close"]
+            ]
+        },
+        {
+            title: "DIALOGS",
+            items: [
+                ["ENTER", "Allow, or share"],
+                ["TAB", "Remember the answer"],
+                ["R", "Share a region instead"],
+                ["ESC", "Deny"]
+            ]
+        },
+        {
+            title: "SCREENSHOT EDITOR",
+            items: [
+                ["ENTER / CTRL+C", "Copy"],
+                ["CTRL+S", "Save"],
+                ["CTRL+Z", "Undo"],
+                ["ARROWS", "Nudge the area, CTRL for 10px, SHIFT to resize"],
+                ["SCROLL", "Pen size"],
+                ["ESC", "Close"]
+            ]
+        },
+        {
+            title: "TRANSFERS",
+            items: [
+                ["ENTER", "Accept, or open"],
+                ["F", "Show in yazi"],
+                ["Y", "Copy the path"],
+                ["C", "Copy the file, text or link"],
+                ["S", "Move to the shelf"],
+                ["T", "Trust the sender"],
+                ["X", "Cancel"],
+                ["ESC", "Decline, hide or close"]
+            ]
+        }
+    ]
 
     readonly property var mods: [[64, "SUPER"], [4, "CTRL"], [8, "ALT"], [1, "SHIFT"]]
     readonly property var names: ({
@@ -96,7 +170,7 @@ Singleton {
         root.groups = groups.map(g => ({
                     title: g.title,
                     items: g.rows.map(r => [r.keys || root.format(r.combos), r.label])
-                })).concat([root.menu]);
+                })).concat(root.extra);
     }
 
     Component.onCompleted: root.refresh()

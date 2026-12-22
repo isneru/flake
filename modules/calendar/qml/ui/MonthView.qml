@@ -53,11 +53,10 @@ Item {
 
             x: (cell.index % 7) * root.cellW
             y: root.header + Math.floor(cell.index / 7) * root.cellH
-            width: root.cellW
-            height: root.cellH
-            color: cellHover.hovered ? Theme.alpha(Theme.bgAlt, 0.5) : (cell.inMonth ? "transparent" : Theme.alpha(Theme.bgDim, 0.5))
-            border.color: Theme.alpha(Theme.border, 0.6)
-            border.width: 1
+            width: root.cellW - 4
+            height: root.cellH - 4
+            radius: Style.r(10)
+            color: cellHover.hovered ? Theme.alpha(Theme.bgAlt, 0.8) : (cell.inMonth ? Theme.alpha(Theme.bgAlt, 0.45) : Style.clear)
 
             HoverHandler {
                 id: cellHover
@@ -74,9 +73,10 @@ Item {
             Rectangle {
                 x: 6
                 y: 5
-                width: num.implicitWidth + 10
-                height: 18
-                color: cell.today ? Theme.accent : "transparent"
+                width: Math.max(20, num.implicitWidth + 10)
+                height: 20
+                radius: Style.r(10)
+                color: cell.today ? Theme.accent : Style.clear
 
                 Text {
                     id: num

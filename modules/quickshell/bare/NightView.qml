@@ -1,5 +1,6 @@
 import QtQuick
 import "root:/singletons"
+import "root:/components"
 
 Column {
     id: root
@@ -38,35 +39,15 @@ Column {
         width: parent.width
         height: Math.round(Mode.barFont * 2.6)
 
-        Rectangle {
+        Led {
             id: strip
             width: parent.width
-            height: parent.height
-            border.width: 1
-            border.color: Theme.border
-            opacity: NightLight.enabled ? 1 : 0.55
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: root.kelvin(root.lo) }
-                GradientStop { position: 0.15; color: root.kelvin(root.lo + 0.15 * (root.hi - root.lo)) }
-                GradientStop { position: 0.3; color: root.kelvin(root.lo + 0.3 * (root.hi - root.lo)) }
-                GradientStop { position: 0.5; color: root.kelvin(root.lo + 0.5 * (root.hi - root.lo)) }
-                GradientStop { position: 0.75; color: root.kelvin(root.lo + 0.75 * (root.hi - root.lo)) }
-                GradientStop { position: 1.0; color: root.kelvin(root.hi) }
-            }
-        }
-
-        Rectangle {
-            x: Math.round(root.xAt(NightLight.temperature)) - width / 2
-            y: -4
-            width: 4
-            height: parent.height + 8
-            color: Theme.bg
-            border.width: 1
-            border.color: Theme.fg
-            Behavior on x {
-                NumberAnimation { duration: Motion.morph; easing.type: Motion.curve }
-            }
+            rows: Math.floor(parent.height / cell)
+            outline: false
+            interactive: false
+            front: (NightLight.temperature - root.lo) / (root.hi - root.lo)
+            heat: 1
+            segments: Array.from({ length: 48 }, (_, i) => ({ start: i / 48, end: (i + 1) / 48, color: root.kelvin(root.lo + (i + 0.5) / 48 * (root.hi - root.lo)), density: 0.6, gain: NightLight.enabled ? 1 : 0.55 }))
         }
 
         MouseArea {

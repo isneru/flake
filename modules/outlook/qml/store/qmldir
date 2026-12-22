@@ -1,0 +1,4 @@
+module qs.outlook.store
+
+singleton Mail 1.0 Mail.qml
+singleton Style 1.0 Style.qml

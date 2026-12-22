@@ -28,7 +28,7 @@ from mdit_py_plugins.front_matter import front_matter_plugin
 from mdit_py_plugins.tasklists import tasklists_plugin
 from pygments import lex
 from pygments.lexers import get_lexer_by_name
-from pygments.token import Comment, Keyword, Name, Number, Operator, String
+from pygments.token import Comment, Keyword, Name, Number, Operator, Punctuation, String
 from pygments.util import ClassNotFound
 from wcwidth import wcswidth, wcwidth
 
@@ -62,6 +62,18 @@ VISUAL = {
     "puml": "plantuml",
     "uml": "plantuml",
     "math": "math",
+    "typst": "typst",
+}
+INKS = {
+    "fg": "fg",
+    "muted": "fgMuted",
+    "accent": "accent",
+    "red": "red",
+    "green": "green",
+    "yellow": "yellow",
+    "blue": "blue",
+    "magenta": "magenta",
+    "cyan": "cyan",
 }
 DIAGRAM_FILES = {
     ".mmd": "mermaid",
@@ -72,6 +84,7 @@ DIAGRAM_FILES = {
     ".uml": "plantuml",
     ".iuml": "plantuml",
     ".wsd": "plantuml",
+    ".typ": "typst",
 }
 MARKDOWN_FILES = {"", ".md", ".markdown", ".mkd", ".mdown", ".mdx"}
 VECTOR = {".svg", ".svgz"}
@@ -206,7 +219,7 @@ def marker(ordered, n, depth):
     return "-*+"[depth % 3]
 
 
-RULE = style("border")
+RULE = style("line" if "line" in PALETTE else "border")
 MUTED = style("fgMuted")
 BLOCK = style(bg="bgDim")
 
@@ -382,15 +395,37 @@ MIN_CELL = 26
 
 SYNTAX = [
     (Comment, style("fgMuted", italic=True)),
-    (String, style("green")),
-    (Number, style("yellow")),
-    (Keyword, style("magenta")),
-    (Name.Function, style("blue")),
-    (Name.Builtin, style("cyan")),
-    (Name.Class, style("yellow")),
-    (Name.Decorator, style("cyan")),
+    (String.Escape, style("escape")),
+    (String, style("success")),
+    (Number, style("brightYellow")),
+    (Keyword.Constant, style("brightYellow")),
+    (Keyword.Type, style("brightCyan")),
+    (Keyword, style("accent", bold=True)),
+    (Name.Builtin.Pseudo, style("accent")),
+    (Name.Builtin, style("brightBlue")),
+    (Name.Function, style("brightBlue")),
+    (Name.Class, style("brightCyan")),
+    (Name.Namespace, style("brightCyan")),
+    (Name.Decorator, style("brightMagenta")),
+    (Operator.Word, style("accent")),
     (Operator, style("fgDim")),
+    (Punctuation, style("fgDim")),
 ]
+CALLABLE = (Name, Name.Other, Name.Attribute, Name.Property)
+
+
+def calls(tokens):
+    """The tokens with a plain name followed by an opening parenthesis marked as a function."""
+    out = list(tokens)
+    for k, (token, value) in enumerate(out):
+        if token not in CALLABLE:
+            continue
+        after = next(
+            (out[j][1] for j in range(k + 1, len(out)) if out[j][1].strip()), ""
+        )
+        if after.startswith("("):
+            out[k] = (Name.Function, value)
+    return out
 
 
 class UnicodeMath:
@@ -443,7 +478,7 @@ class Renders:
         self.dir.mkdir(parents=True, exist_ok=True)
         renderer = shutil.which("system-manager") or ""
         self.version = os.path.realpath(renderer) if renderer else ""
-        self.salt = f"{self.version}\0{__file__}"
+        self.salt = f"{self.version}\0{__file__}\0{json.dumps(PALETTE, sort_keys=True)}"
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.pending = set()
         self.wake = wake
@@ -482,7 +517,7 @@ class Renders:
                 source.write_text(src)
                 command = ["system-manager", "render", kind, str(source), str(out)]
                 w, h = map(int, self.sh([*command, color, str(factor)]).split())
-                scale, gaps = (1 if kind == "plantuml" else 2) * factor, []
+                scale, gaps = 2 * factor, []
             (self.dir / f"{key}.json").write_text(json.dumps([w, h, scale, gaps]))
         except (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError) as error:
             (self.dir / f"{key}.err").write_text(str(error))
@@ -639,6 +674,9 @@ class Document:
             lang = node.info.strip().split(" ")[0].lower() if kind == "fence" else ""
             if lang == "mindmap":
                 return self.mindmap(node.content, width)
+            if lang == "live":
+                name = (node.info.strip()[4:].split() or [""])[0]
+                return [[(f"\u25b6 figura ao vivo no site: {name}", MUTED)]]
             if lang in VISUAL:
                 return self.visual(VISUAL[lang], node.content.rstrip("\n"), width)
             return code_block(node.content.rstrip("\n"), lang, width)
@@ -650,7 +688,7 @@ class Document:
             found = node.map and CALLOUT.fullmatch(self.source[node.map[0]])
             if found:
                 return self.callout(node, found, width)
-            bar = ("│ ", style("border"))
+            bar = ("│ ", RULE)
             return [[bar, *line] for line in self.blocks(node.children, width - 2)]
         if kind in ("bullet_list", "ordered_list"):
             return self.list(node, width)
@@ -661,6 +699,9 @@ class Document:
         if kind == "footnote_block":
             return self.footnotes(node, width)
         if kind == "html_block":
+            text = node.content.strip()
+            if text.startswith("<!--") and text.endswith("-->"):
+                return None
             return [[(line, MUTED)] for line in node.content.rstrip("\n").split("\n")]
         return None
 
@@ -995,11 +1036,19 @@ class Document:
 
     def visual(self, kind, src, width, height=255):
         color = self.ink
-        state = self.renders.get(kind, src, color)
+        drawn = src
+        if kind == "typst":
+            drawn = "".join(
+                f'#let {name} = rgb("{PALETTE[key]}")\n'
+                for name, key in INKS.items()
+                if key in PALETTE
+            )
+            drawn += src
+        state = self.renders.get(kind, drawn, color)
         if state[0] == "ok":
             base = 1 if kind == "plantuml" else 2
             return self.place(
-                state, width, height, self.sharper(kind, src, base, color)
+                state, width, height, self.sharper(kind, drawn, base, color)
             )
         note = f"⚠ {state[1]}" if state[0] == "error" else "rendering…"
         return [
@@ -1241,7 +1290,7 @@ def sized_heading(spans, level, width):
 
 def code_block(src, lang, width):
     try:
-        tokens = list(lex(src, get_lexer_by_name(lang))) if lang else [(None, src)]
+        tokens = calls(lex(src, get_lexer_by_name(lang))) if lang else [(None, src)]
     except ClassNotFound:
         tokens = [(None, src)]
     inner = max(1, width - 4)
@@ -1289,6 +1338,76 @@ def cell_size():
 
 def to_ansi(line):
     return "".join(f"{sgr}{text}\x1b[0m" if sgr else text for text, sgr in line)
+
+
+HIT = style(fg="bg", bg="warning")
+CURRENT_HIT = style(fg="bg", bg="accent")
+ESCAPES = re.compile(r"\x1b\]66;[^;]*;|\x07|\x1b\[[0-9;:]*m")
+SIZED = re.compile(r"((?:\x1b\[[0-9;:]*m)*)\x1b\]66;([^;]*);([^\x07]*)\x07")
+
+
+def find(lines, query):
+    if not query:
+        return []
+    pattern = re.compile(re.escape(query), 0 if query != query.lower() else re.I)
+    return [
+        (n, hit.start(), hit.end())
+        for n, line in enumerate(lines)
+        for hit in pattern.finditer("".join(ESCAPES.sub("", t) for t, _ in line))
+    ]
+
+
+def sized(text, pos, ranges):
+    groups = SIZED.findall(text)
+    if not groups:
+        return text
+    chars = [(c, sgr) for sgr, _, t in groups for c in t]
+    fields = dict(f.split("=") for f in groups[0][1].split(":"))
+    if "w" in fields:
+        end = pos + len(chars)
+        marks = [m for s, e, m in ranges if s < end and e > pos]
+        if not marks:
+            return text
+        mark = CURRENT_HIT if CURRENT_HIT in marks else marks[0]
+        return (
+            "".join(
+                f"\x1b[0m{sgr}{mark}\x1b]66;{meta};{body}\x07"
+                for sgr, meta, body in groups
+            )
+            + "\x1b[0m"
+        )
+    cuts = sorted(
+        {0, len(chars)}
+        | {min(max(c - pos, 0), len(chars)) for s, e, _ in ranges for c in (s, e)}
+    )
+    out = []
+    for a, b in zip(cuts, cuts[1:]):
+        hit = next((m for s, e, m in ranges if s < pos + b and e > pos + a), "")
+        for c, sgr in chars[a:b]:
+            out.append(f"\x1b[0m{sgr}{hit}\x1b]66;{groups[0][1]};{c}\x07")
+    return "".join(out) + "\x1b[0m"
+
+
+def highlight(line, ranges):
+    out, pos = [], 0
+    for text, sgr in line:
+        if not text or "\x1b" in text:
+            out.append((sized(text, pos, ranges), sgr))
+            pos += len(ESCAPES.sub("", text))
+            continue
+        k = 0
+        for start, end, mark in ranges:
+            a, b = max(start - pos, k), min(end - pos, len(text))
+            if a >= b:
+                continue
+            if a > k:
+                out.append((text[k:a], sgr))
+            out.append((text[a:b], sgr + mark))
+            k = b
+        if k < len(text):
+            out.append((text[k:], sgr))
+        pos += len(text)
+    return out
 
 
 KEYS = {
@@ -1347,6 +1466,7 @@ def main():
     sys.stdout.write("\x1b[?1049h\x1b[?25l")
     top, lines, mtime = 0, [], None
     level, pan, max_pan = 0, 0, 0
+    query, typing, hits, focus, origin = "", None, [], 0, 0
 
     def layout():
         nonlocal lines, pan, max_pan
@@ -1370,7 +1490,24 @@ def main():
         ]
         max_pan = doc.max_pan
         pan = min(pan, max_pan)
+        if typing or query:
+            search(typing if typing is not None else query, top, reveal=False)
         return rows
+
+    def search(text, start, reveal=True):
+        nonlocal hits, focus
+        hits = find(lines, text)
+        focus = next((k for k, hit in enumerate(hits) if hit[0] >= start), 0)
+        if reveal:
+            show()
+
+    def show():
+        nonlocal top
+        if not hits:
+            return
+        line, view = hits[focus][0], cell_size()[1] - 1
+        if not top <= line < top + view:
+            top = max(0, line - view // 3)
 
     def draw(rows):
         nonlocal top
@@ -1378,15 +1515,37 @@ def main():
         top = max(0, min(top, len(lines) - view))
         out = ["\x1b[?2026h\x1b[H\x1b[2J"]
         shown = lines[top : top + view]
+        marks = {}
+        for k, (n, a, b) in enumerate(hits):
+            if top <= n < top + view:
+                marks.setdefault(n, []).append(
+                    (a, b, CURRENT_HIT if k == focus else HIT)
+                )
         for k, line in enumerate(shown):
             mark = line[-1][1] if line else ""
             cut = (mark == CONT and k == 0) or (mark == HEAD and k == len(shown) - 1)
+            if top + k in marks:
+                line = highlight(line, marks[top + k])
             out.append(("" if cut else to_ansi(line)) + "\r\n")
         end = min(len(lines), top + view)
         pct = 100 if len(lines) <= view else round(100 * end / len(lines))
         zoom = f"  zoom {round(100 * 1.25**level)}%" if level else ""
         hint = "  h/l pan" if max_pan else ""
-        status = f" {path.name}  {pct}%{zoom}{hint}  q quit"
+        if typing is not None:
+            found = f"  {len(hits)} found" if hits else "  no match" if typing else ""
+            status = f" /{typing}\x1b[7m \x1b[27m{found}  enter keep  esc cancel"
+        else:
+            found = (
+                f"  {focus + 1}/{len(hits)} n/N next"
+                if hits
+                else f"  no match for {query}"
+                if query
+                else ""
+            )
+            status = f" {path.name}  {pct}%{zoom}{hint}{found}  / search  q quit"
+        status = status[
+            : cell_size()[0] + len(status) - len(ESCAPES.sub("", status)) - 1
+        ]
         out.append(f"\x1b[{rows};1H{MUTED}{status}\x1b[0m\x1b[K\x1b[?2026l")
         sys.stdout.write("".join(out))
         sys.stdout.flush()
@@ -1408,10 +1567,36 @@ def main():
                     os.read(fd, 64).decode(errors="ignore"),
                     re.DOTALL,
                 ):
+                    if typing is not None:
+                        if key in ("\r", "\n"):
+                            query, typing = typing, None
+                            continue
+                        if key in ("\x1b", "\x03"):
+                            query, typing, hits, top = "", None, [], origin
+                            continue
+                        if key in ("\x7f", "\x08"):
+                            typing = typing[:-1]
+                        elif key == "\x15":
+                            typing = ""
+                        elif len(key) == 1 and key.isprintable():
+                            typing += key
+                        else:
+                            continue
+                        top = origin
+                        search(typing, origin)
+                        continue
+                    if key == "\x1b" and query:
+                        query, hits = "", []
+                        continue
                     if key in ("q", "\x1b", "\x03"):
                         return
                     action = KEYS.get(key)
-                    if key == "r":
+                    if key == "/":
+                        typing, origin = "", top
+                    elif key in ("n", "N") and hits:
+                        focus = (focus + (1 if key == "n" else -1)) % len(hits)
+                        show()
+                    elif key == "r":
                         relayout = True
                     elif isinstance(action, int):
                         top += action

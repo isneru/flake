@@ -39,7 +39,7 @@ func die(format string, args ...any) {
 }
 
 func usage() {
-	die("usage: system-manager whatsapp login | daemon | logout | send <chat> <text> [quote-id] | file <chat> <path> <auto|photo|document|sticker> [quote-id] | open <chat> | fetch <chat> <id> | save <chat> <id>")
+	die("usage: system-manager whatsapp login | daemon | logout | send <chat> <text> [quote-id] | file <chat> <path> <auto|photo|document|sticker> [quote-id] | open <chat> | fetch <chat> <id> | save <chat> <id> | react <chat> <id> <emoji> | edit <chat> <id> <text> | delete <chat> <id> | typing <chat> on|off | presence on|off [chat]")
 }
 
 type request struct {
@@ -120,6 +120,26 @@ func main() {
 			usage()
 		}
 		fmt.Println(call(request{Op: "fetch", Chat: args[0], ID: args[1]}).Path)
+	case "react", "edit":
+		if len(args) != 3 {
+			usage()
+		}
+		call(request{Op: os.Args[1], Chat: args[0], ID: args[1], Text: args[2]})
+	case "delete":
+		if len(args) != 2 {
+			usage()
+		}
+		call(request{Op: "delete", Chat: args[0], ID: args[1]})
+	case "typing":
+		if len(args) != 2 {
+			usage()
+		}
+		call(request{Op: "typing", Chat: args[0], Text: args[1]})
+	case "presence":
+		if len(args) < 1 || len(args) > 2 {
+			usage()
+		}
+		call(request{Op: "presence", Text: args[0], Chat: optional(args, 1)})
 	case "save":
 		if len(args) != 2 {
 			usage()

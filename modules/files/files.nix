@@ -74,6 +74,14 @@
             run = "plugin picker-escape";
             desc = "Escape, or cancel the file picker";
           }
+          {
+            on = [
+              "g"
+              "s"
+            ];
+            run = ''shell -- qs ipc call localsend phone "$(printf '%s\n' "$@")"'';
+            desc = "Send the selection to the phone over LocalSend";
+          }
         ];
       };
 

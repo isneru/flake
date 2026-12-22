@@ -22,7 +22,7 @@ Column {
 
     Label {
         visible: !Weather.ready
-        text: !Weather.configured ? "No location set." : Weather.error ? "Could not load the forecast: " + Weather.error : "Loading the forecast."
+        text: !Weather.configured ? "no location set" : Weather.error ? "could not load the forecast: " + Weather.error : "loading the forecast"
         color: Theme.fgMuted
     }
 
@@ -60,63 +60,41 @@ Column {
         width: parent.width
         height: root.chartH + root.rainH + 2 * Mode.barFont + 16
 
-        Canvas {
+        Item {
             id: chart
             width: parent.width
             height: root.chartH + root.rainH
 
-            property var data: root.hours
-            property color tempColor: Theme.accent
-            property color rainColor: Theme.info
-            property color gridColor: Theme.border
-            onDataChanged: requestPaint()
-            onWidthChanged: requestPaint()
-            onTempColorChanged: requestPaint()
+            readonly property real span: Math.max(1, root.tHi - root.tLo)
 
             function px(i) {
-                return (i + 0.5) * width / data.length;
+                return (i + 0.5) * width / root.hours.length;
             }
             function ty(t) {
-                const pad = Mode.barFont * 1.6;
-                const span = Math.max(1, root.tHi - root.tLo);
-                return pad + (root.chartH - pad - 6) * (1 - (t - root.tLo) / span);
+                return temps.at(t);
             }
 
-            onPaint: {
-                const ctx = getContext("2d");
-                ctx.reset();
-                const n = data.length, slot = width / n;
+            LedPlot {
+                id: temps
+                width: parent.width
+                rows: Math.floor(root.chartH / cell)
+                slots: root.hours.length
+                data: root.hours
+                field: "temp"
+                lo: root.tLo - chart.span * 0.25
+                peak: root.tHi + chart.span * 0.55
+                tint: Theme.accent
+            }
 
-                ctx.strokeStyle = gridColor;
-                ctx.lineWidth = 1;
-                ctx.beginPath();
-                ctx.moveTo(0, root.chartH + 0.5);
-                ctx.lineTo(width, root.chartH + 0.5);
-                ctx.stroke();
-
-                for (let i = 0; i < n; i++) {
-                    const p = data[i].rain / 100;
-                    if (p <= 0)
-                        continue;
-                    ctx.fillStyle = Mode.alpha(rainColor, 0.25 + 0.6 * p);
-                    const h = Math.max(2, p * (root.rainH - 4));
-                    ctx.fillRect(Math.round(i * slot + 2), root.chartH + 2, Math.max(1, Math.round(slot - 4)), h);
-                }
-
-                ctx.beginPath();
-                for (let i = 0; i < n; i++)
-                    i ? ctx.lineTo(px(i), ty(data[i].temp)) : ctx.moveTo(px(i), ty(data[i].temp));
-                ctx.strokeStyle = tempColor;
-                ctx.lineWidth = 2;
-                ctx.lineJoin = "round";
-                ctx.stroke();
-
-                ctx.fillStyle = tempColor;
-                for (let i = 0; i < n; i += 3) {
-                    ctx.beginPath();
-                    ctx.arc(px(i), ty(data[i].temp), 3, 0, 2 * Math.PI);
-                    ctx.fill();
-                }
+            LedPlot {
+                y: root.chartH
+                width: parent.width
+                rows: Math.floor(root.rainH / cell)
+                slots: root.hours.length
+                data: root.hours
+                field: "rain"
+                tint: Theme.info
+                densityOf: d => 0.3 + 0.5 * d.rain / 100
             }
         }
 

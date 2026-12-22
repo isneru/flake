@@ -13,6 +13,7 @@ Singleton {
     readonly property var chats: root.index.chats ?? []
     readonly property string state: root.index.state ?? ""
     readonly property string me: root.index.me ?? ""
+    readonly property string meAvatar: root.index.meAvatar ?? ""
 
     property string jid: ""
     property string query: ""
@@ -24,8 +25,20 @@ Singleton {
     property var reply: null
     property var attachments: []
     property var members: []
+    property var editing: null
+    property var doomed: null
+    property string playing: ""
+    property string notice: ""
+    property string find: ""
+    property var hits: []
+    property int hit: -1
+    readonly property string hitKey: root.hit >= 0 && root.hit < root.hits.length ? root.hits[root.hit] : ""
+    property int unreadAt: 0
+    property string divider: ""
 
     signal compose
+    signal choose(var item)
+    signal seek(string key)
     signal textPaste
     signal unsent(string jid, string text)
     signal sent
@@ -44,8 +57,65 @@ Singleton {
 
     readonly property bool active: Qt.application.state === Qt.ApplicationActive
 
-    onActiveChanged: root.markRead()
+    onActiveChanged: {
+        root.markRead();
+        root.presence();
+    }
     onChatChanged: root.markRead()
+    onJidChanged: root.presence()
+    onFindChanged: root.search()
+
+    Timer {
+        interval: 60000
+        repeat: true
+        running: root.active
+        onTriggered: root.presence()
+    }
+
+    Timer {
+        id: noticeTimer
+        interval: 1800
+        onTriggered: root.notice = ""
+    }
+
+    function flash(text: string): void {
+        root.notice = text;
+        noticeTimer.restart();
+    }
+
+    function presence(): void {
+        Quickshell.execDetached(["system-manager", "whatsapp", "presence", root.active ? "on" : "off"].concat(root.active && root.jid ? [root.jid] : []));
+    }
+
+    function offline(): void {
+        Quickshell.execDetached(["system-manager", "whatsapp", "presence", "off"]);
+    }
+
+    property real typedAt: 0
+
+    Timer {
+        id: pause
+        interval: 5000
+        onTriggered: root.typing(false)
+    }
+
+    function typing(on: bool): void {
+        if (!root.jid)
+            return;
+        const now = Date.now();
+        if (on) {
+            pause.restart();
+            if (now - root.typedAt < 8000)
+                return;
+            root.typedAt = now;
+        } else {
+            pause.stop();
+            if (!root.typedAt)
+                return;
+            root.typedAt = 0;
+        }
+        Quickshell.execDetached(["system-manager", "whatsapp", "typing", root.jid, on ? "on" : "off"]);
+    }
     onShownChanged: if (!root.chat && root.shown.length)
         root.select(root.shown[0].jid)
 
@@ -75,8 +145,13 @@ Singleton {
             try {
                 const detail = JSON.parse(text());
                 if (detail.jid === root.jid) {
+                    const first = root.thread.count === 0;
                     root.members = detail.members ?? [];
                     root.sync(detail.messages ?? []);
+                    if (first)
+                        root.mark();
+                    if (root.find)
+                        root.search();
                 }
             } catch (e) {}
         }
@@ -101,7 +176,12 @@ Singleton {
             quoteText: m.quote ? m.quote.text : "",
             thumb: m.thumb ?? "",
             w: m.w ?? 0,
-            h: m.h ?? 0
+            h: m.h ?? 0,
+            secs: m.secs ?? 0,
+            wave: (m.wave ?? []).join(","),
+            from: m.from ?? "",
+            avatar: m.avatar ?? "",
+            reacts: JSON.stringify(m.reacts ?? [])
         };
         row.sig = JSON.stringify(row);
         return row;
@@ -128,12 +208,118 @@ Singleton {
     function select(jid: string): void {
         if (jid === root.jid)
             return;
+        root.typing(false);
         root.thread.clear();
         root.reply = null;
+        root.editing = null;
+        root.doomed = null;
         root.attachments = [];
         root.members = [];
+        root.find = "";
+        root.hits = [];
+        root.hit = -1;
+        root.divider = "";
+        root.playing = "";
+        root.unreadAt = root.chats.find(c => c.jid === jid)?.unread ?? 0;
         root.jid = jid;
         root.opened();
+    }
+
+    function mark(): void {
+        let left = root.unreadAt;
+        if (left <= 0)
+            return;
+        for (let i = root.thread.count - 1; i >= 0; i--) {
+            const row = root.thread.get(i);
+            if (row.me)
+                continue;
+            if (--left === 0) {
+                root.divider = row.key;
+                return;
+            }
+        }
+        if (root.thread.count)
+            root.divider = root.thread.get(0).key;
+    }
+
+    function search(): void {
+        const q = root.find.trim().toLowerCase();
+        const found = [];
+        if (q)
+            for (let i = root.thread.count - 1; i >= 0; i--) {
+                const row = root.thread.get(i);
+                if (!row.deleted && (row.text.toLowerCase().includes(q) || row.name.toLowerCase().includes(q)))
+                    found.push(row.key);
+            }
+        const was = root.hitKey;
+        root.hits = found;
+        const keep = found.indexOf(was);
+        root.hit = keep >= 0 ? keep : found.length ? 0 : -1;
+        if (keep < 0 && root.hitKey)
+            root.seek(root.hitKey);
+    }
+
+    function step(n: int): void {
+        if (!root.hits.length)
+            return;
+        root.hit = (root.hit + n + root.hits.length) % root.hits.length;
+        root.seek(root.hitKey);
+    }
+
+    function indexOf(key: string): int {
+        for (let i = root.thread.count - 1; i >= 0; i--)
+            if (root.thread.get(i).key === key)
+                return i;
+        return -1;
+    }
+
+    function act(args: var): void {
+        Quickshell.execDetached(["sh", "-c", 'out=$(system-manager whatsapp "$@" 2>&1) || notify-send -a WhatsApp "WhatsApp" "$out"', "sh"].concat(args));
+    }
+
+    function react(key: string, emoji: string): void {
+        root.act(["react", root.jid, key, emoji]);
+    }
+
+    function edit(m): void {
+        if (m.deleted || !m.me || m.kind !== "text" || Date.now() - m.ts > 20 * 60000)
+            return;
+        root.reply = null;
+        root.editing = {
+            key: m.key,
+            text: m.text
+        };
+        root.compose();
+    }
+
+    function lastEditable(): var {
+        for (let i = root.thread.count - 1; i >= 0; i--) {
+            const row = root.thread.get(i);
+            if (row.me && !row.deleted && row.kind === "text" && Date.now() - row.ts < 20 * 60000)
+                return row;
+            if (Date.now() - row.ts > 20 * 60000)
+                break;
+        }
+        return null;
+    }
+
+    function commitEdit(text: string): void {
+        const e = root.editing;
+        root.editing = null;
+        if (e && text.trim() && text.trim() !== e.text)
+            root.act(["edit", root.jid, e.key, text]);
+    }
+
+    function remove(): void {
+        const d = root.doomed;
+        root.doomed = null;
+        if (d)
+            root.act(["delete", root.jid, d.key]);
+    }
+
+    function copy(text: string): void {
+        Quickshell.clipboardText = text;
+        root.flash("Copied");
     }
 
     function markRead(): void {
@@ -156,6 +342,7 @@ Singleton {
     }
 
     function send(text: string): void {
+        root.typing(false);
         if (root.jid && text.trim())
             root.queue(["system-manager", "whatsapp", "send", root.jid, text], text);
     }
@@ -275,6 +462,44 @@ Singleton {
         return Qt.formatDateTime(day, "dd/MM/yy");
     }
 
+    function stampDay(ms: real): string {
+        const day = new Date(ms);
+        const now = new Date();
+        if (day.toDateString() === now.toDateString())
+            return "Today";
+        const yesterday = new Date(now);
+        yesterday.setDate(now.getDate() - 1);
+        if (day.toDateString() === yesterday.toDateString())
+            return "Yesterday";
+        return Qt.formatDateTime(day, day.getFullYear() === now.getFullYear() ? "dddd, d MMMM" : "dddd, d MMMM yyyy");
+    }
+
+    function seenLine(c): string {
+        if (!c)
+            return "";
+        if (c.typing)
+            return c.typing;
+        if (c.group) {
+            const names = root.members.map(m => m.name).sort((a, b) => a.localeCompare(b));
+            if (!names.length)
+                return "group";
+            const shown = names.slice(0, 4).concat(["You"]).join(", ");
+            return names.length > 4 ? `${names.length + 1} members: ${shown} and ${names.length - 4} more` : shown;
+        }
+        if (c.online)
+            return "online";
+        if (c.seen > 0) {
+            const at = Qt.formatDateTime(new Date(c.seen), "HH:mm");
+            const day = root.stampDay(c.seen);
+            return day === "Today" ? `last seen today at ${at}` : day === "Yesterday" ? `last seen yesterday at ${at}` : `last seen ${Qt.formatDateTime(new Date(c.seen), "d MMM")} at ${at}`;
+        }
+        return `+${c.jid.split("@")[0]}`;
+    }
+
+    function tick(status: string): string {
+        return status === "pending" ? "clock-3" : status === "failed" ? "circle-alert" : status === "sent" ? "check" : "check-check";
+    }
+
     function label(kind: string, text: string, name: string): string {
         const labels = {
             image: "Photo",
@@ -295,13 +520,13 @@ Singleton {
     function glyph(kind: string): string {
         return {
             image: "image",
-            sticker: "sentiment_satisfied",
-            video: "movie",
+            sticker: "smile",
+            video: "film",
             audio: "mic",
-            document: "description",
-            location: "location_on",
-            contact: "person",
-            poll: "ballot"
+            document: "file-text",
+            location: "map-pin",
+            contact: "user",
+            poll: "list-checks"
         }[kind] ?? "";
     }
 

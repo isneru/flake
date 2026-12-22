@@ -39,8 +39,52 @@ Item {
         headers = h;
     }
 
+    function dropSpot(x) {
+        let end = list.x;
+        for (let i = 0; i < win.tabs.count; i++) {
+            const item = list.itemAtIndex(i);
+            if (!item || item.chipWidth <= 0)
+                continue;
+            const left = list.x + item.x - list.contentX;
+            if (x < left + item.headWidth + item.chipWidth / 2)
+                return {
+                    index: i,
+                    x: left - 3
+                };
+            end = left + item.width - 3;
+        }
+        return {
+            index: win.tabs.count,
+            x: end
+        };
+    }
+
+    function prepareDrag(cell) {
+        ghost.title = cell.title;
+        ghost.icon = cell.icon;
+        ghost.width = Math.min(maxWidth, Math.max(minWidth * 1.6, cell.chipWidth));
+        ghost.grabToImage(result => {
+            ghost.grab = result;
+            ghost.Drag.imageSource = result.url;
+        });
+    }
+
+    function startDrag(uid, grabX) {
+        if (win.browser.dragUid !== "")
+            return;
+        win.browser.dragUid = uid;
+        if (win.previousUid !== uid && win.pages[win.previousUid])
+            win.select(win.previousUid);
+        ghost.Drag.hotSpot = Qt.point(Math.min(grabX, ghost.width - 8), ghost.height / 2);
+        ghost.Drag.active = true;
+    }
+
+    function groupLabel(name) {
+        return name === "claude" ? "Claude" : name;
+    }
+
     function headerWidth(name, collapsed) {
-        metrics.text = collapsed ? name + "  " + groupSize(name) : name;
+        metrics.text = collapsed ? groupLabel(name) + "  " + groupSize(name) : groupLabel(name);
         return Math.ceil(metrics.width) + 20;
     }
 
@@ -182,7 +226,6 @@ Item {
             required property bool loading
             required property bool pinned
             required property string group
-            required property string split
             required property bool audible
             required property bool muted
 
@@ -190,10 +233,14 @@ Item {
             readonly property var groupState: group ? strip.win.groups[group] : null
             readonly property bool collapsed: groupState ? groupState.collapsed : false
             readonly property bool leads: group !== "" && (index === 0 || strip.win.tabs.get(index - 1).group !== group)
+            readonly property bool claude: group === "claude"
+            readonly property bool trails: claude && (collapsed ? leads : index === strip.win.tabs.count - 1 || strip.win.tabs.get(index + 1).group !== group)
+            readonly property bool busy: claude && (strip.win.claudeBusy[uid] ?? 0) > 0
+            readonly property bool groupCurrent: claude && strip.win.currentIndex >= 0 && strip.win.tabs.get(strip.win.currentIndex).group === "claude"
             readonly property color groupColor: group ? Theme.groupColor(group) : "transparent"
             readonly property real headWidth: leads ? strip.headerWidth(group, collapsed) + 6 : 0
             readonly property real chipWidth: pinned ? strip.pinnedWidth : collapsed ? 0 : strip.tabWidth
-            readonly property var pairState: split !== "" ? strip.win.splits[split] : undefined
+            readonly property var pairState: strip.win.splitOf(uid) ?? undefined
             readonly property bool splitLeads: pairState !== undefined && pairState.left === uid
             readonly property bool splitTrails: pairState !== undefined && pairState.right === uid
             readonly property bool pairCurrent: pairState !== undefined && (pairState.left === strip.win.currentUid || pairState.right === strip.win.currentUid)
@@ -215,14 +262,20 @@ Item {
                 id: head
 
                 visible: cell.leads
-                width: cell.headWidth - 6
+                width: cell.headWidth - (cell.claude ? 2 : 6)
                 height: parent.height
                 radius: Theme.radius - 2
-                color: Theme.raw(cell.groupColor, headMouse.containsMouse ? 0.28 : 0.18)
+                topRightRadius: cell.claude && !cell.collapsed ? 2 : radius
+                bottomRightRadius: topRightRadius
+                color: {
+                    if (cell.claude)
+                        return Theme.raw(cell.baseColor, (cell.groupCurrent ? 0.4 : 0.22) + (headMouse.containsMouse ? 0.15 : 0));
+                    return Theme.raw(cell.groupColor, headMouse.containsMouse ? 0.28 : 0.18);
+                }
 
                 Text {
                     anchors.centerIn: parent
-                    text: cell.collapsed ? cell.group + "  " + strip.groupSize(cell.group) : cell.group
+                    text: cell.collapsed ? strip.groupLabel(cell.group) + "  " + strip.groupSize(cell.group) : strip.groupLabel(cell.group)
                     color: cell.groupColor
                     font.family: Theme.sans
                     font.pixelSize: Theme.sizeTiny
@@ -247,18 +300,20 @@ Item {
                 id: chip
 
                 x: cell.headWidth
-                width: cell.chipWidth + (cell.splitLeads ? 2 : 0)
+                width: cell.chipWidth + (cell.chipWidth > 0 && (cell.splitLeads || (cell.claude && !cell.trails)) ? 2 : 0)
                 height: parent.height
                 visible: width > 1
                 clip: true
                 radius: Theme.radius - 2
-                topRightRadius: cell.splitLeads ? 2 : radius
+                topRightRadius: cell.splitLeads || (cell.claude && !cell.trails) ? 2 : radius
                 bottomRightRadius: topRightRadius
-                topLeftRadius: cell.splitTrails ? 2 : radius
+                topLeftRadius: cell.splitTrails || cell.claude ? 2 : radius
                 bottomLeftRadius: topLeftRadius
                 color: {
                     if (cell.current)
                         return cell.activeColor;
+                    if (cell.claude)
+                        return Theme.raw(cell.baseColor, (cell.groupCurrent ? 0.4 : 0.22) + (chipHover.hovered ? 0.15 : 0));
                     if (cell.pairState !== undefined)
                         return Theme.raw(cell.baseColor, (cell.pairCurrent ? 0.4 : 0.22) + (chipHover.hovered ? 0.15 : 0));
                     return Theme.raw(cell.baseColor, chipHover.hovered ? 0.4 : 0);
@@ -275,7 +330,7 @@ Item {
                 }
 
                 Item {
-                    visible: cell.group !== ""
+                    visible: cell.group !== "" && !cell.claude
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
@@ -285,6 +340,46 @@ Item {
 
                     Rectangle {
                         y: parent.height - chip.height
+                        width: chip.width
+                        height: chip.height
+                        topLeftRadius: chip.topLeftRadius
+                        topRightRadius: chip.topRightRadius
+                        bottomLeftRadius: chip.bottomLeftRadius
+                        bottomRightRadius: chip.bottomRightRadius
+                        color: cell.groupColor
+                    }
+                }
+
+                Item {
+                    id: sweep
+
+                    visible: opacity > 0
+                    opacity: cell.busy ? 1 : 0
+                    anchors.bottom: parent.bottom
+                    width: Math.round(chip.width * 0.35)
+                    height: 2
+                    clip: true
+
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: Motion.glide
+                            easing.type: Motion.curve
+                        }
+                    }
+
+                    NumberAnimation on x {
+                        running: cell.busy
+                        alwaysRunToEnd: true
+                        loops: Animation.Infinite
+                        from: -sweep.width
+                        to: chip.width
+                        duration: 900
+                        easing.type: Easing.InOutSine
+                    }
+
+                    Rectangle {
+                        x: -sweep.x
+                        y: sweep.height - chip.height
                         width: chip.width
                         height: chip.height
                         topLeftRadius: chip.topLeftRadius
@@ -373,7 +468,7 @@ Item {
                     anchors.rightMargin: close.visible ? 2 : 10
                     anchors.verticalCenter: parent.verticalCenter
                     width: text ? implicitWidth : 0
-                    text: cell.muted ? "muted" : cell.audible ? "audio" : ""
+                    text: cell.muted ? "Muted" : cell.audible ? "Audio" : ""
                     color: cell.muted ? Theme.fgMuted : Theme.accent
                     font.family: Theme.sans
                     font.pixelSize: Theme.sizeTiny
@@ -421,8 +516,10 @@ Item {
                         pressX = mouse.x;
                         if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.ControlModifier))
                             strip.win.splitWith(cell.uid);
-                        else if (mouse.button === Qt.LeftButton)
+                        else if (mouse.button === Qt.LeftButton) {
                             strip.win.select(cell.uid);
+                            strip.prepareDrag(cell);
+                        }
                     }
                     onClicked: mouse => {
                         if (mouse.button === Qt.MiddleButton)
@@ -431,6 +528,11 @@ Item {
                     onPositionChanged: mouse => {
                         if (!pressed || !(mouse.buttons & Qt.LeftButton))
                             return;
+                        const y = mapToItem(strip, mouse.x, mouse.y).y;
+                        if (y < -12 || y > strip.height + 12) {
+                            strip.startDrag(cell.uid, pressX);
+                            return;
+                        }
                         const dx = mouse.x - pressX;
                         if (Math.abs(dx) < (chip.width + 4) * 0.6)
                             return;
@@ -438,6 +540,62 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    Rectangle {
+        readonly property var hint: strip.win.dropTarget && strip.win.dropTarget.kind === "strip" ? strip.win.dropTarget : null
+
+        visible: hint !== null
+        x: hint ? hint.x : 0
+        y: Theme.inset
+        width: 2
+        height: strip.chipHeight
+        color: Theme.accent
+    }
+
+    Rectangle {
+        id: ghost
+
+        property string title: ""
+        property string icon: ""
+        property var grab: null
+
+        x: -width - 100
+        height: strip.chipHeight
+        radius: Theme.radius - 2
+        color: Theme.dark ? Qt.tint(Theme.bgAlt, Theme.raw(Theme.accent, 0.12)) : Theme.bg
+        border.width: 1
+        border.color: Theme.edge
+        Drag.dragType: Drag.Automatic
+        Drag.supportedActions: Qt.MoveAction
+        Drag.mimeData: ({
+                "application/x-vela-tab": strip.win.browser.dragUid
+            })
+        Drag.onDragFinished: strip.win.browser.finishTabDrag()
+
+        Image {
+            id: ghostIcon
+            x: 10
+            anchors.verticalCenter: parent.verticalCenter
+            width: 16
+            height: 16
+            source: ghost.icon
+            sourceSize: Qt.size(32, 32)
+            visible: status === Image.Ready
+        }
+
+        Text {
+            anchors.left: ghostIcon.right
+            anchors.leftMargin: 8
+            anchors.right: parent.right
+            anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            text: ghost.title
+            elide: Text.ElideRight
+            color: Theme.accent
+            font.family: Theme.sans
+            font.pixelSize: Theme.sizeSmall
         }
     }
 
@@ -456,7 +614,7 @@ Item {
         Text {
             id: privateText
             anchors.centerIn: parent
-            text: "private"
+            text: "Private"
             color: Theme.info
             font.family: Theme.sans
             font.pixelSize: Theme.sizeTiny

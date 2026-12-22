@@ -37,7 +37,17 @@ Rectangle {
 
     readonly property double shownEnd: root.allDay ? Cal.addDays(root.t, -1) : root.t
 
-    color: Theme.bg
+    radius: Style.r(14)
+    color: Style.card
+
+    Rectangle {
+        z: 100
+        anchors.fill: parent
+        radius: parent.radius
+        color: "transparent"
+        border.width: 1
+        border.color: Theme.border
+    }
 
     onSourceChanged: if (root.source)
         root.load()
@@ -187,12 +197,6 @@ Rectangle {
         });
     }
 
-    Rectangle {
-        width: 1
-        height: parent.height
-        color: Theme.border
-    }
-
     Flickable {
         anchors.fill: parent
         anchors.leftMargin: 1
@@ -221,7 +225,7 @@ Rectangle {
                 }
 
                 IconButton {
-                    glyph: "close"
+                    glyph: "x"
                     onActivated: Cal.editing = null
                 }
             }
@@ -266,7 +270,8 @@ Rectangle {
 
                             width: pickLabel.implicitWidth + 30
                             height: 28
-                            color: pick.on ? Theme.alpha(pick.tint, 0.22) : (pickHover.hovered ? Style.surfaceHover : Style.surface)
+                            radius: Style.r(9)
+                            color: pick.on ? Theme.alpha(pick.tint, 0.22) : (pickHover.hovered ? Theme.bgAlt : Style.well)
 
                             HoverHandler {
                                 id: pickHover
@@ -337,9 +342,8 @@ Rectangle {
 
                             width: 24
                             height: 24
-                            color: swatch.on || swatchHover.hovered ? Style.surfaceHover : "transparent"
-                            border.width: swatch.on ? 1 : 0
-                            border.color: swatch.tint
+                            radius: Style.r(9)
+                            color: swatch.on ? Style.picked : swatchHover.hovered ? Style.hover : Style.clear
 
                             HoverHandler {
                                 id: swatchHover
@@ -368,7 +372,7 @@ Rectangle {
             TextButton {
                 visible: !root.note
                 text: "All day"
-                glyph: root.allDay ? "check_box" : "check_box_outline_blank"
+                glyph: root.allDay ? "square-check" : "square"
                 tint: root.allDay ? Theme.accent : Style.dim
                 onActivated: if (root.editable)
                     root.setAllDay(!root.allDay)
@@ -413,7 +417,8 @@ Rectangle {
                 Rectangle {
                     width: parent.width
                     height: 32
-                    color: root.menu ? Style.surfaceActive : (repeatHover.hovered && root.editable ? Style.surfaceHover : Style.surface)
+                    radius: Style.r(9)
+                    color: root.menu ? Style.picked : (repeatHover.hovered && root.editable ? Theme.bgAlt : Style.well)
 
                     HoverHandler {
                         id: repeatHover
@@ -444,7 +449,7 @@ Rectangle {
                         anchors.right: parent.right
                         anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.menu ? "expand_less" : "expand_more"
+                        text: root.menu ? "chevron-up" : "chevron-down"
                         size: 18
                         color: Style.muted
                     }
@@ -464,7 +469,8 @@ Rectangle {
 
                             width: parent.width
                             height: 30
-                            color: optionHover.hovered ? Style.surfaceHover : Theme.alpha(Theme.bgAlt, 0.3)
+                            radius: Style.r(9)
+                            color: optionHover.hovered ? Theme.bgAlt : Theme.alpha(Theme.bgAlt, 0.3)
 
                             HoverHandler {
                                 id: optionHover
@@ -710,7 +716,8 @@ Rectangle {
                 Rectangle {
                     width: parent.width
                     height: 150
-                    color: notes.activeFocus ? Style.surfaceActive : Style.surface
+                    radius: Style.r(9)
+                    color: notes.activeFocus ? Style.picked : Style.well
 
                     Flickable {
                         id: notesFlick
@@ -758,21 +765,21 @@ Rectangle {
                 TextButton {
                     visible: root.source && !!root.source.meetLink
                     text: "Join"
-                    glyph: "videocam"
+                    glyph: "video"
                     onActivated: Quickshell.execDetached(["xdg-open", root.source.meetLink])
                 }
 
                 TextButton {
                     visible: root.note
                     text: "Open note"
-                    glyph: "description"
+                    glyph: "file-text"
                     onActivated: Quickshell.execDetached(["kitty", "-e", "nvim", root.source.file])
                 }
 
                 TextButton {
                     visible: root.source && !!root.source.link
                     text: "Google"
-                    glyph: "open_in_new"
+                    glyph: "external-link"
                     onActivated: Quickshell.execDetached(["xdg-open", root.source.link])
                 }
             }
@@ -786,7 +793,7 @@ Rectangle {
                 TextButton {
                     visible: !root.fresh
                     text: root.note ? "Mark done" : "Delete"
-                    glyph: root.note ? "task_alt" : "delete"
+                    glyph: root.note ? "circle-check" : "trash-2"
                     tint: root.note ? Theme.success : Theme.error
                     onActivated: {
                         if (root.series)
@@ -823,7 +830,7 @@ Rectangle {
             width: parent.width - 48
             height: askColumn.implicitHeight + 32
             color: Theme.bgAlt
-            border.color: Theme.border
+            border.color: Theme.edge
             border.width: 1
 
             TapHandler {}

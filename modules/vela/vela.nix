@@ -56,6 +56,7 @@ let
           --set VELA_READABILITY ${readability} \
           --set QT_QPA_PLATFORMTHEME xdgdesktopportal \
           --set QT_QUICK_CONTROLS_STYLE Fusion \
+          --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath [ pkgs.pipewire ]} \
           --prefix PATH : ${
             pkgs.lib.makeBinPath [
               pkgs.libnotify

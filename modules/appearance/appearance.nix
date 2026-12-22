@@ -27,16 +27,24 @@ let
       mkdir -p $out/share/fonts/truetype
       for font in ${
         pkgs.fetchzip {
-          url = "https://typographic.systems/download/ObelMono-1.003-ttf.zip";
-          hash = "sha256-gnl9MJwYCmQ/BTWbzKuVDTR0+pzDg6I01TVhCJtic8w=";
+          url = "https://typographic.systems/download/ObelMono-1.004-ttf.zip";
+          hash = "sha256-9rnpFs9QKpBF9BpItYAEoGqXSlTSBOGx/w3Co3zT9yg=";
         }
       }/static/*.ttf; do
         nerd-font-patcher --complete --mono --careful --quiet --no-progressbars \
           --outputdir $out/share/fonts/truetype "$font"
       done
     '';
+  lucide-term =
+    pkgs:
+    pkgs.runCommand "lucide-term"
+      { nativeBuildInputs = [ (pkgs.python3.withPackages (p: [ p.fonttools ])) ]; }
+      ''
+        python3 ${../../scripts/appearance/lucide_term.py} ${pkgs.lucide}/share/fonts/truetype/Lucide.ttf $out
+      '';
 in
 {
+  flake.lib.lucide-term = lucide-term;
   flake.lib.obel-mono = obel-mono;
   flake.lib.outfit = outfit;
 
@@ -58,6 +66,7 @@ in
         nerd-fonts.martian-mono
         nerd-fonts.victor-mono
         # keep-sorted end
+        (lucide-term pkgs)
         (obel-mono pkgs)
         (outfit pkgs)
       ];

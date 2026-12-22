@@ -11,7 +11,8 @@ Singleton {
     readonly property string monoFamily: Theme.themeMono
 
     readonly property int base: Theme.themeSizeSmall
-    readonly property int title: Math.round(base * 1.2)
+    readonly property int display: Math.round(base * 2)
+    readonly property int title: Math.round(base * 1.3)
     readonly property int row: base
     readonly property int body: Math.round(base * 0.875)
     readonly property int small: Math.round(base * 0.8125)
@@ -27,6 +28,14 @@ Singleton {
     readonly property color surfaceActive: Theme.alpha(Theme.accent, 0.2)
     readonly property color onAccent: Theme.bg
 
+    readonly property color chrome: Theme.alpha(Theme.bgDim, solid ? 1 : 0.8)
+    readonly property color card: Theme.bg
+    readonly property color picked: Qt.tint(Theme.bgAlt, Theme.alpha(Theme.accent, 0.12))
+    readonly property color well: Theme.alpha(Theme.bgAlt, 0.7)
+    readonly property color hover: Theme.alpha(Theme.bgAlt, 0.6)
+    readonly property color clear: Theme.alpha(Theme.bgAlt, 0)
+    readonly property int inset: 8
+
     property bool solid: false
     readonly property color sidebar: Theme.alpha(Theme.bgDim, solid ? 1 : 0.80)
 
@@ -38,6 +47,6 @@ Singleton {
     }
 
     function r(n: int): int {
-        return 0;
+        return n;
     }
 }

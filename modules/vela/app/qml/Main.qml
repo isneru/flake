@@ -15,6 +15,9 @@ QtObject {
     property var downloadSeen: ({})
     property int downloadSeq: 0
     property var notifications: ({})
+    property string dragUid: ""
+    property var dragOver: null
+    property var dropPlan: null
 
     property ListModel downloads: ListModel {}
 
@@ -24,6 +27,16 @@ QtObject {
 
     property Component devtoolsComponent: Component {
         DevTools {}
+    }
+
+    property Component pageComponent: Component {
+        Page {}
+    }
+
+    function createPage(host, props) {
+        const page = pageComponent.createObject(host, props);
+        page.changed.connect(() => page.win.syncTab(page));
+        return page;
     }
 
     function newWindow(opts) {
@@ -36,10 +49,58 @@ QtObject {
         lastWindow = w;
         if (opts.state)
             w.restore(opts.state);
+        if (opts.page)
+            w.insertPage(opts.page, {});
         if (w.tabs.count === 0)
             w.openTab(opts.url || "", {});
         w.requestActivate();
         return w;
+    }
+
+    function windowOf(uid) {
+        for (const w of windows)
+            if (w.pages[uid])
+                return w;
+        return null;
+    }
+
+    function finishTabDrag() {
+        const uid = dragUid;
+        const plan = dropPlan;
+        const over = dragOver;
+        dragUid = "";
+        dropPlan = null;
+        dragOver = null;
+        const from = windowOf(uid);
+        if (!from)
+            return;
+        if (plan) {
+            if (plan.hint)
+                dropTab(from, uid, plan.win, plan.hint);
+            return;
+        }
+        if (!over && from.tabs.count > 1)
+            newWindow({
+                page: from.detach(uid, {}),
+                private: from.isPrivate
+            });
+    }
+
+    function dropTab(from, uid, to, hint) {
+        if (to !== from) {
+            to.insertPage(from.detach(uid, {}), {
+                background: true,
+                related: true,
+                index: hint.kind === "strip" ? hint.index : undefined
+            });
+            if (from.tabs.count === 0)
+                from.close();
+            to.requestActivate();
+        }
+        if (hint.kind === "strip")
+            to.placeTab(uid, hint.index);
+        else
+            to.splitDrop(uid, hint.side);
     }
 
     function windowClosed(w) {
@@ -145,7 +206,7 @@ QtObject {
 
     function undo(win) {
         if (!closedTabs.length) {
-            win.message("warning", "nothing to undo");
+            win.message("warning", "Nothing to undo");
             return;
         }
         const e = closedTabs[closedTabs.length - 1];
@@ -193,7 +254,7 @@ QtObject {
             }
         }
         if (!found) {
-            from.message("error", "no tab matches " + text);
+            from.message("error", "No tab matches " + text);
             return;
         }
         found[0].select(found[1]);
@@ -278,6 +339,7 @@ QtObject {
                 received: 0,
                 total: d.totalBytes,
                 state: 1,
+                reason: "",
                 url: d.url.toString()
             });
             downloadTick.start();
@@ -288,7 +350,7 @@ QtObject {
         }
         w.ask({
             kind: "path",
-            title: "save download",
+            title: "Save download",
             text: d.url.toString().length > 120 ? d.url.toString().slice(0, 119) + "…" : d.url.toString(),
             value: dir.replace(Sys.home, "~") + "/" + name,
             accept: v => start(v.trim() || dir + "/" + name),
@@ -334,12 +396,10 @@ QtObject {
                 finished: 0
             };
             const speed = now > prev.at ? Math.max(0, (d.receivedBytes - prev.bytes) * 1000 / (now - prev.at)) : 0;
-            if (state !== row.state && state === 2)
+            if (state !== row.state && (state === 2 || state === 3))
                 prev.finished = now;
             if (state !== row.state && state === 4)
-                lastWindowMessage("error", "download failed: " + row.name + " (" + d.interruptReasonString + ")");
-            if (state !== row.state && state === 2)
-                lastWindowMessage("info", "downloaded " + row.path);
+                downloads.setProperty(i, "reason", d.interruptReasonString);
             downloadSeen[row.key] = {
                 at: now,
                 bytes: d.receivedBytes,
@@ -359,7 +419,7 @@ QtObject {
                     speed: state === 1 ? Math.round(speed) : 0,
                     eta: state === 1 && speed > 0 && d.totalBytes > 0 ? Math.round((d.totalBytes - d.receivedBytes) / speed) : null
                 });
-            if (state >= 2 && now - (prev.finished || now) > 10000 && state === 2)
+            if ((state === 2 || state === 3) && now - (prev.finished || now) > (state === 2 ? 10000 : 3000))
                 removeDownload(row.key);
         }
         Bridge.downloads(published);
@@ -369,7 +429,7 @@ QtObject {
 
     function hasFinished() {
         for (let i = 0; i < downloads.count; i++)
-            if (downloads.get(i).state === 2)
+            if (downloads.get(i).state === 2 || downloads.get(i).state === 3)
                 return true;
         return false;
     }
@@ -510,8 +570,16 @@ QtObject {
                 ok(true);
                 return;
             case "cdp":
-                claudeFind(msg.tab).page.claudeCall(msg.method, msg.params, ok, fail);
-                return;
+                {
+                    const found = claudeFind(msg.tab);
+                    found.win.claudeMark(msg.tab, 1);
+                    const done = reply => v => {
+                        found.win.claudeMark(msg.tab, -1);
+                        reply(v);
+                    };
+                    found.page.claudeCall(msg.method, msg.params, done(ok), done(fail));
+                    return;
+                }
             case "console":
                 ok(claudeFind(msg.tab).page.claudeMessages(!!msg.clear));
                 return;

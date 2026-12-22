@@ -13,8 +13,6 @@
 
 (vertico-mode 1)
 (marginalia-mode 1)
-(nerd-icons-completion-mode 1)
-(add-hook 'marginalia-mode-hook #'nerd-icons-completion-marginalia-setup)
 
 (require 'consult)
 (setq consult-narrow-key "<"
@@ -84,5 +82,67 @@
 (defun neru-markdown-capf ()
   (add-hook 'completion-at-point-functions #'cape-tex nil t))
 (add-hook 'markdown-mode-hook #'neru-markdown-capf)
+
+(require 'yasnippet)
+(require 'yasnippet-capf)
+(setq yas-snippet-dirs nil
+      yas-prompt-functions '(yas-no-prompt))
+(keymap-unset yas-minor-mode-map "TAB" t)
+(keymap-unset yas-minor-mode-map "<tab>" t)
+
+(defvar neru-snippet-modes
+  '(("javascript" js-ts-mode js-mode) ("typescript" typescript-ts-mode) ("typescriptreact" tsx-ts-mode)
+    ("html" html-ts-mode html-mode) ("css" css-ts-mode css-mode) ("scss" scss-mode)
+    ("vue" neru-vue-mode) ("svelte" svelte-mode) ("astro" astro-ts-mode)
+    ("python" python-ts-mode python-mode) ("lua" lua-ts-mode) ("go" go-ts-mode) ("rust" rust-ts-mode)
+    ("c" c-ts-mode) ("cpp" c++-ts-mode) ("java" java-ts-mode) ("sh" bash-ts-mode sh-mode)
+    ("markdown" markdown-mode) ("tex" LaTeX-mode) ("nix" nix-ts-mode) ("yaml" yaml-ts-mode)
+    ("json" json-ts-mode)))
+
+(defvar neru-snippet-index nil)
+(defvar neru-snippet-loaded nil)
+
+(defun neru-snippet-index ()
+  (or neru-snippet-index
+      (setq neru-snippet-index
+            (let ((root (bound-and-true-p neru-nix-friendly-snippets))
+                  (index (make-hash-table)))
+              (when root
+                (let ((package (with-temp-buffer
+                                 (insert-file-contents (expand-file-name "package.json" root))
+                                 (json-parse-buffer :object-type 'alist :array-type 'list))))
+                  (dolist (entry (alist-get 'snippets (alist-get 'contributes package)))
+                    (dolist (language (ensure-list (alist-get 'language entry)))
+                      (dolist (mode (cdr (assoc language neru-snippet-modes)))
+                        (push (expand-file-name (alist-get 'path entry) root) (gethash mode index)))))))
+              index))))
+
+(defun neru-snippet-body (body)
+  (let ((text (if (stringp body) body (mapconcat #'identity body "\n"))))
+    (setq text (replace-regexp-in-string "`" "\\`" text t t))
+    (setq text (replace-regexp-in-string "\\${\\([0-9]+\\)|\\([^,|]*\\)[^|]*|}" "${\\1:\\2}" text))
+    (setq text (replace-regexp-in-string "\\${TM_FILENAME_BASE}\\|\\$TM_FILENAME_BASE"
+                                         "`(file-name-base (or buffer-file-name \"\"))`" text t t))
+    (replace-regexp-in-string "\\${TM_FILENAME}\\|\\$TM_FILENAME\\b"
+                              "`(file-name-nondirectory (or buffer-file-name \"\"))`" text t t)))
+
+(defun neru-snippet-read (file mode)
+  (let ((data (with-temp-buffer
+                (insert-file-contents file)
+                (json-parse-buffer :object-type 'alist :array-type 'list)))
+        templates)
+    (pcase-dolist (`(,name . ,snippet) data)
+      (let ((body (neru-snippet-body (alist-get 'body snippet))))
+        (dolist (key (ensure-list (alist-get 'prefix snippet)))
+          (push (list key body (format "%s" name) nil nil nil nil nil (format "%s:%s:%s" file name key))
+                templates))))
+    (yas-define-snippets mode templates)))
+
+(defun neru-snippet-load ()
+  (maphash (lambda (mode files)
+             (when (and (derived-mode-p mode) (not (memq mode neru-snippet-loaded)))
+               (push mode neru-snippet-loaded)
+               (dolist (file files) (neru-snippet-read file mode))))
+           (neru-snippet-index)))
 
 (provide 'neru-completion)

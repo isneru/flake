@@ -20,7 +20,6 @@ Singleton {
     property int head: -1
     property string screen: ""
     property double movedAt: 0
-    property int moveDir: 0
 
     property string calc: ""
     property string calcFor: ""
@@ -29,10 +28,12 @@ Singleton {
 
     readonly property var level: stack.length ? stack[stack.length - 1] : ({ key: "root", title: "menu" })
     readonly property string q: query.trim().toLowerCase()
-    readonly property bool grid: (levelGroup?.grid ?? []).includes(level.key) && q === ""
+    readonly property bool grid: (levelGroup?.grid ?? []).includes(level.key) && q === "" && !(items.length === 1 && items[0].info)
     readonly property var levelGroup: PaletteSources.of(level.key)
     readonly property int cardWidth: levelGroup?.width?.[level.key] ?? 760
     readonly property string visual: levelGroup?.visual?.[level.key] ?? ""
+    readonly property bool visualTop: level.key === "music"
+    readonly property string placeholder: password ? "" : scopeInfo ? scopeInfo.placeholder : (PaletteSources.handles(level.key) ? PaletteSources.placeholder(level) : "") || (stack.length > 1 ? "filter " + level.title : "search")
     readonly property bool drawn: (levelGroup?.drawn ?? []).includes(level.key)
     readonly property int cols: drawn ? (levelGroup?.cols?.[level.key] ?? 1) : 1
     readonly property bool password: level.key === "password"
@@ -52,7 +53,9 @@ Singleton {
         ["displays", "displays", ["monitor", "screen", "resolution"]],
         ["net", "network tools", ["dns", "ip", "firewall"]],
         ["music", "music", ["youtube music", "song", "radio", "mix", "listen", "spotify", "media", "player"]],
-        ["record", "record the screen", ["rec", "capture", "video"]],
+        ["capture", "capture", ["ocr", "read text", "colour picker", "color picker", "pick a colour", "eyedropper", "screenshot"]],
+        ["record", "record the screen", ["rec", "video", "stop recording"]],
+        ["replay", "clip the last seconds", ["clip", "replay", "instant replay", "save a clip"]],
         ["share", "share files", ["send", "shelf", "localsend", "phone", "transfer", "drag", "files"]],
         ["send", "send with localsend", ["share", "phone", "transfer"]],
         ["shelf", "files shelf", ["drag", "files"]],
@@ -66,17 +69,16 @@ Singleton {
     ]
 
     readonly property var scopes: [
-        { sigil: ">", key: "commands", title: "commands", hint: "filter commands" },
-        { sigil: ":", key: "shell", title: "shell", hint: "command line" },
+        { sigil: ">", key: "commands", title: "commands", placeholder: "filter commands" },
+        { sigil: ":", key: "shell", title: "shell", placeholder: "command line" },
         { sigil: "=", menu: "calc", title: "calculator" },
-        { sigil: "?", key: "web", title: "web", hint: "search the web" },
+        { sigil: "?", key: "web", title: "web", placeholder: "search the web" },
         { sigil: "@", menu: "windows", title: "windows" }
     ]
     readonly property var scopeInfo: root.scopes.find(s => s.key === root.scope) ?? null
 
     function shellRows(line) {
         const l = line.toLowerCase();
-        const term = "[Shift+Enter] in a terminal";
         const exact = root.scripts.filter(s => l === s.name || l.startsWith(s.name + " "));
         const found = exact.length ? exact.map(s => ({ s: s, m: null }))
             : !l ? root.scripts.map(s => ({ s: s, m: null }))
@@ -85,10 +87,10 @@ Singleton {
             const cmd = exact.length ? s.name + line.slice(s.name.length) : s.name;
             const done = l.startsWith(s.name + " ");
             return { key: "sh:system-manager " + cmd, label: cmd, text: cmd, idx: m?.idx ?? [], detail: s.desc, cat: "script",
-                complete: done ? "" : s.name + " ", hint: term + (done ? "" : "   [Right] add arguments") };
+                complete: done ? "" : s.name + " " };
         });
         if (line)
-            rows.push({ key: "sh:" + line, label: "run " + Menu.name(line), text: "run " + Menu.name(line), cat: "shell", hint: term });
+            rows.push({ key: "sh:" + line, label: "run " + Menu.name(line), text: "run " + Menu.name(line), cat: "shell" });
         return rows;
     }
 
@@ -102,7 +104,7 @@ Singleton {
         default: return PaletteSources.rows(root.level);
         }
         return root.menuRows()
-            .concat(...["control", "monitor", "power", "fans", "theme", "wall", "apps"].map(k => PaletteSources.of(k).rootRows()));
+            .concat(...["control", "monitor", "rebuild", "power", "fans", "theme", "wall", "apps"].map(k => PaletteSources.of(k).rootRows()));
     }
 
     readonly property var sep: /[\s:\-_.(\/\["\u2068]/
@@ -254,44 +256,9 @@ Singleton {
     }
     readonly property var controls: root.header.filter(c => c.type !== "text")
 
-    function itemHints(it) {
-        const parts = [];
-        if (!it || it.info)
-            return parts;
-        if (it.hint)
-            parts.push(it.hint);
-        else if (it.cat === "app")
-            parts.push("[Shift+Enter] new window");
-        if (it.flip)
-            parts.push(`[Ctrl+Enter] turn ${it.label} ${it.on ? "off" : "on"}`);
-        return parts;
-    }
-
-    readonly property string hints: {
-        const parts = [];
-        if (root.level.key === "root" && !root.scope && root.q === "")
-            parts.push(...root.scopes.map(s => `[${s.sigil}] ${s.title}`));
-        if (root.head >= 0) {
-            if (root.controls[root.head]?.type === "seg")
-                parts.push("[Left/Right] change");
-            else if (root.controls[root.head]?.type === "btn")
-                parts.push("[Left/Right] move", "[Enter] " + root.controls[root.head].label);
-        } else if (!root.password && root.level.key !== "input") {
-            parts.push(...root.itemHints(root.current));
-        }
-        if (root.controls.length && root.head < 0 && root.sel < (root.grid ? 3 : 1))
-            parts.push("[Up] " + (root.level.key === "music" ? "player controls" : root.level.title + " settings"));
-        return parts.join("   ");
-    }
-    readonly property bool hasHints: (root.level.key === "root" && !root.scope) || root.controls.length > 0 || root.items.some(i => root.itemHints(i).length > 0)
-    readonly property var hintParts: root.hints === "" ? [] : root.hints.split(/\s{3}(?=\[)/).map(p => {
-        const m = /^\[([^\]]+)\]\s*(.*)$/.exec(p);
-        return m ? { key: m[1], label: m[2] } : { key: "", label: p };
-    })
-
     readonly property string emptyText: root.password || root.level.key === "input" || (root.visual && root.q === "") ? ""
         : root.level.key === "root" && root.scope === "web" ? "type what to search for"
-        : PaletteSources.handles(root.level.key) ? (PaletteSources.emptyText(root.level) || "nothing here") : "no match"
+        : PaletteSources.handles(root.level.key) ? (PaletteSources.emptyText(root.level) ?? "nothing here") : "no match"
 
     readonly property string backdrop: root.current?.kind === "wall" ? root.current.path : ""
 
@@ -391,7 +358,6 @@ Singleton {
         PaletteSources.show();
         scriptsProc.running = true;
         settle.stop();
-        root.moveDir = 0;
         root.movedAt = Date.now();
         root.stack = [{ key: "root", title: "menu" }];
         root.pointer = Qt.point(-1, -1);
@@ -403,8 +369,7 @@ Singleton {
         root.open = true;
         if (key && key !== "root") {
             const m = root.menus.find(x => x[0] === key);
-            root.push({ key: key, title: m ? m[1] : ({ bt: "bluetooth", night: "night light", monitor: "system monitor", wifiqr: "wifi qr code" })[key] ?? key });
-            root.moveDir = 0;
+            root.push({ key: key, title: m ? m[1] : ({ bt: "bluetooth", night: "night light", monitor: "system monitor", rebuild: "switch", wifiqr: "wifi qr code" })[key] ?? key });
         }
     }
 
@@ -421,7 +386,6 @@ Singleton {
 
     function push(lv) {
         root.trail = root.trail.concat([{ query: root.query, scope: root.scope, key: root.current?.key ?? root.selKey, sel: root.sel }]);
-        root.moveDir = 1;
         root.movedAt = Date.now();
         root.stack = root.stack.concat([lv]);
         root.armed = "";
@@ -462,7 +426,6 @@ Singleton {
         PaletteSources.leave(root.level);
         const prev = root.trail[root.trail.length - 1] ?? { query: "", scope: "", key: "", sel: 0 };
         root.trail = root.trail.slice(0, -1);
-        root.moveDir = -1;
         root.movedAt = Date.now();
         root.stack = root.stack.slice(0, -1);
         root.scope = prev.scope ?? "";

@@ -88,7 +88,7 @@ Item {
                         required property var modelData
                         width: notes.width
                         height: 28
-                        color: rowHover.hovered ? Style.surfaceHover : "transparent"
+                        color: rowHover.hovered ? Style.hover : Style.clear
 
                         HoverHandler {
                             id: rowHover
@@ -103,7 +103,7 @@ Item {
                         Icon {
                             x: 6
                             anchors.verticalCenter: parent.verticalCenter
-                            text: row.modelData.when ? (row.modelData.path.endsWith(".md") ? "description" : "public") : "menu_book"
+                            text: row.modelData.when ? (row.modelData.path.endsWith(".md") ? "file-text" : "globe") : "book-open"
                             size: 15
                             color: Style.muted
                         }

@@ -40,7 +40,7 @@ Item {
         const e = Agenda.ongoing ?? Agenda.nextEvent;
         if (!e)
             return "";
-        const where = e.location ? ` @ ${e.location}` : "";
+        const where = e.location && !e.title.includes(e.location) ? ` @ ${e.location}` : "";
         if (Agenda.ongoing)
             return `${e.title}${where} (until ${Agenda.hhmm(e.end)})`;
         if (Agenda.sameDay(new Date(e.start), new Date(Agenda.now)))
@@ -193,7 +193,7 @@ Item {
             batteryTime: root.batteryTime()
             eventLabel: Agenda.ongoing ? "now" : "next"
             event: root.agenda()
-            track: BareState.mediaPlayer?.trackTitle ?? ""
+            track: BareState.bareTitle(BareState.mediaPlayer?.trackTitle ?? "", BareState.mediaPlayer?.trackArtist ?? "")
             artist: BareState.mediaPlayer?.trackArtist ?? ""
             artUrl: BareState.mediaPlayer?.trackArtUrl ?? ""
             playing: BareState.mediaPlayer?.isPlaying ?? false
@@ -201,13 +201,18 @@ Item {
 
             bg: Theme.bg
             bgDim: Theme.bgDim
-            borderColor: Theme.border
+            bgAlt: Theme.bgAlt
+            fgDim: Theme.fgDim
+            borderColor: Theme.edge
             fg: Theme.fg
             fgMuted: Theme.fgMuted
             accent: Theme.accent
             red: Theme.ansiRed
             green: Theme.ansiGreen
             yellow: Theme.ansiYellow
+            cyan: Theme.ansiCyan
+            blue: Theme.ansiBlue
+            magenta: Theme.ansiMagenta
             mono: Theme.themeMono
             size: Theme.themeSize
             small: Mode.barFont

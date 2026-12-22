@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 DIR="${XDG_VIDEOS_DIR:-$HOME/media/videos}"
 mkdir -p "$DIR"
+last="${XDG_RUNTIME_DIR:-/tmp}/recording-path"
 
 qs() { quickshell ipc call "$@" >/dev/null 2>&1 || true; }
 
 if pgrep -x wf-recorder >/dev/null; then
   pkill -x wf-recorder
   qs recording stop
-  notify-send -e "Recording stopped" -a "Recorder"
+  if [[ -s $last ]]; then
+    qs recording saved "$(<"$last")"
+  fi
   exit 0
 fi
 
@@ -42,6 +45,7 @@ mic)
   ;;
 esac
 
+printf '%s' "$file" >"$last"
 qs recording start
 wf-recorder "${args[@]}" >/dev/null 2>&1 &
 disown

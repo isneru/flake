@@ -10,6 +10,8 @@ import java.io.File
 
 data class Entry(val title: String, val url: String, val kind: String)
 
+data class Visit(val url: String, val title: String, val atime: Long)
+
 class Store(private val context: Context) : SQLiteOpenHelper(context, "history.db", null, 1) {
     private val prefs = context.getSharedPreferences("vela", Context.MODE_PRIVATE)
     private val synced = File(context.filesDir, "sync.json")
@@ -144,6 +146,25 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "history.d
             }
         }
         return out.distinctBy { it.url.trimEnd('/') }.take(limit + 4)
+    }
+
+    fun history(text: String, limit: Int = 300): List<Visit> {
+        val words = text.trim().lowercase().split(Regex("\\s+")).filter(String::isNotEmpty)
+        val clause = words.joinToString(" AND ") { "(url LIKE ? OR title LIKE ?)" }.ifEmpty { "1" }
+        val args = words.flatMap { listOf("%$it%", "%$it%") }.toTypedArray()
+        val out = mutableListOf<Visit>()
+        readableDatabase.rawQuery("SELECT url, title, atime FROM history WHERE $clause ORDER BY atime DESC LIMIT $limit", args).use {
+            while (it.moveToNext()) out += Visit(it.getString(0), it.getString(1), it.getLong(2))
+        }
+        return out
+    }
+
+    fun forget(url: String) {
+        writableDatabase.delete("history", "url = ?", arrayOf(url))
+    }
+
+    fun clear(since: Long) {
+        writableDatabase.delete("history", "atime >= ?", arrayOf(since.toString()))
     }
 
     fun session(): JSONObject? = runCatching { JSONObject(prefs.getString("session", null)!!) }.getOrNull()

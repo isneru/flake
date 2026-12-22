@@ -76,7 +76,7 @@ PanelWindow {
         height: col.implicitHeight + root.pad * 2
         color: Mode.alpha(Theme.bgDim, 0.94)
         border.width: 1
-        border.color: Theme.border
+        border.color: Theme.edge
         layer.enabled: root.t < 1
         layer.effect: Dither {
             progress: root.t
@@ -123,20 +123,13 @@ PanelWindow {
                         width: Math.floor((col.width - (root.cols - 1) * 10) / root.cols)
                         height: root.cols === 1 ? 120 : root.wells.length > 2 ? 100 : Math.round(width * 0.75)
                         color: Theme.bgAlt
-                        border.width: hot ? 2 : 1
-                        border.color: hot ? (dead ? Theme.warning : Theme.accent) : Theme.border
 
                         onOverChanged: root.overs += over ? 1 : -1
                         Component.onDestruction: if (over) root.overs -= 1
 
-                        Behavior on border.color {
-                            ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
-                        }
-
                         Portal {
                             id: portal
                             anchors.fill: parent
-                            anchors.margins: 2
                             ink: Theme.alpha(row.dead ? Theme.fgMuted : Theme.accent, row.hot ? 0.9 : 0.25)
                             heat: row.hot ? 1 : 0
                             paper: Theme.bgAlt
@@ -196,11 +189,13 @@ PanelWindow {
 
         Rectangle {
             id: chip
+            property real shrink: 0
+            scale: Math.pow(0.15, shrink)
             width: Math.min(chipLabel.implicitWidth + 16, 220)
             height: chipLabel.implicitHeight + 8
             color: Theme.bg
             border.width: 1
-            border.color: Theme.accent
+            border.color: Theme.edge
             opacity: 0
 
             Text {
@@ -220,11 +215,11 @@ PanelWindow {
     SequentialAnimation {
         id: pull
         PropertyAction { target: chip; property: "opacity"; value: 1 }
-        PropertyAction { target: chip; property: "scale"; value: 1 }
+        PropertyAction { target: chip; property: "shrink"; value: 0 }
         ParallelAnimation {
             NumberAnimation { target: chip; property: "x"; to: root.chipTo.x - chip.width / 2; duration: 380; easing.type: Easing.InOutCubic }
             NumberAnimation { target: chip; property: "y"; to: root.chipTo.y - chip.height / 2; duration: 380; easing.type: Easing.InOutCubic }
-            NumberAnimation { target: chip; property: "scale"; to: 0.15; duration: 380; easing.type: Easing.InQuad }
+            NumberAnimation { target: chip; property: "shrink"; to: 1; duration: 380; easing.type: Easing.Linear }
             NumberAnimation { target: chip; property: "opacity"; to: 0; duration: 380; easing.type: Easing.InQuad }
         }
         PauseAnimation { duration: 60 }

@@ -1,5 +1,6 @@
 import base64
 import binascii
+import hashlib
 import json
 import os
 import re
@@ -18,6 +19,7 @@ CODE = re.compile(r"(?<![\d.,])(\d{3}[- ]\d{3}|\d{4,8})(?![\d.,])")
 APPROVE = Path("/run/phone-approve")
 REQUEST = re.compile(r"[0-9a-f]{64}")
 IMAGE = re.compile(r"image/[a-z0-9.+-]+")
+GRID = 48
 QS = ["quickshell", "ipc", "call"]
 REMOTE = {
     "play": QS + ["bare", "playPause"],
@@ -75,9 +77,46 @@ def copy(env, text):
     )
 
 
-def toast(env, app, title, body):
+def mask(env, data):
+    """Path of an accent SVG of the launcher's 48x48 one-bit icon, or None."""
+    try:
+        bits = base64.b64decode(str(data or ""), validate=True)
+        theme = json.loads(
+            (Path.home() / ".local/share/theme-engine/phone.json").read_text()
+        )
+        accent = theme["accent"]
+    except (binascii.Error, ValueError, OSError, KeyError):
+        return None
+    if len(bits) != GRID * GRID // 8 or not any(bits):
+        return None
+    lit = [
+        (i % GRID, i // GRID)
+        for i in range(GRID * GRID)
+        if bits[i // 8] & (128 >> i % 8)
+    ]
+    left, top = (min(p[axis] for p in lit) for axis in (0, 1))
+    right, bottom = (max(p[axis] for p in lit) + 1 for axis in (0, 1))
+    side = max(right - left, bottom - top)
+    x, y = (left + right - side) / 2, (top + bottom - side) / 2
+    path = "".join(f"M{px} {py}h1v1h-1z" for px, py in lit)
+    folder = Path(env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    name = hashlib.sha256(bits + accent.encode()).hexdigest()[:16]
+    file = folder / "phone-icons" / f"{name}.svg"
+    file.parent.mkdir(exist_ok=True)
+    file.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {side} {side}">'
+        f'<path fill="{accent}" d="{path}"/></svg>'
+    )
+    return file
+
+
+def toast(env, app, title, body, icon=None):
+    args = ["-n", icon.as_uri()] if icon else []
     subprocess.run(
-        ["notify-send", "-a", app, title, body], env=env, check=False, timeout=10
+        ["notify-send", "-a", app, *args, "--", title, body],
+        env=env,
+        check=False,
+        timeout=10,
     )
 
 
@@ -108,12 +147,13 @@ def notify():
         print("ok")
         return
     env = session()
+    icon = mask(env, note.get("icon"))
     found = code(title, text)
     if found:
         copy(env, found)
-        toast(env, f"{app} (phone)", f"Code {found} copied", title)
+        toast(env, f"{app} (phone)", f"Code {found} copied", title, icon)
     else:
-        toast(env, f"{app} (phone)", title or text, text if title else "")
+        toast(env, f"{app} (phone)", title or text, text if title else "", icon)
     print("ok")
 
 
@@ -154,6 +194,33 @@ def remote(action):
     print("ok" if done.returncode == 0 else "failed")
 
 
+def volume():
+    done = subprocess.run(
+        ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"],
+        env=session(),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    found = re.search(r"Volume: ([\d.]+)", done.stdout)
+    if not found:
+        return -1, False
+    return round(float(found.group(1)) * 100), "[MUTED]" in done.stdout
+
+
+def level(value):
+    if not value.isdigit() or int(value) > 100:
+        sys.exit(1)
+    env = session()
+    for command in (
+        ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"],
+        ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{int(value)}%"],
+    ):
+        subprocess.run(command, env=env, capture_output=True, check=False, timeout=10)
+    print("ok")
+
+
 def now():
     done = subprocess.run(
         QS + ["bare", "nowPlaying"],
@@ -169,11 +236,15 @@ def now():
         state = {}
     if not isinstance(state, dict):
         state = {}
+    level, muted = volume()
     json.dump(
         {
             "title": clean(state.get("title"), 200),
             "artist": clean(state.get("artist"), 200),
             "playing": bool(state.get("playing")),
+            "level": level,
+            "muted": muted,
+            "locked": locked(),
         },
         sys.stdout,
         ensure_ascii=False,
@@ -306,6 +377,8 @@ def main():
             remote(action)
         case ["now"]:
             now()
+        case ["level", value]:
+            level(value)
         case ["pointer"]:
             pointer()
         case ["approve" | "deny" as verdict]:

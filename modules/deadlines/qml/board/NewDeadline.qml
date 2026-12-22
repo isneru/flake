@@ -9,9 +9,9 @@ Rectangle {
 
     property string course: ""
     property double due: 0
-    property string kind: "deadline"
+    property string kind: "delivery"
     property string work: ""
-    readonly property bool talk: root.kind !== "deadline"
+    readonly property bool talk: root.kind !== "delivery"
     readonly property var works: Board.courses.find(c => c.code === root.course)?.work ?? []
 
     onCourseChanged: root.work = ""
@@ -21,12 +21,22 @@ Rectangle {
         root.due = d.getTime();
     }
 
-    color: Theme.bg
+    radius: Style.r(14)
+    color: Style.card
+
+    Rectangle {
+        z: 100
+        anchors.fill: parent
+        radius: parent.radius
+        color: "transparent"
+        border.width: 1
+        border.color: Theme.border
+    }
 
     function start(): void {
         root.course = Board.current ? Board.current.course : (Board.columns[0]?.code ?? Board.codes[0] ?? "");
         title.reset();
-        root.kind = "deadline";
+        root.kind = "delivery";
         root.work = "";
         const d = new Date();
         d.setHours(23, 59, 0, 0);
@@ -37,14 +47,8 @@ Rectangle {
     }
 
     function create(): void {
-        if (root.course && title.text.trim())
-            Board.add(root.course, title.text.trim(), Qt.formatDateTime(new Date(root.due), "dd/MM/yyyy HH:mm"), root.kind, root.work);
-    }
-
-    Rectangle {
-        width: 1
-        height: parent.height
-        color: Theme.border
+        if (root.course)
+            Board.add(root.course, title.text.trim() || root.kind, Qt.formatDateTime(new Date(root.due), "dd/MM/yyyy HH:mm"), root.kind, root.work);
     }
 
     Column {
@@ -68,7 +72,7 @@ Rectangle {
 
             IconButton {
                 anchors.right: parent.right
-                glyph: "close"
+                glyph: "x"
                 onActivated: Board.adding = false
             }
         }
@@ -77,9 +81,9 @@ Rectangle {
             spacing: 6
 
             Choice {
-                text: "Deadline"
+                text: "Delivery"
                 on: !root.talk
-                onActivated: root.kind = "deadline"
+                onActivated: root.kind = "delivery"
             }
 
             Repeater {
@@ -126,8 +130,8 @@ Rectangle {
         Field {
             id: title
             width: parent.width
-            label: "Title"
-            placeholder: ({ deadline: "Sprint 3", presentation: "Avaliação T2", test: "Ficha 4", exam: "Exame" })[root.kind]
+            label: "Name"
+            placeholder: ({ delivery: "sprint 3", presentation: "assignment 2", test: "resit", exam: "optional" })[root.kind]
             onAccepted: root.create()
         }
 
@@ -195,18 +199,9 @@ Rectangle {
             }
         }
 
-        Text {
-            width: parent.width
-            text: (root.kind === "presentation" ? "Creates the note with sections to prepare, the speaking order and likely questions, then opens it in nvim." : root.talk ? "Creates the note with sections for the subject matter and what to study, then opens it in nvim." : "Creates the note with sections for what to deliver, the brief, the repo and the group, then opens it in nvim.") + (root.talk ? " The room and end time come from the class on the calendar at that time." : "")
-            wrapMode: Text.Wrap
-            font.family: Style.family
-            font.pixelSize: Style.small
-            color: Style.faint
-        }
-
         TextButton {
             text: "Create"
-            glyph: "add"
+            glyph: "plus"
             filled: true
             onActivated: root.create()
         }

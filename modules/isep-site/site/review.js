@@ -34,17 +34,17 @@ if (new URLSearchParams(location.search).has("review")) {
     "highlight.min.js",
   ])
     await load(`/.site/lib/${f}`)
-  const { md } = await import("/.site/md.js")
-  const { draw, reveal } = await import("/.site/visual.js")
-  const diagramLangs = /^language-(mermaid|plantuml|puml|dot|graphviz)$/
+  const { md } = await import("./md.js")
+  const { draw, reveal } = await import("./visual.js")
+  const diagramLangs = /^language-(mermaid|plantuml|puml|dot|graphviz|typst)$/
 
   const here = decodeURIComponent(location.pathname)
-  const notes = [...document.querySelectorAll('#tree a[href$=".md" i]')].filter((a) =>
-    decodeURIComponent(a.getAttribute("href")).startsWith(here),
+  const notes = [...document.querySelectorAll("#tree a[data-note]")].filter((a) =>
+    decodeURIComponent(a.dataset.note).startsWith(here),
   )
   const found = await Promise.all(
     notes.map(async (a) => {
-      const href = a.getAttribute("href")
+      const href = a.dataset.note
       const res = await fetch(`${href}?download`)
       if (!res.ok) return []
       const text = (await res.text()).replace(/^---\r?\n[^]*?\r?\n---\r?\n/, "")
@@ -59,7 +59,8 @@ if (new URLSearchParams(location.search).has("review")) {
           const v = el.getAttribute(attr)
           if (!/^(\/|#|[a-z]+:)/i.test(v)) el.setAttribute(attr, new URL(v, base).pathname)
         }
-      const name = decodeURIComponent(href).slice(here.length)
+      const page = href.replace(/index\.md$/i, "")
+      const name = decodeURIComponent(page).slice(here.length).replace(/\/$/, "")
       const heads = [...box.querySelectorAll("h1, h2, h3, h4")]
       const context = (el) =>
         heads.filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)?.textContent.trim() ?? ""
@@ -68,11 +69,11 @@ if (new URLSearchParams(location.search).has("review")) {
         q: d.querySelector(":scope > summary").innerHTML,
         a: d.querySelector(":scope > .co-body").innerHTML,
         text: d.querySelector(":scope > summary").textContent.trim(),
-        href,
+        href: page,
         name,
       }))
       const cloze = (el, key, html) =>
-        out.push({ cloze: true, key, q: html, text: el.textContent.trim().slice(0, 140), context: context(el), href, name })
+        out.push({ cloze: true, key, q: html, text: el.textContent.trim().slice(0, 140), context: context(el), href: page, name })
       const blocks = new Set()
       for (const cz of box.querySelectorAll(".cz")) {
         if (cz.closest("details.co-q")) continue

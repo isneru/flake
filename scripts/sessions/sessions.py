@@ -40,6 +40,8 @@ BUILTIN = [
 ]
 ASK_SLACK = 10_000
 DIRS = 12
+ENDED = 12
+ENDED_EVERY = 5
 START_WAIT = 25
 PHONE_SLACK = 5
 FLOAT_WORKSPACE = 5
@@ -291,8 +293,10 @@ def tool(block, cwd):
         asks = [
             {
                 "question": q.get("question", ""),
+                "header": q.get("header", ""),
                 "multi": bool(q.get("multiSelect")),
                 "options": [o.get("label", "") for o in q.get("options", [])],
+                "notes": [o.get("description", "") for o in q.get("options", [])],
             }
             for q in questions
         ]
@@ -485,7 +489,7 @@ def press(where, keys):
         time.sleep(0.3 if key == "enter" else 0.05)
 
 
-def paste(where, text):
+def typed(where, text):
     kind, address = where
     if kind == "tmux":
         subprocess.run(
@@ -504,6 +508,10 @@ def paste(where, text):
             check=False,
         )
     time.sleep(0.12)
+
+
+def paste(where, text):
+    typed(where, text)
     press(where, ["enter"])
 
 
@@ -512,6 +520,7 @@ class Watch:
         self.key = key
         self.sid = entry.get("sessionId")
         self.cwd = entry.get("cwd", "")
+        self.entry = entry
         self.path = transcript(entry)
         self.offset = 0
         self.rest = ""
@@ -537,14 +546,9 @@ class Watch:
         )
 
     def poll(self):
-        if not self.path:
-            return
-        try:
-            size = os.path.getsize(self.path)
-        except OSError:
-            return
+        self.path = self.path or transcript(self.entry)
         found = []
-        if size > self.offset:
+        if self.path and size(self.path) > self.offset:
             with open(self.path, "rb") as f:
                 f.seek(self.offset)
                 data = f.read()
@@ -799,8 +803,9 @@ def spare(env):
     return next((n for n in range(1, 11) if n not in busy), 10)
 
 
-def start(cwd, text):
-    command = ["zsh", "-ic", 'claude "$@"', "zsh"] + ([text] if text else [])
+def start(cwd, text, sid=None):
+    args = (["--resume", sid] if sid else []) + ([text] if text else [])
+    command = ["zsh", "-ic", 'claude "$@"', "zsh"] + args
     env = desktop()
     if env:
         line = "kitty --directory " + shlex.quote(cwd) + " " + shlex.join(command)
@@ -818,9 +823,7 @@ def start(cwd, text):
     folder = os.path.join(run, "claude-dtach")
     os.makedirs(folder, mode=0o700, exist_ok=True)
     sock = os.path.join(folder, "phone-" + os.urandom(4).hex())
-    inner = ["zsh", "-ic", 'stty rows 50 cols 110; claude "$@"', "zsh"] + (
-        [text] if text else []
-    )
+    inner = ["zsh", "-ic", 'stty rows 50 cols 110; claude "$@"', "zsh"] + args
     subprocess.run(
         ["dtach", "-n", sock, "-E"] + inner,
         cwd=cwd,
@@ -836,13 +839,94 @@ def create(message, live):
         emit({"t": "failed", "text": f"{home(cwd)} is not a folder in your home"})
         return
     where = start(cwd, str(message.get("text") or "").strip())
-    STARTING.append((cwd, set(live), time.time() + START_WAIT, where))
+    STARTING.append((cwd, set(live), time.time() + START_WAIT, where, None))
+
+
+def ended(live):
+    running = {e.get("sessionId") for e in live.values()}
+    files = []
+    try:
+        projects = os.listdir(PROJECTS)
+    except OSError:
+        return []
+    for project in projects:
+        folder = os.path.join(PROJECTS, project)
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        for name in names:
+            if name.endswith(".jsonl") and name[:-6] not in running:
+                path = os.path.join(folder, name)
+                try:
+                    files.append((os.path.getmtime(path), path))
+                except OSError:
+                    continue
+    rows = []
+    for stamp, path in sorted(files, reverse=True):
+        cwd = project_cwd(path)
+        if not cwd or not os.path.isdir(cwd):
+            continue
+        sid = os.path.basename(path)[:-6]
+        entry = {"sessionId": sid, "cwd": cwd, "name": os.path.basename(cwd) or "~"}
+        rows.append(
+            {
+                "key": "s:" + sid,
+                "id": sid,
+                "name": title(entry),
+                "cwd": home(cwd),
+                "since": int(stamp * 1000),
+            }
+        )
+        if len(rows) == ENDED:
+            break
+    return rows
+
+
+def past(sid):
+    if not re.fullmatch(r"[A-Za-z0-9-]+", sid):
+        return None
+    path = transcript({"sessionId": sid, "cwd": ""})
+    cwd = project_cwd(path) if path else None
+    if not cwd or not os.path.isdir(cwd):
+        return None
+    return {"sessionId": sid, "cwd": cwd}
+
+
+def compose(message):
+    shots = upload(message.get("images") or [])
+    text = str(message.get("text") or "").strip()
+    return "\n\n".join(
+        [text] * bool(text) + [f"[attached image: {path}]" for path in shots]
+    )
+
+
+def resume(message, live):
+    sid = str(message.get("id", ""))
+    entry = past(sid)
+    if entry is None:
+        emit({"t": "failed", "text": "that conversation is no longer on the PC"})
+        return
+    with open(os.path.join(runtime("claude-phone"), sid), "w"):
+        pass
+    text = compose(message)
+    for key, current in live.items():
+        if current.get("sessionId") == sid:
+            where = target(current)
+            if text and where:
+                paste(where, text)
+            emit({"t": "started", "key": key, "where": ""})
+            return
+    where = start(entry["cwd"], text, sid)
+    STARTING.append((entry["cwd"], set(live), time.time() + START_WAIT, where, sid))
 
 
 def started(live):
     for job in list(STARTING):
-        cwd, before, until, where = job
-        fresh = [k for k, e in live.items() if k not in before and e.get("cwd") == cwd]
+        cwd, before, until, where, sid = job
+        fresh = [k for k, e in live.items() if sid and e.get("sessionId") == sid] or [
+            k for k, e in live.items() if k not in before and e.get("cwd") == cwd
+        ]
         if fresh:
             STARTING.remove(job)
             emit({"t": "started", "key": fresh[0], "where": where})
@@ -858,9 +942,14 @@ def started(live):
 
 def handle(message, live, watch):
     kind, key = message.get("t"), str(message.get("key", ""))
-    entry = live.get(key)
+    entry = live.get(key) or (
+        past(key[2:]) if key.startswith("s:") and kind in ("open", "image") else None
+    )
     if kind == "close":
         return None
+    if kind == "resume":
+        resume(message, live)
+        return watch
     if kind == "dirs":
         emit({"t": "dirs", "list": dirs()})
         return watch
@@ -909,23 +998,23 @@ def handle(message, live, watch):
     if kind in ("send", "keys") and entry.get("sessionId"):
         with open(os.path.join(runtime("claude-phone"), entry["sessionId"]), "w"):
             pass
-    shots = upload(message.get("images") or []) if kind == "send" else []
-    text = str(message.get("text") or "").strip() if kind == "send" else ""
-    if shots:
-        text = "\n\n".join(
-            [text] * bool(text) + [f"[attached image: {path}]" for path in shots]
-        )
+    text = compose(message) if kind == "send" else ""
     if kind == "send" and text:
         paste(where, text)
     elif kind == "keys":
-        keys = [k for k in message.get("keys", []) if k in KEYS]
-        press(where, keys)
+        for step in message.get("keys", []):
+            if isinstance(step, dict) and isinstance(step.get("text"), str):
+                typed(where, " ".join(step["text"].split()))
+                time.sleep(0.2)
+            elif isinstance(step, str) and step in KEYS:
+                press(where, [step])
     return watch
 
 
 def serve():
     emit({"t": "hello", "host": socket.gethostname()})
     shown, watch, buffer, metered = None, None, b"", None
+    recent, recent_at, recent_live = [], 0.0, None
     stdin = sys.stdin.fileno()
     while True:
         meter = usage()
@@ -936,14 +1025,22 @@ def serve():
         rows = sorted(
             (summary(k, e) for k, e in live.items()), key=lambda r: -r["since"]
         )
-        if rows != shown:
-            shown = rows
-            emit({"t": "sessions", "list": rows})
+        if time.time() >= recent_at or set(live) != recent_live:
+            recent, recent_at, recent_live = (
+                ended(live),
+                time.time() + ENDED_EVERY,
+                set(live),
+            )
+        if (rows, recent) != shown:
+            shown = (rows, recent)
+            emit({"t": "sessions", "list": rows, "ended": recent})
         if STARTING:
             started(live)
         if watch is not None:
             current = live.get(watch.key)
-            if current is None:
+            if watch.key.startswith("s:"):
+                watch.poll()
+            elif current is None:
                 emit({"t": "gone", "key": watch.key})
                 watch = None
             elif current.get("sessionId") != watch.sid:

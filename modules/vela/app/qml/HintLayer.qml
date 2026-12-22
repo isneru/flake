@@ -148,12 +148,12 @@ Item {
         radius: Theme.radius - 2
         color: Theme.bgDim
         border.width: 1
-        border.color: Theme.border
+        border.color: Theme.edge
 
         Text {
             id: filterText
             anchors.centerIn: parent
-            text: "filter  " + overlay.filter
+            text: "Filter  " + overlay.filter
             color: Theme.fg
             font.family: Theme.mono
             font.pixelSize: Theme.sizeSmall

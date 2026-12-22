@@ -40,12 +40,12 @@ Column {
         }
 
         IconButton {
-            glyph: "chevron_left"
+            glyph: "chevron-left"
             onActivated: root.shift(-1)
         }
 
         IconButton {
-            glyph: "chevron_right"
+            glyph: "chevron-right"
             onActivated: root.shift(1)
         }
     }
@@ -85,8 +85,9 @@ Column {
                 readonly property bool busy: Cal.within(Cal.shown, day.start, Cal.addDays(day.start, 1)).length > 0
 
                 width: root.cell
-                height: 26
-                color: day.picked ? Style.surfaceActive : (hover.hovered ? Style.surfaceHover : "transparent")
+                height: 28
+                radius: Style.r(8)
+                color: day.today ? Theme.accent : day.picked ? Style.picked : (hover.hovered ? Style.hover : Style.clear)
 
                 HoverHandler {
                     id: hover
@@ -104,8 +105,8 @@ Column {
                     text: new Date(day.start).getDate()
                     font.family: Style.family
                     font.pixelSize: Style.small
-                    font.weight: day.today ? Font.Bold : Font.Normal
-                    color: day.today ? Theme.accent : (day.inMonth ? Style.dim : Style.faint)
+                    font.weight: day.today ? Font.DemiBold : Font.Normal
+                    color: day.today ? Style.onAccent : (day.inMonth ? Style.dim : Style.faint)
                 }
 
                 Rectangle {
@@ -115,7 +116,8 @@ Column {
                     anchors.bottomMargin: 3
                     width: 3
                     height: 3
-                    color: day.inMonth ? Style.muted : Style.faint
+                    radius: Style.r(2)
+                    color: day.today ? Style.onAccent : day.inMonth ? Style.muted : Style.faint
                 }
             }
         }

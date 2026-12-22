@@ -13,9 +13,9 @@ Rectangle {
     readonly property real remaining: root.event ? root.event.when - Date.now() / 1000 : 0
     readonly property color urgency: root.remaining < 0 ? Theme.error : (root.remaining < 172800 ? Theme.warning : Style.muted)
 
-    height: 52
-    radius: Style.r(Theme.rRow)
-    color: hover.hovered ? Style.surfaceHover : Style.surface
+    height: 50
+    radius: Style.r(10)
+    color: hover.hovered ? Theme.alpha(Theme.bgAlt, 0.6) : Theme.alpha(Theme.bgAlt, 0)
 
     Behavior on color {
         ColorAnimation {
@@ -43,17 +43,26 @@ Rectangle {
         anchors.rightMargin: 12
         spacing: 10
 
-        Rectangle {
-            Layout.preferredWidth: 3
-            Layout.preferredHeight: 26
-            radius: Style.r(2)
-            color: root.urgency
-        }
+        Column {
+            Layout.preferredWidth: 34
+            spacing: -2
 
-        Icon {
-            text: Moodle.modIcon(root.event ? root.event.modname : "")
-            size: 17
-            color: Style.muted
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.event ? Qt.formatDateTime(new Date(root.event.when * 1000), "d") : ""
+                font.family: Style.family
+                font.pixelSize: Style.title
+                font.weight: Font.DemiBold
+                color: root.urgency === Style.muted ? Style.text : root.urgency
+            }
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.event ? Qt.formatDateTime(new Date(root.event.when * 1000), "MMM") : ""
+                font.family: Style.family
+                font.pixelSize: Style.tiny
+                color: Style.muted
+            }
         }
 
         ColumnLayout {
@@ -62,7 +71,7 @@ Rectangle {
 
             Text {
                 Layout.fillWidth: true
-                text: root.event ? root.event.name : ""
+                text: root.event ? Moodle.tidy(root.event.name) : ""
                 elide: Text.ElideRight
                 font.family: Style.family
                 font.pixelSize: Style.row
@@ -73,7 +82,7 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 visible: root.showCourse
-                text: root.event ? root.event.course : ""
+                text: root.event ? Moodle.code(root.event.course) : ""
                 elide: Text.ElideRight
                 font.family: Style.family
                 font.pixelSize: Style.small

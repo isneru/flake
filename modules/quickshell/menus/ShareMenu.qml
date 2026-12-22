@@ -24,7 +24,7 @@ Scope {
     }
 
     function emptyText(lv) {
-        return lv.key === "sharepeers" ? "Looking for devices." : "";
+        return lv.key === "sharepeers" ? "looking for devices" : "";
     }
 
     function tilde(p) {
@@ -44,14 +44,12 @@ Scope {
                 key: i.path, label: Shelf.name(i.path), path: i.path,
                 kind: i.state === "dir" ? "dir" : i.state === "missing" ? "missing" : "file",
                 image: Shelf.isImage(i), size: Shelf.fmtSize(i.size), dir: root.tilde(Shelf.dir(i.path)),
-                on: marks.includes(i.path), menu: "shareitem", title: group ? what.label : Menu.name(Shelf.name(i.path)), args: { what: what },
-                hint: "[Enter] open, copy or send   [Ctrl+Enter] mark   [drag] onto a device"
+                on: marks.includes(i.path), menu: "shareitem", title: group ? what.label : Menu.name(Shelf.name(i.path)), args: { what: what }
             };
         });
         const msg = LocalSend.compose ? [{
             key: ":msg", label: Menu.line(LocalSend.compose), kind: "message", body: LocalSend.compose,
-            menu: "shareitem", title: "message", args: { what: { paths: [], text: LocalSend.compose, label: "a message" } },
-            hint: "[Enter] send, copy or edit   [drag] onto a device"
+            menu: "shareitem", title: "message", args: { what: { paths: [], text: LocalSend.compose, label: "a message" } }
         }] : [];
         const acts = [{ key: ":add", label: "add a file", action: true, menu: "browse", title: "~", args: { dir: root.home, purpose: "shelf", home: "share" } },
             { key: ":paste", label: "paste", action: true }];
@@ -65,7 +63,7 @@ Scope {
 
     function sendRows(w) {
         if (!LocalSend.alive)
-            return PaletteSources.info("LocalSend is not running.");
+            return PaletteSources.info("LocalSend is not running");
         const folders = !w.text && root.sendable(w.paths).length < w.paths.length;
         const list = LocalSend.targets.map(d => ({ key: "send:" + d.fingerprint, label: "send to " + Menu.name(d.alias),
             right: !d.visible ? "not visible" : folders ? "files only" : "" }));
@@ -114,7 +112,7 @@ Scope {
     function deliver(fp, w) {
         const peer = LocalSend.peers.find(p => p.fingerprint === fp);
         if (!peer) {
-            const alias = LocalSend.targets.find(d => d.fingerprint === fp)?.alias ?? "That device";
+            const alias = LocalSend.targets.find(d => d.fingerprint === fp)?.alias ?? "that device";
             BareState.showOsd("lsdone", { label: alias + " is not visible", sub: "open LocalSend on it", bad: true });
             LocalSend.scan();
             return false;
@@ -127,7 +125,7 @@ Scope {
             LocalSend.send({ cmd: "send", peer: fp, paths: paths });
             root.marked = [];
         } else {
-            BareState.showOsd("lsdone", { label: "Nothing to send", sub: "folders and missing files cannot be sent", bad: true });
+            BareState.showOsd("lsdone", { label: "nothing to send", sub: "folders and missing files cannot be sent", bad: true });
             return false;
         }
         return true;
@@ -143,7 +141,7 @@ Scope {
     function sendChosen(fp) {
         const w = root.chosen();
         if (!w) {
-            BareState.showOsd("lsdone", { label: "Pick a file first", sub: "or drag one onto the device", bad: true });
+            BareState.showOsd("lsdone", { label: "pick a file first", sub: "or drag one onto the device", bad: true });
             return false;
         }
         return root.deliver(fp, w);

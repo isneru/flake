@@ -17,12 +17,12 @@ Singleton {
         if (text.startsWith("WIFI:"))
             return "Wi-Fi network";
         if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text))
-            return "Link";
+            return "link";
         if (text.startsWith("mailto:"))
-            return "Email";
+            return "email";
         if (text.startsWith("BEGIN:VCARD"))
-            return "Contact card";
-        return "Text";
+            return "contact card";
+        return "text";
     }
 
     readonly property string resultPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/quickshell-qr"
@@ -68,7 +68,7 @@ Singleton {
         error = err;
         if (decoded.length) {
             const short = decoded.length > 46 ? decoded.slice(0, 46) + "…" : decoded;
-            BareState.showOsd("qrres", { label: "QR Scanned", sub: short });
+            BareState.showOsd("qrres", { label: "scanned a QR code", sub: short, text: decoded });
         } else {
             BareState.showOsd("qrres", { label: "No QR found", sub: err });
         }

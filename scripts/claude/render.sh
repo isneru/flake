@@ -7,6 +7,16 @@ if [[ $ink =~ ^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$ ]] &&
   ((0x${BASH_REMATCH[1]} * 299 + 0x${BASH_REMATCH[2]} * 587 + 0x${BASH_REMATCH[3]} * 114 < 128000)); then
   light=1
 fi
+palette=${XDG_DATA_HOME:-$HOME/.local/share}/theme-engine/bare-colors.json
+tone() {
+  local value
+  value=$(jq -r --arg k "$1" '.[$k] // empty' "$palette" 2>/dev/null || true)
+  echo "${value:-$2}"
+}
+bg=$(tone bg '#1c1c1c') bgalt=$(tone bgAlt '#303030') border=$(tone border '#585858')
+muted=$(tone fgMuted '#808080') accent=$(tone accent '#5fafff') font=$(tone sans 'sans-serif')
+read -r pie1 pie2 pie3 pie4 pie5 pie6 pie7 pie8 < <(for k in blue:#5fafff yellow:#ffaf5f magenta:#d7afff red:#ff5f87 cyan:#5fd7d7 green:#87d787 brightYellow:#d7d75f brightMagenta:#af87ff; do tone "${k%%:*}" "${k#*:}"; done | paste -sd' ')
+series="$pie1,$pie2,$pie3,$pie4,$pie5,$pie6,$pie7,$pie8"
 
 case $kind in
 math)
@@ -35,54 +45,123 @@ TEX
   typst compile --ppi $((288 * factor)) "$tmp/w.typ" "$tmp/m.png" >&2
   magick "$tmp/m.png" -fill "$color" -colorize 100 "$out"
   ;;
+typst)
+  {
+    printf '#set page(width: auto, height: auto, margin: 2pt, fill: none)\n#set text(fill: rgb("%s"), font: "%s", size: 10pt)\n' "$ink" "$font"
+    cat "$src"
+  } >"$tmp/t.typ"
+  typst compile --root "$tmp" --ppi $((288 * factor)) "$tmp/t.typ" "$tmp/t.png" 2>"$tmp/err" || {
+    head -5 "$tmp/err" >&2
+    exit 1
+  }
+  mv "$tmp/t.png" "$out"
+  ;;
 plantuml)
   mode=-darkmode
   ((light)) && mode=
-  plantuml -pipe -tpng ${mode:+"$mode"} -SbackgroundColor=transparent -Sdpi=$((96 * factor)) <"$src" >"$tmp/d.png" 2>"$tmp/err" || {
-    head -3 "$tmp/err" >&2
-    exit 1
-  }
+  plantuml -pipe -tpng ${mode:+"$mode"} -SbackgroundColor=transparent -Sdpi=$((192 * factor)) \
+    -SdefaultFontName="$font" -SdefaultFontColor="$ink" -SdefaultFontSize=16 \
+    -SArrowColor="$ink" -SBorderColor="$muted" -SLifeLineBorderColor="$muted" \
+    -SParticipantBackgroundColor="$bgalt" -SActorBackgroundColor="$bgalt" -SDatabaseBackgroundColor="$bgalt" \
+    -SQueueBackgroundColor="$bgalt" -SRectangleBackgroundColor="$bgalt" -SComponentBackgroundColor="$bgalt" \
+    -SClassBackgroundColor="$bgalt" -SStateBackgroundColor="$bgalt" -SActivityBackgroundColor="$bgalt" \
+    -SNoteBackgroundColor="$bgalt" -SNoteBorderColor="$accent" -SPackageBorderColor="$border" \
+    -SSequenceGroupBorderColor="$border" -SSequenceGroupHeaderFontColor="$ink" \
+    <"$src" >"$tmp/d.png" 2>"$tmp/err" || {
+      head -3 "$tmp/err" >&2
+      exit 1
+    }
   mv "$tmp/d.png" "$out"
   ;;
 mermaid)
+  dark=true
+  ((light)) && dark=false
   cat >"$tmp/c.json" <<JSON
 {
+  "theme": "base",
+  "flowchart": { "useMaxWidth": false },
+  "sequence": { "useMaxWidth": false },
+  "class": { "useMaxWidth": false },
+  "state": { "useMaxWidth": false },
+  "er": { "useMaxWidth": false },
+  "gantt": { "useMaxWidth": false },
+  "journey": { "useMaxWidth": false },
+  "timeline": { "useMaxWidth": false },
+  "mindmap": { "useMaxWidth": false },
+  "gitGraph": { "useMaxWidth": false },
+  "requirement": { "useMaxWidth": false },
+  "quadrantChart": { "useMaxWidth": false },
+  "block": { "useMaxWidth": false },
+  "architecture": { "useMaxWidth": false },
   "themeVariables": {
+    "darkMode": $dark,
+    "background": "$bg",
+    "fontFamily": "$font, sans-serif",
+    "fontSize": "16px",
+    "primaryColor": "$bgalt",
+    "primaryTextColor": "$ink",
+    "primaryBorderColor": "$muted",
+    "secondaryColor": "$bgalt",
+    "tertiaryColor": "$bg",
+    "mainBkg": "$bgalt",
+    "nodeBorder": "$muted",
+    "nodeTextColor": "$ink",
+    "textColor": "$ink",
+    "titleColor": "$ink",
+    "lineColor": "$muted",
+    "clusterBkg": "$bg",
+    "clusterBorder": "$border",
+    "edgeLabelBackground": "$bg",
+    "noteBkgColor": "$bgalt",
+    "noteTextColor": "$ink",
+    "noteBorderColor": "$accent",
+    "actorBkg": "$bgalt",
+    "actorBorder": "$muted",
+    "actorTextColor": "$ink",
+    "actorLineColor": "$muted",
+    "signalColor": "$ink",
+    "signalTextColor": "$ink",
+    "labelBoxBkgColor": "$bgalt",
+    "labelBoxBorderColor": "$muted",
+    "labelTextColor": "$ink",
+    "loopTextColor": "$ink",
+    "activationBkgColor": "$bgalt",
+    "activationBorderColor": "$muted",
+    "sequenceNumberColor": "$bg",
     "xyChart": {
       "backgroundColor": "transparent",
       "titleColor": "$ink",
       "xAxisTitleColor": "$ink",
       "xAxisLabelColor": "$ink",
-      "xAxisTickColor": "#808080",
-      "xAxisLineColor": "#808080",
+      "xAxisTickColor": "$muted",
+      "xAxisLineColor": "$muted",
       "yAxisTitleColor": "$ink",
       "yAxisLabelColor": "$ink",
-      "yAxisTickColor": "#808080",
-      "yAxisLineColor": "#808080",
-      "plotColorPalette": "#5fafff,#ffaf5f,#87d787,#d7afff,#ff5f87,#5fd7d7,#d7d75f,#af87ff"
+      "yAxisTickColor": "$muted",
+      "yAxisLineColor": "$muted",
+      "plotColorPalette": "$series"
     },
-    "pie1": "#5fafff",
-    "pie2": "#ffaf5f",
-    "pie3": "#87d787",
-    "pie4": "#d7afff",
-    "pie5": "#ff5f87",
-    "pie6": "#5fd7d7",
-    "pie7": "#d7d75f",
-    "pie8": "#af87ff",
-    "pieStrokeColor": "#1c1c1c",
-    "pieOuterStrokeColor": "#1c1c1c",
+    "pie1": "${pie1}",
+    "pie2": "${pie2}",
+    "pie3": "${pie3}",
+    "pie4": "${pie4}",
+    "pie5": "${pie5}",
+    "pie6": "${pie6}",
+    "pie7": "${pie7}",
+    "pie8": "${pie8}",
+    "pieStrokeColor": "$bg",
+    "pieOuterStrokeColor": "$bg",
     "pieOpacity": "1",
-    "pieSectionTextColor": "#1c1c1c",
+    "pieSectionTextColor": "$bg",
     "pieTitleTextColor": "$ink",
     "pieLegendTextColor": "$ink"
   }
 }
 JSON
-  theme=dark
-  ((light)) && theme=neutral
-  mmdc -q -i "$src" -o "$tmp/d.png" -t "$theme" -b transparent -s $((2 * factor)) -c "$tmp/c.json" >&2
+  mmdc -q -i "$src" -o "$tmp/d.png" -b transparent -s $((2 * factor)) -c "$tmp/c.json" >&2
   mv "$tmp/d.png" "$out"
   ;;
 esac
 
+magick "$out" -background "$bg" -flatten -bordercolor "$bg" -border 32 "${out%.png}.view.png"
 magick identify -format '%w %h' "$out"

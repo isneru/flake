@@ -329,7 +329,7 @@ class Main : Activity() {
         if (shipped.isNotEmpty()) section("from the laptop", shipped, null)
         val total = (made + shipped).sumOf { it.stickers.size }
         show(surface("stickers", null, scroll(body), line(12f, "fgMuted", "$total stickers").apply { if (oneui) setPadding(0, 0, dp(12), 0) }))
-        for (i in 0 until body.childCount) rise(body.getChildAt(i), i)
+        for (i in 0 until body.childCount) rise(body.getChildAt(i))
         thread {
             val added = (made + shipped).filter { it.stickers.size >= MIN_PACK && inWhatsApp(this@Main, it) }.map { it.id }
             runOnUiThread { added.forEach { checks[it]?.visibility = View.VISIBLE } }
@@ -363,8 +363,8 @@ class Browse : Activity() {
             }
             val size = cell(this@Browse, this, 4)
             val grid = GridLayout(this@Browse).apply { columnCount = 4 }
-            pack.stickers.forEachIndexed { i, name ->
-                grid.addView(sticker(this@Browse, source(this@Browse, pack, name), size).also { rise(it, i) })
+            pack.stickers.forEach { name ->
+                grid.addView(sticker(this@Browse, source(this@Browse, pack, name), size).also { rise(it) })
             }
             show(surface(pack.name, "arrow-left", scroll(column(status, grid)), action))
             thread {
@@ -429,7 +429,7 @@ class Share : Activity() {
             press(add, 0.97f) { keep(chosen.sortedBy { received.indexOf(it) }) }
             val head = tile(strip(state, status.grow().after(10)), line(12f, "fgMuted", url ?: "").apply { ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }.below(6))
             show(surface("make sticker", "x", scroll(column(head, grid.below(4), add.below(if (oneui) 16 else 8)))))
-            rise(head, 0)
+            rise(head)
         }
         incoming = File(cacheDir, "incoming").apply {
             deleteRecursively()
@@ -515,7 +515,7 @@ class Share : Activity() {
                 received.size > 1 -> {
                     say("pick the ones to keep")
                     add.visibility = View.VISIBLE
-                    look.rise(add, 0)
+                    look.rise(add)
                 }
                 !failed -> say("nothing animated came out of that link", "triangle-alert", "error")
             }
@@ -533,7 +533,7 @@ class Share : Activity() {
             add.text = cap(if (chosen.isEmpty()) "add" else "add ${chosen.size}")
         }
         grid.addView(view)
-        rise(view, 0)
+        rise(view)
         say("${received.size} ready", working = true)
     }
 

@@ -127,7 +127,7 @@ fun Home.heading(value: String) = line(20f, "fg", value)
 private fun Home.marker() = View(this).apply {
     background = GradientDrawable().apply {
         setColor(fill("accent", 0x26))
-        if (oneui) cornerRadius = dp(999).toFloat() else setStroke(dp(1), color("accent"))
+        if (oneui) cornerRadius = dp(999).toFloat()
     }
 }
 
@@ -491,9 +491,8 @@ fun Home.agendaScreen(): Screen {
         if (those.isEmpty()) list.addView(full(empty("calendar", say("Nothing planned"))))
         for (event in those) list.addView(card(event, now), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         if (direction == 0) return
-        list.translationX = direction * dp(SHIFT).toFloat()
         list.alpha = 0f
-        glide(list).translationX(0f).alpha(1f).start()
+        glide(list).alpha(1f).start()
     }
     fill(0)
     val insert = button(glyph("calendar-plus", "accent", 20)) {
@@ -687,13 +686,8 @@ private fun Home.sample(theme: JSONObject, current: Boolean): View {
         swatches.below(14),
     ).apply {
         background = GradientDrawable().apply {
-            setColor(of("bgDim"))
-            if (oneui) {
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(if (current) 2 else 1), of(if (current) "accent" else "border"))
-            } else {
-                setStroke(dp(1), of(if (current) "accent" else "border"))
-            }
+            setColor(if (current) mix(of("bgDim"), of("accent"), 0.18f) else of("bgDim"))
+            if (oneui) cornerRadius = dp(20).toFloat()
         }
         if (oneui) setPadding(dp(16), dp(14), dp(16), dp(16)) else setPadding(dp(14), dp(12), dp(14), dp(14))
     }
@@ -779,7 +773,7 @@ fun Home.appearanceScreen(): Screen {
         for (id in ids) {
             val image = cells[id] ?: continue
             val cell = image.parent as FrameLayout
-            edge(cell.background as GradientDrawable, if (id == current) "accent" else if (oneui) null else "border")
+            unframe(cell.background as GradientDrawable)
             cell.getChildAt(1).visibility = if (id == current) View.VISIBLE else View.GONE
             if (image.drawable == null) {
                 val bitmap = thumb(id) ?: continue
@@ -803,9 +797,8 @@ fun Home.appearanceScreen(): Screen {
         slide(current, tabs, tab, direction != 0)
         if (direction == 0) return
         val shown = pages[tab]
-        shown.translationX = direction * dp(SHIFT).toFloat()
         shown.alpha = 0f
-        glide(shown).translationX(0f).alpha(1f).start()
+        glide(shown).alpha(1f).start()
     }
 
     for ((i, parts) in labels.withIndex()) {

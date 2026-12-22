@@ -92,6 +92,39 @@ Singleton {
         return true;
     }
 
+    property var queued: null
+
+    function beamWaking(urls, fingerprint) {
+        const target = targets.find(d => d.fingerprint === fingerprint);
+        if (!target)
+            return false;
+        if (target.visible)
+            return beam(urls, "", fingerprint);
+        queued = { urls: urls, fingerprint: fingerprint };
+        BareState.showOsd("lsdone", { label: "waking " + target.alias, sub: "sending as soon as it answers" });
+        send({ cmd: "wake" });
+        queueTimer.restart();
+        return true;
+    }
+
+    function flushQueued() {
+        const q = queued;
+        queued = null;
+        queueTimer.stop();
+        beam(q.urls, "", q.fingerprint);
+    }
+
+    onTargetsChanged: {
+        if (queued && targets.some(d => d.fingerprint === queued.fingerprint && d.visible))
+            flushQueued();
+    }
+
+    Timer {
+        id: queueTimer
+        interval: 6000
+        onTriggered: if (root.queued) root.flushQueued()
+    }
+
     property var arrival: null
     property var outcome: null
     property string hiddenId: ""

@@ -36,7 +36,10 @@ Singleton {
 
     property bool btRestored: false
     onBtAdapterChanged: restoreBt()
-    Component.onCompleted: restoreBt()
+    Component.onCompleted: {
+        restoreBt();
+        checkCaps();
+    }
     Connections {
         target: Persist
         function onLoadedChanged() { root.restoreBt(); }
@@ -169,8 +172,13 @@ Singleton {
     }
 
     property bool capsLock: false
+    property bool capsOsd: false
     function checkCaps() {
         capsWait.restart();
+    }
+    function capsToggled() {
+        capsOsd = true;
+        checkCaps();
     }
     Timer {
         id: capsWait
@@ -181,7 +189,13 @@ Singleton {
         id: capsProbe
         command: ["sh", "-c", "cat /sys/class/leds/*::capslock/brightness 2>/dev/null"]
         stdout: StdioCollector {
-            onStreamFinished: root.capsLock = /[1-9]/.test(text)
+            onStreamFinished: {
+                const on = /[1-9]/.test(text);
+                if (root.capsOsd && root.osdReady && on !== root.capsLock)
+                    root.showOsd("caps", { label: "Caps Lock " + (on ? "on" : "off") });
+                root.capsOsd = false;
+                root.capsLock = on;
+            }
         }
     }
 
@@ -328,7 +342,7 @@ Singleton {
             root.layoutName = parts[1] ?? "";
             if (!root.osdReady || seen === "" || seen === root.layoutName)
                 return;
-            root.showOsd("caps", { label: "Keyboard layout", sub: parts[0] ?? "", right: parts[1] ?? "" });
+            root.showOsd("caps", { label: "keyboard layout", sub: parts[0] ?? "", right: parts[1] ?? "" });
         }
     }
 
@@ -350,10 +364,27 @@ Singleton {
         }
     }
 
-    function saveShot() {
-        const p = osdData.path;
-        if (p)
-            Quickshell.execDetached(["system-manager", "shot", "--save", p]);
+    function osdAction() {
+        const d = osdData;
+        switch (osdKind) {
+        case "shot":
+            if (d.path)
+                Quickshell.execDetached(["system-manager", "shot", "--save", d.path]);
+            return;
+        case "rec":
+            Quickshell.execDetached(["system-manager", "rec"]);
+            break;
+        case "recdone":
+            Quickshell.execDetached(["xdg-open", d.path]);
+            break;
+        case "qrres":
+            Quickshell.execDetached(["xdg-open", d.text]);
+            break;
+        case "shelf":
+            PaletteState.show("shelf");
+            break;
+        }
+        close();
     }
 
     function startRecording() {
@@ -365,6 +396,9 @@ Singleton {
         recording = false;
         if (osdKind === "rec")
             close();
+    }
+    function recordingSaved(path) {
+        showOsd("recdone", { path: path, name: path.split("/").pop() });
     }
 
     Connections {
@@ -510,16 +544,17 @@ Singleton {
         const d = osdData;
         const S = {
             vol: { label: "Volume", sub: d.sink ?? Audio.sinkName, pct: volume, color: Theme.accent, bar: true },
-            bri: { label: "Brightness", sub: d.output ?? Brightness.device, pct: brightness, color: Theme.fg, bar: true },
+            bri: { label: "Brightness", sub: d.output ?? "", pct: brightness, color: Theme.fg, bar: true },
             charge: { label: "Charging", sub: d.sub ?? "", pct: d.pct ?? 0, color: Theme.success, bar: true },
             unplug: { label: "On battery", sub: d.sub ?? "", pct: d.pct ?? 0, color: Theme.accent, bar: true },
             low: { label: "Battery low", sub: d.sub ?? "", pct: d.pct ?? 0, color: Theme.warning, bar: true },
             critical: { label: "Battery critical", sub: d.sub ?? "", pct: d.pct ?? 0, color: Theme.error, bar: true, dwell: 8000 },
-            bt: { label: d.name ?? "Device", sub: d.sub ?? "connected", color: Theme.accent },
+            bt: { label: d.name ?? "device", sub: d.sub ?? "connected", color: Theme.accent },
             mic: { label: Audio.micMuted ? "Microphone muted" : "Microphone on", sub: Audio.sourceName, color: Audio.micMuted ? Theme.error : Theme.success },
             msg: { label: d.label ?? "", sub: d.sub ?? "", color: d.color ?? Theme.accent },
-            shot: { label: d.saved ? "Saved to ~/media/images/screenshots" : "Copied to clipboard", sub: "", color: Theme.accent, save: !d.saved, dwell: 3600 },
-            rec: { label: "Recording", sub: d.sub ?? "", color: Theme.error },
+            shot: { label: d.saved ? "Saved to ~/media/images/screenshots" : "Copied to clipboard", sub: "", color: Theme.accent, action: d.saved ? "" : "save", dwell: 3600 },
+            rec: { label: "Recording", sub: d.sub ?? "", color: Theme.error, action: "stop" },
+            recdone: { label: "Saved to ~/media/videos", sub: d.name ?? "", color: Theme.accent, action: "open", dwell: 3600 },
             caps: { label: d.label ?? "Caps Lock", sub: d.sub ?? "", color: Theme.accent },
             track: { label: d.title ?? "", sub: d.artist ?? "", color: Theme.accent, art: d.artUrl ?? "" },
 
@@ -527,11 +562,11 @@ Singleton {
             dl: { label: d.name ?? "", sub: d.sub ?? "", pct: d.pct ?? 0, color: Theme.accent, bar: true },
             dnd: { label: "Do not disturb " + (toggles.dnd ? "on" : "off"), sub: "", color: toggles.dnd ? Theme.warning : Theme.accent },
             night: { label: "Night light " + (toggles.night ? "on" : "off"), sub: NightLight.temperature + " K", color: Theme.warning },
-            qrres: { label: d.label ?? "", sub: d.sub ?? "", color: Theme.success, dwell: 5200 },
-            shelf: { label: d.label ?? "Added to shelf", sub: d.sub ?? "", color: Theme.success },
-            lsdone: { label: d.label ?? "Received", sub: d.sub ?? "", color: d.bad ? Theme.warning : Theme.success }
+            qrres: { label: d.label ?? "", sub: d.sub ?? "", color: Theme.success, action: /^https?:\/\//.test(d.text ?? "") ? "open" : "", dwell: 5200 },
+            shelf: { label: d.label ?? "Added to shelf", sub: d.sub ?? "", color: Theme.success, action: "open" },
+            lsdone: { label: d.label ?? "received", sub: d.sub ?? "", color: d.bad ? Theme.warning : Theme.success }
         };
-        const base = { label: "", sub: "", pct: 0, color: Theme.accent, bar: false, save: false, persist: false, dwell: 2900, art: "" };
+        const base = { label: "", sub: "", pct: 0, color: Theme.accent, bar: false, action: "", persist: false, dwell: 2900, art: "" };
         return Object.assign({}, base, S[kind] ?? {});
     }
 }

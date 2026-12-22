@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "root:/singletons"
+import "root:/components"
 
 PanelWindow {
     id: root
@@ -11,20 +12,46 @@ PanelWindow {
     property var payload: ({})
     property bool showing: false
 
-    readonly property string headline: kind === "shot" && payload.saved ? "Saved" : spec.label || payload.title || ""
+    readonly property var pictos: ({
+        shot: ".##..#######.############",
+        rec: ".###.###############.###.",
+        recdone: "....#...###.##.###...#...",
+        qrres: "##.####.#.....###.#.##.##",
+        bt: ".###.#...##...###.####.##",
+        mic: ".###..###.#.#.#.###...#..",
+        dnd: ".###.##...#....##....###.",
+        night: "#.#.#.###.#####.###.#.#.#",
+        caps: ".....######.#.######.....",
+        shelf: "#...##...###########.....",
+        lsdone: "..#....#..#####.###...#..",
+        busy: "#####.###...#...###.#####",
+        track: "..###..#....#..###..###.."
+    })
+    readonly property string picto: root.pictos[root.kind] ?? ""
+    readonly property var fixed: ["vol", "bri", "charge", "unplug", "low", "critical", "mic", "shot", "rec", "recdone", "caps", "dnd", "night", "shelf"]
+    readonly property string rawHead: kind === "shot" && payload.saved ? "Saved" : spec.label || payload.title || ""
+    readonly property string headline: root.fixed.indexOf(root.kind) >= 0 ? root.rawHead.toLowerCase() : root.rawHead
     readonly property string detail: spec.sub || payload.artist || ""
+    readonly property bool meter: !!spec.bar
+    readonly property int pct: Math.round(Math.max(0, Math.min(100, spec.pct ?? 0)))
+    readonly property int padSide: 34
+    readonly property int padTop: 18
+    readonly property int padBottom: 20
+    readonly property int fall: 210
 
     visible: reveal.mapped
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
 
     anchors.top: true
-    margins.top: Math.round((root.screen?.height ?? 1080) * 0.1)
-    implicitWidth: box.width
-    implicitHeight: box.height
+    implicitWidth: band.width
+    implicitHeight: band.height
+    mask: Region {
+        item: content
+    }
 
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.namespace: "quickshell-bare-osd"
+    WlrLayershell.namespace: "quickshell-bare-hud"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     Connections {
@@ -51,147 +78,161 @@ PanelWindow {
     Reveal {
         id: reveal
         shown: root.showing
-        width: box.width
-        height: box.height
+        width: band.width
+        height: band.height
 
-        Rectangle {
-            id: box
+        Item {
+            id: band
 
-            readonly property int pad: 8
-            readonly property int cover: root.spec.art ? Math.round(Theme.themeSize * 3.6) : 0
-            readonly property var lines: [
-                root.headline !== "" ? head.implicitHeight : -1,
-                root.detail !== "" ? sub.implicitHeight : -1,
-                root.spec.bar ? 3 : -1
-            ].filter(h => h >= 0)
-            readonly property real textHeight: lines.reduce((a, h) => a + h, 0) + col.spacing * Math.max(0, lines.length - 1)
-
-            width: root.spec.art ? 380 : 340
-            height: Math.max(cover, textHeight) + pad * 2
-            color: root.spec.color
-            border.width: 1
-            border.color: root.spec.color
+            width: content.width + (root.padSide + root.fall) * 2
+            height: content.height + root.padTop + root.padBottom + root.fall
 
             HoverHandler {
                 onHoveredChanged: BareState.osdHovered = hovered
             }
 
-            Item {
-                visible: box.cover > 0
-                x: box.pad
-                anchors.verticalCenter: parent.verticalCenter
-                width: box.cover
-                height: box.cover
-                clip: true
-
-                Rectangle {
-                    anchors.fill: parent
-                    color: Theme.alpha(Theme.bg, 0.2)
-                }
-
-                Image {
-                    readonly property bool letterboxed: /ytimg\.com\/vi\/[^/]+\/hqdefault/.test(root.spec.art)
-
-                    anchors.centerIn: parent
-                    width: letterboxed ? parent.width * 16 / 9 : parent.width
-                    height: letterboxed ? parent.height * 4 / 3 : parent.height
-                    source: root.spec.art
-                    sourceSize: Qt.size(Math.round(width * 2), Math.round(height * 2))
-                    fillMode: letterboxed ? Image.Stretch : Image.PreserveAspectCrop
-                    asynchronous: true
-                    opacity: status === Image.Ready ? 1 : 0
-
-                    Behavior on opacity {
-                        NumberAnimation { duration: Motion.glide }
-                    }
-                }
+            Scrim {
+                x: root.fall
+                y: -60
+                width: content.width + root.padSide * 2
+                height: 60 + root.padTop + content.height + root.padBottom
             }
 
-            Column {
-                id: col
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: box.cover > 0 ? box.pad + box.cover + 10 : 10
-                anchors.rightMargin: 10
-                spacing: 4
+            Row {
+                id: content
+                x: root.fall + root.padSide
+                y: root.padTop
+                spacing: 22
 
-                Row {
-                    width: parent.width
-                    spacing: 10
-                    visible: root.headline !== ""
+                DotClock {
+                    id: number
+                    visible: root.meter
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: String(root.pct).padStart(3, " ")
+                    dot: 6
+                    step: 8
+                    ink: root.spec.color
+                    track: Theme.alpha(Theme.fg, 0.07)
+                }
 
-                    Text {
-                        id: head
-                        width: parent.width - (root.spec.save ? save.width + parent.spacing : 0)
-                        text: root.headline
-                        color: Theme.bg
-                        wrapMode: root.spec.art ? Text.Wrap : Text.NoWrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        font.family: Theme.themeMono
-                        font.pixelSize: Theme.themeSize
-                        renderType: Text.NativeRendering
+                Item {
+                    visible: !!root.spec.art
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 64
+                    height: 64
+                    clip: true
+
+                    Image {
+                        readonly property bool letterboxed: /ytimg\.com\/vi\/[^/]+\/hqdefault/.test(root.spec.art)
+
+                        anchors.centerIn: parent
+                        width: letterboxed ? parent.width * 16 / 9 : parent.width
+                        height: letterboxed ? parent.height * 4 / 3 : parent.height
+                        source: root.spec.art
+                        sourceSize: Qt.size(Math.round(width * 2), Math.round(height * 2))
+                        fillMode: letterboxed ? Image.Stretch : Image.PreserveAspectCrop
+                        asynchronous: true
+                        opacity: status === Image.Ready ? 1 : 0
+
+                        Behavior on opacity {
+                            NumberAnimation { duration: Motion.glide }
+                        }
                     }
+                }
 
-                    Rectangle {
-                        id: save
-                        anchors.verticalCenter: head.verticalCenter
-                        visible: root.spec.save
-                        width: saveText.implicitWidth + 14
-                        height: saveText.implicitHeight + 2
-                        color: saveArea.containsMouse ? Theme.bg : "transparent"
-                        border.width: 1
-                        border.color: Theme.bg
+                Grid {
+                    visible: !root.meter && !root.spec.art
+                    anchors.verticalCenter: parent.verticalCenter
+                    columns: root.picto ? 5 : 3
+                    spacing: root.picto ? 2 : 3
+
+                    Repeater {
+                        model: root.picto ? 25 : 9
+
+                        Rectangle {
+                            required property int index
+                            readonly property bool on: root.picto ? root.picto[index] === "#" : index % 2 === 0
+                            width: 6
+                            height: 6
+                            color: on ? root.spec.color : Theme.alpha(root.spec.color, root.picto ? 0.12 : 0.35)
+                        }
+                    }
+                }
+
+                Column {
+                    id: words
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(Math.max(headRow.implicitWidth, sub.implicitWidth, root.meter ? meterRow.width : 0), 420)
+                    spacing: 5
+
+                    Row {
+                        id: headRow
+                        spacing: 14
+                        visible: root.headline !== ""
 
                         Text {
-                            id: saveText
-                            anchors.centerIn: parent
-                            text: "save"
-                            color: saveArea.containsMouse ? root.spec.color : Theme.bg
+                            id: head
+                            width: Math.min(implicitWidth, 420 - (root.spec.action ? act.width + 14 : 0))
+                            text: root.headline
+                            color: Theme.fg
+                            elide: Text.ElideRight
                             font.family: Theme.themeMono
-                            font.pixelSize: Theme.themeSize - 2
+                            font.pixelSize: Theme.themeSize
                             renderType: Text.NativeRendering
                         }
 
-                        MouseArea {
-                            id: saveArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: BareState.saveShot()
+                        Text {
+                            id: act
+                            visible: !!root.spec.action
+                            text: root.spec.action
+                            color: actArea.containsMouse ? Theme.fg : root.spec.color
+                            font.family: Theme.themeMono
+                            font.pixelSize: Theme.themeSize
+                            font.underline: actArea.containsMouse
+                            renderType: Text.NativeRendering
+
+                            MouseArea {
+                                id: actArea
+                                anchors.fill: parent
+                                anchors.margins: -6
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: BareState.osdAction()
+                            }
                         }
                     }
-                }
 
-                Text {
-                    id: sub
-                    width: parent.width
-                    text: root.detail
-                    visible: text !== ""
-                    wrapMode: Text.Wrap
-                    maximumLineCount: root.spec.art ? 1 : 3
-                    color: Theme.bg
-                    elide: Text.ElideRight
-                    font.family: Theme.themeMono
-                    font.pixelSize: Theme.themeSize - 2
-                    renderType: Text.NativeRendering
-                }
+                    Text {
+                        id: sub
+                        width: Math.min(implicitWidth, 420)
+                        text: root.detail
+                        visible: text !== ""
+                        color: Theme.fgDim
+                        elide: Text.ElideRight
+                        font.family: Theme.themeMono
+                        font.pixelSize: Theme.themeSizeSmall
+                        renderType: Text.NativeRendering
+                    }
 
-                Rectangle {
-                    width: parent.width
-                    height: 3
-                    visible: root.spec.bar
-                    color: Theme.alpha(Theme.bg, 0.25)
+                    Row {
+                        id: meterRow
+                        visible: root.meter
+                        topPadding: 3
+                        spacing: 3
 
-                    Rectangle {
-                        width: parent.width * Math.max(0, Math.min(100, root.spec.pct)) / 100
-                        height: parent.height
-                        color: Theme.bg
+                        Repeater {
+                            model: 25
 
-                        Behavior on width {
-                            enabled: reveal.settled
-                            NumberAnimation { duration: Motion.glide; easing.type: Motion.curve }
+                            Rectangle {
+                                required property int index
+                                width: 6
+                                height: 6
+                                color: index < Math.round(root.pct / 4) ? root.spec.color : Theme.alpha(Theme.fg, 0.1)
+
+                                Behavior on color {
+                                    ColorAnimation { duration: 90 }
+                                }
+                            }
                         }
                     }
                 }

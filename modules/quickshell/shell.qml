@@ -45,8 +45,8 @@ ShellRoot {
     Transfer {}
     Cheatsheet {}
     Overview {}
-    PaletteBackdrop {}
     PaletteWindow {}
+    ShotEditor {}
 
     IpcHandler {
         target: "bare"
@@ -72,6 +72,7 @@ ShellRoot {
         function brightness(v: int): void { BareState.setBrightness(v); BareState.showOsd("bri"); }
 
         function micMute(): void { BareState.toggleMicMute(); }
+        function caps(): void { BareState.capsToggled(); }
         function brightnessUp(): void { BareState.stepBrightness(5); }
         function brightnessDown(): void { BareState.stepBrightness(-5); }
 
@@ -87,6 +88,20 @@ ShellRoot {
     Variants {
         model: Quickshell.screens
         delegate: Dim {}
+    }
+
+    Variants {
+        model: Quickshell.screens
+        delegate: Living {}
+    }
+
+    IpcHandler {
+        target: "desktop"
+        function led(): string {
+            Desktop.toggleLed();
+            BareState.showOsd("msg", { label: "dot shader line", sub: Desktop.ledLine ? "on" : "off" });
+            return Desktop.ledLine ? "on" : "off";
+        }
     }
 
     Loader {
@@ -139,6 +154,12 @@ ShellRoot {
         function request(json: string): string { return Auth.request(json); }
         function pending(): int { return Auth.queue.length; }
         function cancel(): void { Auth.cancelAll(); }
+    }
+
+    IpcHandler {
+        target: "shot"
+        function edit(path: string, output: string): void { Shot.edit(path, output); }
+        function close(): void { Shot.close(); }
     }
 
     IpcHandler {
@@ -219,6 +240,13 @@ ShellRoot {
             LocalSend.sendTo(p);
             return "sending " + n + " to " + p.alias;
         }
+        function phone(paths: string): string {
+            const d = LocalSend.targets[0];
+            if (!d)
+                return "no trusted device";
+            const urls = paths.split("\n").filter(p => p !== "");
+            return LocalSend.beamWaking(urls, d.fingerprint) ? "sending to " + d.alias : "nothing to send";
+        }
         function paste(): string {
             LocalSend.paste();
             return "reading the clipboard";
@@ -271,6 +299,7 @@ ShellRoot {
         target: "recording"
         function start(): void { BareState.startRecording(); }
         function stop(): void { BareState.stopRecording(); }
+        function saved(path: string): void { BareState.recordingSaved(path); }
         function toggle(): void {
             if (BareState.recording)
                 Quickshell.execDetached(["system-manager", "rec"]);

@@ -205,7 +205,7 @@ somewhere else, rename those and delete the parts that only make sense here.
 3. Delete what is personal to this machine's owner - each is one directory, plus its
    scripts under `scripts/`:
    ```sh
-   git rm -r modules/{calendar,deadlines,isep-site,phone,moodle,sc,sessions,mic,wireguard} modules/packages/personal.nix scripts/{calendar,deadlines,isep-site,phone,moodle,sc,sessions,mic,packages}
+   git rm -r modules/{calendar,deadlines,isep-site,phone,moodle,sc,sessions,vela-phone,mic,wireguard} modules/packages/personal.nix scripts/{calendar,deadlines,isep-site,phone,moodle,sc,sessions,vela-phone,mic,packages}
    ```
    and, unless you set them up, `modules/secureboot` (needs `sbctl create-keys` and the
    keys enrolled in firmware) and `modules/gaming` (needs NVIDIA hybrid graphics).
@@ -218,7 +218,8 @@ somewhere else, rename those and delete the parts that only make sense here.
    ```sh
    git mv hosts/victus hosts/<host>
    sed -i 's/\bneru\b/<user>/g' hosts/<host>/default.nix modules/flake/system.nix \
-     modules/sddm/sddm.nix modules/virtualisation/virtualisation.nix
+     modules/sddm/sddm.nix modules/virtualisation/virtualisation.nix \
+     modules/nix/nix.nix modules/gaming/gaming.nix
    sed -i 's/\bvictus\b/<host>/g' hosts/<host>/default.nix modules/flake/system.nix \
      modules/neovim/neovim.nix modules/emacs/emacs.nix
    ```

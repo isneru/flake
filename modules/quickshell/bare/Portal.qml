@@ -4,7 +4,7 @@ import "root:/singletons"
 ShaderEffect {
     id: root
 
-    property bool running: visible
+    property bool running: visible && Window.visibility !== Window.Hidden
     property real time: 0
     property real cell: 4
     property real heat: 0
@@ -12,6 +12,7 @@ ShaderEffect {
     property color ink: Theme.accent
     property color paper: Theme.bgDim
     property vector4d hole: Qt.vector4d(0, 0, 0, 0)
+    property real corner: 0
     readonly property vector2d dims: Qt.vector2d(width, height)
     property vector2d shift: Qt.vector2d(0, 0)
 

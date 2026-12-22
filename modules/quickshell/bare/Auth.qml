@@ -3,13 +3,15 @@ import Quickshell
 import Quickshell.Wayland
 import "root:/singletons"
 
-Sheet {
+Drop {
     id: root
 
     shown: Auth.pending
     visible: Auth.pending
-    title: Auth.caption.charAt(0) + Auth.caption.slice(1).toLowerCase()
+    title: Auth.caption.toLowerCase()
     sub: Auth.queue.length > 1 ? `${Auth.queue.length - 1} more waiting after this one` : ""
+    bodyWidth: 480
+    bodyHeight: col.implicitHeight
     WlrLayershell.namespace: "quickshell-bare-auth"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
@@ -31,7 +33,7 @@ Sheet {
 
     Column {
         id: col
-        width: Math.min(parent.width, 760)
+        width: parent.width
         spacing: 16
 
         Keys.onEscapePressed: Auth.cancel()
@@ -72,19 +74,76 @@ Sheet {
             }
         }
 
-        Rectangle {
-            width: parent.width
-            height: field.implicitHeight + 20
+        Item {
+            id: line
+            readonly property int step: 16
+            readonly property int cells: field.length < 13 ? 13 : field.length < 17 ? 17 : 21 + Math.ceil(Math.max(0, field.length - 20) / 4) * 4
+            readonly property bool busy: !Auth.inputEnabled && field.length > 0
+            property real sweep: -3
+            width: Auth.echo ? parent.width : Math.min(cells * step, parent.width)
+            height: 36
             visible: !Auth.confirming && !Auth.displaying
-            color: Theme.bg
-            border.width: field.activeFocus ? 2 : 1
-            border.color: field.activeFocus ? Theme.accent : Theme.border
+            transform: Translate {
+                id: nudge
+            }
+
+            NumberAnimation on sweep {
+                running: line.busy
+                from: -3
+                to: line.cells + 3
+                duration: 900
+                loops: Animation.Infinite
+            }
+
+            Repeater {
+                model: Auth.echo ? 0 : line.cells
+
+                Rectangle {
+                    required property int index
+                    readonly property bool lit: index < field.length
+                    readonly property bool caret: index === field.length && field.activeFocus && !line.busy
+                    x: index * line.step
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 10
+                    height: 10
+                    color: line.busy && lit && Math.abs(index - line.sweep) < 2 ? Theme.accent : lit ? Theme.fg : caret ? Theme.accent : Theme.alpha(Theme.fg, 0.12)
+
+                    Behavior on color {
+                        ColorAnimation { duration: 90 }
+                    }
+                }
+            }
+
+            Rectangle {
+                visible: Auth.echo
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: field.activeFocus ? 2 : 1
+                color: field.activeFocus ? Theme.accent : Theme.border
+            }
+
+            SequentialAnimation {
+                id: shake
+                NumberAnimation { target: nudge; property: "x"; to: -10; duration: 40 }
+                NumberAnimation { target: nudge; property: "x"; to: 10; duration: 70 }
+                NumberAnimation { target: nudge; property: "x"; to: -6; duration: 60 }
+                NumberAnimation { target: nudge; property: "x"; to: 4; duration: 50 }
+                NumberAnimation { target: nudge; property: "x"; to: 0; duration: 40 }
+            }
+
+            Connections {
+                target: Auth
+                function onStatusChanged() {
+                    if (Auth.statusIsError)
+                        shake.restart();
+                }
+            }
 
             TextInput {
                 id: field
                 anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
+                opacity: Auth.echo ? 1 : 0
+                cursorVisible: Auth.echo && activeFocus
                 verticalAlignment: TextInput.AlignVCenter
                 enabled: Auth.inputEnabled
                 echoMode: Auth.echo ? TextInput.Normal : TextInput.Password
@@ -161,24 +220,13 @@ Sheet {
     }
 
     footer: [
-        Hint {
-            key: "Enter"
+        TextButton {
             label: Auth.confirmLabel.toLowerCase()
             primary: true
-            interactive: true
             onClicked: root.submit()
         },
-        Hint {
-            key: "Tab"
-            label: "remember"
-            visible: Auth.canRemember
-            interactive: true
-            onClicked: remember.on = !remember.on
-        },
-        Hint {
-            key: "Esc"
+        TextButton {
             label: Auth.denyLabel.toLowerCase()
-            interactive: true
             onClicked: Auth.cancel()
         }
     ]

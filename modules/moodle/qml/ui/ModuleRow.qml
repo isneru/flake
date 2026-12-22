@@ -20,8 +20,8 @@ Rectangle {
     readonly property bool expandable: root.openable && !root.jumpsToLink && !root.opensOneFile
 
     implicitHeight: column.implicitHeight + 16
-    radius: Style.r(Theme.rRow)
-    color: root.label ? "transparent" : (hover.hovered || root.expanded ? Style.surfaceHover : Style.surface)
+    radius: Style.r(10)
+    color: root.label ? Theme.alpha(Theme.bgAlt, 0) : (hover.hovered || root.expanded ? Theme.alpha(Theme.bgAlt, 0.6) : Theme.alpha(Theme.bgAlt, 0))
 
     Behavior on color {
         ColorAnimation {
@@ -97,7 +97,7 @@ Rectangle {
 
             Icon {
                 visible: root.expandable
-                text: "expand_more"
+                text: "chevron-down"
                 size: 16
                 color: Style.faint
                 rotation: root.expanded ? 180 : 0
@@ -105,13 +105,15 @@ Rectangle {
                 Behavior on rotation {
                     NumberAnimation {
                         duration: 160
+                        easing.type: Easing.OutQuint
                     }
                 }
             }
 
             IconButton {
-                glyph: "open_in_new"
+                glyph: "external-link"
                 tint: Style.faint
+                opacity: hover.hovered ? 1 : 0
                 onActivated: Moodle.browse(root.module ? root.module.url : "")
             }
         }
@@ -150,7 +152,7 @@ Rectangle {
                     Layout.fillWidth: true
                     height: 32
                     radius: Style.r(9)
-                    color: linkHover.hovered ? Style.surfaceHover : "transparent"
+                    color: linkHover.hovered ? Theme.alpha(Theme.bgAlt, 0.6) : Theme.alpha(Theme.bgAlt, 0)
 
                     HoverHandler {
                         id: linkHover

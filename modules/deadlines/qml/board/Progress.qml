@@ -1,5 +1,6 @@
 import QtQuick
 import "root:/singletons"
+import "root:/components"
 import "root:/store"
 
 Row {
@@ -11,24 +12,16 @@ Row {
 
     spacing: 8
 
-    Rectangle {
+    Led {
         anchors.verticalCenter: parent.verticalCenter
         width: root.width - count.implicitWidth - root.spacing
-        height: 4
-        color: Theme.alpha(Style.muted, 0.25)
-
-        Rectangle {
-            width: root.total ? parent.width * root.done / root.total : 0
-            height: parent.height
-            color: root.done === root.total ? Theme.success : root.tint
-
-            Behavior on width {
-                NumberAnimation {
-                    duration: 180
-                    easing.type: Easing.OutQuint
-                }
-            }
-        }
+        cell: 4
+        rows: 2
+        outline: false
+        interactive: false
+        glide: 180
+        track: Theme.alpha(Style.muted, 0.25)
+        segments: [{ start: 0, end: root.total ? root.done / root.total : 0, color: root.done === root.total ? Theme.success : root.tint, density: 0.6, gain: 1 }]
     }
 
     Text {

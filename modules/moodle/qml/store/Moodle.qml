@@ -276,6 +276,64 @@ Singleton {
         return Qt.formatDateTime(new Date(when * 1000), "d MMM");
     }
 
+    function code(shortname: string): string {
+        const m = /([A-Z][A-Z0-9]{2,})\(\d+\)\s*$/.exec(shortname || "");
+        return m ? m[1] : (shortname || "").replace(/\(\d+\)\s*$/, "");
+    }
+
+    function title(fullname: string): string {
+        const parts = (fullname || "").split(" - ").map(p => p.trim());
+        const name = parts.length >= 3 ? parts[1] : parts.length === 2 ? parts[1] : parts[0];
+        return /semestre|\d{4}\/\d{4}/i.test(name) ? parts[0] : name;
+    }
+
+    function tidy(name: string): string {
+        const quoted = /'(.+)'/.exec(name || "");
+        const text = quoted ? quoted[1] : (name || "").replace(/\s+is due$/i, "");
+        return text.replace(/\s*-\s*\d{1,2}\/\d{1,2}\/\d{4}.*$/, "");
+    }
+
+    function subject(text: string): var {
+        const m = /^([A-Z0-9_\-\(\) \/]{2,40}):\s+(.+)$/.exec(text || "");
+        return m ? {
+            code: root.code(m[1].trim()).replace(/\s+\d{4}\/\d{4}$/, ""),
+            text: m[2]
+        } : {
+            code: "",
+            text: text || ""
+        };
+    }
+
+    function preview(text: string, title: string): string {
+        let t = (text || "").replace(/\s+/g, " ").trim();
+        const crumb = t.lastIndexOf("»", 200);
+        if (crumb >= 0)
+            t = t.slice(crumb + 1).trim();
+        for (let i = 0; i < 2 && title && t.startsWith(title); i++)
+            t = t.slice(title.length).trim();
+        const by = /\spor\s[^»]{2,80}?\s-\s[^,]{3,20},\s*\d{1,2} de \S+ de \d{4},? às\s*\d{1,2}:\d{2}\s*/.exec(t.slice(0, 500));
+        if (by)
+            t = t.slice(by.index + by[0].length);
+        t = t.replace(/^Olá [^,]{2,60},\s*/, "");
+        return /^[»…\.\s]*$/.test(t) ? "" : t;
+    }
+
+    function until(when: int): string {
+        const delta = when - Date.now() / 1000;
+        if (delta < 0)
+            return "Overdue";
+        if (delta < 3600)
+            return `In ${Math.max(1, Math.round(delta / 60))} min`;
+        if (delta < 86400)
+            return `In ${Math.round(delta / 3600)} hours`;
+        const d = Math.ceil(delta / 86400);
+        return d === 1 ? "Tomorrow" : `In ${d} days`;
+    }
+
+    function days(when: int): int {
+        return Math.max(0, Math.ceil((when - Date.now() / 1000) / 86400));
+    }
+
     function stamp(when: int): string {
         if (!when)
             return "";
@@ -297,47 +355,47 @@ Singleton {
     function modIcon(modname: string): string {
         switch (modname) {
         case "assign":
-            return "assignment";
+            return "clipboard-list";
         case "quiz":
-            return "quiz";
+            return "file-question-mark";
         case "forum":
-            return "forum";
+            return "messages-square";
         case "resource":
-            return "description";
+            return "file-text";
         case "folder":
             return "folder";
         case "url":
             return "link";
         case "page":
-            return "article";
+            return "file-text";
         case "book":
-            return "menu_book";
+            return "book-open";
         case "label":
-            return "notes";
+            return "notebook-text";
         case "lesson":
-            return "school";
+            return "graduation-cap";
         case "glossary":
-            return "spellcheck";
+            return "book-a";
         case "wiki":
-            return "hub";
+            return "network";
         case "feedback":
         case "questionnaire":
         case "survey":
-            return "rate_review";
+            return "message-square-text";
         case "choice":
-            return "how_to_vote";
+            return "vote";
         case "workshop":
-            return "groups";
+            return "users";
         case "attendance":
-            return "fact_check";
+            return "clipboard-check";
         case "chat":
-            return "chat";
+            return "message-circle";
         case "lti":
-            return "extension";
+            return "puzzle";
         case "scorm":
-            return "interactive_space";
+            return "shapes";
         default:
-            return "widgets";
+            return "layout-grid";
         }
     }
 
@@ -345,23 +403,23 @@ Singleton {
         const n = String(name ?? "").toLowerCase();
         const m = String(mime ?? "");
         if (m.indexOf("pdf") >= 0 || n.endsWith(".pdf"))
-            return "picture_as_pdf";
+            return "file-text";
         if (m.indexOf("image") === 0)
             return "image";
         if (m.indexOf("video") === 0)
-            return "movie";
+            return "film";
         if (m.indexOf("audio") === 0)
-            return "audio_file";
+            return "file-music";
         if (/\.(zip|rar|7z|tar|gz|tgz)$/.test(n))
-            return "folder_zip";
+            return "file-archive";
         if (/\.(docx?|odt|rtf)$/.test(n))
-            return "description";
+            return "file-text";
         if (/\.(pptx?|odp)$/.test(n))
-            return "slideshow";
+            return "presentation";
         if (/\.(xlsx?|ods|csv)$/.test(n))
-            return "table_chart";
+            return "sheet";
         if (/\.(java|py|c|cpp|h|hpp|js|ts|sql|sh|nix|html|css|json|xml)$/.test(n))
-            return "code";
-        return "draft";
+            return "file-code";
+        return "file";
     }
 }

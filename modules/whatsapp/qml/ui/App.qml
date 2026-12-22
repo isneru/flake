@@ -3,15 +3,40 @@ import QtQuick.Layouts
 import "root:/singletons"
 import "root:/store"
 
-Item {
+Rectangle {
     id: root
+
+    color: Style.chrome
 
     property string prefix: ""
     property var hints: []
     property string typed: ""
+    property Item picker: null
+
+    readonly property var emoji: ["👍", "❤️", "😂", "😮", "😢", "🙏"]
 
     Keys.onPressed: event => {
-        event.accepted = root.hints.length ? root.pick(event) : root.command(event);
+        event.accepted = root.picker ? root.choose(event) : root.hints.length ? root.pick(event) : root.command(event);
+    }
+
+    Connections {
+        target: Chats
+        function onChoose(item): void {
+            root.picker = item;
+        }
+        function onJidChanged(): void {
+            root.picker = null;
+            root.hints = [];
+        }
+    }
+
+    function choose(event): bool {
+        const n = parseInt(event.text);
+        if (n >= 1 && n <= root.emoji.length)
+            Chats.react(root.picker.key, root.emoji[n - 1]);
+        if (event.key === Qt.Key_Escape || (n >= 1 && n <= root.emoji.length))
+            root.picker = null;
+        return true;
     }
 
     function command(event): bool {
@@ -25,11 +50,16 @@ Item {
             case Qt.Key_U:
                 root.scroll(-root.height / 2);
                 return true;
+            case Qt.Key_F:
+                chat.openFind();
+                return true;
             }
             return false;
         }
         if (event.key === Qt.Key_Escape) {
-            if (Chats.reply)
+            if (Chats.find)
+                Chats.find = "";
+            else if (Chats.reply)
                 Chats.reply = null;
             else
                 Chats.query = "";
@@ -67,7 +97,26 @@ Item {
             chat.list.positionViewAtBeginning();
             return true;
         case "G":
-            chat.list.positionViewAtEnd();
+            chat.toEnd();
+            return true;
+        case "?":
+            chat.openFind();
+            return true;
+        case "n":
+        case "N":
+            Chats.step(event.text === "n" ? 1 : -1);
+            return true;
+        case "e":
+            root.showHints("react");
+            return true;
+        case "c":
+            root.showHints("edit");
+            return true;
+        case "x":
+            root.showHints("remove");
+            return true;
+        case "y":
+            root.showHints("copy");
             return true;
         case "J":
         case "K":
@@ -115,7 +164,7 @@ Item {
         const bottom = top + view.height;
         const found = [];
         for (const item of view.contentItem.children) {
-            if (item.key === undefined || !item.visible || item.deleted || (action === "save" && !item.media))
+            if (item.key === undefined || !item.visible || !item.can(action))
                 continue;
             const box = item.box;
             const p = box.mapToItem(root, 0, 0);
@@ -172,17 +221,10 @@ Item {
         Sidebar {
             id: sidebar
             visible: Chats.sidebar
-            Layout.preferredWidth: 300
+            Layout.preferredWidth: 330
             Layout.fillHeight: true
             onDone: root.forceActiveFocus()
             onPicked: chat.write()
-        }
-
-        Rectangle {
-            visible: Chats.sidebar
-            Layout.preferredWidth: 1
-            Layout.fillHeight: true
-            color: Theme.border
         }
 
         Rectangle {
@@ -190,11 +232,24 @@ Item {
             readonly property string key: Chats.jid
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: Theme.bg
+            Layout.topMargin: Style.inset
+            Layout.bottomMargin: Style.inset
+            Layout.rightMargin: Style.inset
+            Layout.leftMargin: sidebar.visible ? 0 : Style.inset
+            radius: Style.r(14)
+            color: Style.card
+
+            Rectangle {
+                z: 100
+                anchors.fill: parent
+                radius: parent.radius
+                color: "transparent"
+                border.width: 1
+                border.color: Theme.border
+            }
             clip: true
 
             property real rise: 1
-            property int dir: 1
 
             NumberAnimation {
                 id: paneIn
@@ -212,7 +267,6 @@ Item {
                 id: chat
                 anchors.fill: parent
                 opacity: pane.rise
-                transform: Translate { x: (1 - pane.rise) * 14 * pane.dir }
                 onLeave: root.forceActiveFocus()
             }
         }
@@ -234,8 +288,6 @@ Item {
             height: label.implicitHeight + 2
             radius: Style.r(3)
             color: Theme.accent
-            border.color: Theme.border
-            border.width: 1
 
             Row {
                 id: label
@@ -258,5 +310,88 @@ Item {
                 }
             }
         }
+    }
+
+    Rectangle {
+        id: palette
+
+        readonly property Item target: root.picker
+        readonly property point at: palette.target ? palette.target.box.mapToItem(root, 0, 0) : Qt.point(0, 0)
+
+        visible: !!palette.target
+        z: 101
+        x: Math.max(8, Math.min(root.width - width - 8, palette.at.x))
+        y: palette.at.y - height - 6 < 8 ? palette.at.y + (palette.target ? palette.target.box.height : 0) + 6 : palette.at.y - height - 6
+        width: faces.implicitWidth + 12
+        height: faces.implicitHeight + 12
+        radius: Style.r(12)
+        color: Theme.bgAlt
+        border.color: Theme.edge
+        border.width: 1
+
+        TapHandler {
+            onTapped: {}
+        }
+
+        Row {
+            id: faces
+            x: 6
+            y: 6
+            spacing: 2
+
+            Repeater {
+                model: root.emoji
+
+                delegate: Rectangle {
+                    id: face
+
+                    required property string modelData
+                    required property int index
+
+                    width: 40
+                    height: 46
+                    radius: Style.r(9)
+                    color: faceHover.hovered ? Style.hover : Style.clear
+
+                    HoverHandler {
+                        id: faceHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+
+                    TapHandler {
+                        gesturePolicy: TapHandler.ReleaseWithinBounds
+                        onTapped: {
+                            Chats.react(root.picker.key, face.modelData);
+                            root.picker = null;
+                        }
+                    }
+
+                    Column {
+                        anchors.centerIn: parent
+
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: face.modelData
+                            font.pixelSize: 20
+                        }
+
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: face.index + 1
+                            font.family: Style.monoFamily
+                            font.pixelSize: Style.tiny
+                            color: Style.faint
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        visible: !!root.picker
+        z: 100
+        onClicked: root.picker = null
     }
 }

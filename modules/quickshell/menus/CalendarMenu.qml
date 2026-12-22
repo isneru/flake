@@ -8,6 +8,7 @@ Scope {
     readonly property var levels: ["calendar", "event"]
     readonly property var targets: ["cal"]
     readonly property var width: ({ calendar: 900 })
+    readonly property var visual: ({ calendar: PaletteState.q === "" ? "DayView" : "" })
 
     function rows(lv) {
         if (lv.key === "calendar")
@@ -43,8 +44,8 @@ Scope {
         if (lv.key !== "calendar")
             return [];
         const state = !Agenda.connected ? "not connected, run system-manager cal sync"
-            : Agenda.syncing ? "syncing" : (Agenda.writing ? "saving" : "google calendar");
-        return [{ type: "text", label: state }];
+            : Agenda.syncing ? "syncing" : (Agenda.writing ? "saving" : "");
+        return state ? [{ type: "text", label: state }] : [];
     }
 
     function run(lv, it) {

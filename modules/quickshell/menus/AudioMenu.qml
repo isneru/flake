@@ -49,11 +49,12 @@ Scope {
 
     function mixerRows() {
         const level = (key, label, n, section) => ({ key: key, label: label, cat: "", section: section, menu: "audiolevel", title: label, args: { node: key }, adjust: true,
-            hint: "[Left/Right] 5% steps", meter: n?.audio?.volume ?? 0, muted: !!n?.audio?.muted,
+            meter: n?.audio?.volume ?? 0, muted: !!n?.audio?.muted,
             right: n?.audio?.muted ? "muted" : Math.round((n?.audio?.volume ?? 0) * 100) + "%" });
         const devs = Menu.audioNodes.filter(n => !n.isStream);
         const device = (list, current, section) => {
-            const names = root.shortNames(list.map(n => root.nodeName(n)));
+            const nicks = list.map(n => root.nodeName(n));
+            const names = root.shortNames(nicks.map((nick, i) => nicks.indexOf(nick) !== nicks.lastIndexOf(nick) ? Menu.line(list[i].description || nick) : nick));
             return list.map((n, i) => ({ key: "dev:" + n.id, label: names[i], cat: "", box: "radio", on: current === n }))
                 .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }))
                 .map((r, i) => i === 0 ? Object.assign(r, { section: section }) : r);
@@ -63,7 +64,19 @@ Scope {
         return [level("volume", "volume", Audio.sink, "levels"), level("mic", "microphone", Audio.micNode)]
             .concat(device(devs.filter(n => n.isSink && (external || n === Pipewire.defaultAudioSink || !/HDMI|DisplayPort/.test(n.description ?? ""))), Pipewire.defaultAudioSink, "outputs"))
             .concat(device(devs.filter(n => !n.isSink), Pipewire.defaultAudioSource, "inputs"))
-            .concat(streams.map((n, i) => level("stream:" + n.id, Menu.line(Apps.nameFor(n)), n, i === 0 ? "apps" : undefined)));
+            .concat(root.streamNames(streams).map((name, i) => level("stream:" + streams[i].id, name, streams[i], i === 0 ? "apps" : undefined)));
+    }
+
+    function streamNames(streams) {
+        const names = streams.map(n => Menu.line(Apps.nameFor(n)));
+        return names.map((name, i) => {
+            const twins = names.map((o, j) => o === name ? j : -1).filter(j => j >= 0);
+            if (twins.length < 2)
+                return name;
+            const media = twins.map(j => Menu.line(streams[j].properties?.["media.name"] ?? ""));
+            const own = media[twins.indexOf(i)];
+            return own && media.filter(m => m === own).length === 1 ? name + " - " + own : name + " " + (twins.indexOf(i) + 1);
+        });
     }
 
     function shortNames(names) {
@@ -81,7 +94,7 @@ Scope {
     }
 
     function nodeName(n) {
-        return Menu.line(n.description || n.nickname || n.name);
+        return Menu.line(n.nickname || n.description || n.name).replace(/ (Sink|Source)$/, "");
     }
 
     function levelText(n) {

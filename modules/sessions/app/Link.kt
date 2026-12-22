@@ -122,6 +122,8 @@ object Link {
         private set
     var rows: List<JSONObject> = emptyList()
         private set
+    var ended: List<JSONObject> = emptyList()
+        private set
     var reason = ""
         private set
     var last = ""
@@ -152,6 +154,8 @@ object Link {
         runCatching {
             val list = JSONArray(saved.getString("rows", "[]"))
             rows = (0 until list.length()).map { list.getJSONObject(it) }
+            val past = JSONArray(saved.getString("ended", "[]"))
+            ended = (0 until past.length()).map { past.getJSONObject(it) }
             usage = saved.getString("usage", null)?.let(::JSONObject)
         }
     }
@@ -197,6 +201,9 @@ object Link {
             val list = message.getJSONArray("list")
             rows = (0 until list.length()).map { list.getJSONObject(it) }
             keep("rows", list.toString())
+            val past = message.optJSONArray("ended") ?: JSONArray()
+            ended = (0 until past.length()).map { past.getJSONObject(it) }
+            keep("ended", past.toString())
         }
         if (message.optString("t") == "usage") {
             usage = message

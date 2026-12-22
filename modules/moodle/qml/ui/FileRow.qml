@@ -11,7 +11,7 @@ Rectangle {
 
     height: 34
     radius: Style.r(9)
-    color: hover.hovered ? Style.surfaceHover : "transparent"
+    color: hover.hovered ? Theme.alpha(Theme.bgAlt, 0.6) : Theme.alpha(Theme.bgAlt, 0)
 
     Behavior on color {
         ColorAnimation {
@@ -40,7 +40,7 @@ Rectangle {
         spacing: 8
 
         Icon {
-            text: root.file ? Moodle.fileIcon(root.file.mime, root.file.name) : "draft"
+            text: root.file ? Moodle.fileIcon(root.file.mime, root.file.name) : "file"
             size: 16
             color: Style.muted
         }
@@ -62,7 +62,7 @@ Rectangle {
         }
 
         IconButton {
-            glyph: "folder_open"
+            glyph: "folder-open"
             tint: Style.faint
             onActivated: Moodle.reveal(root.file ? root.file.path : "")
         }

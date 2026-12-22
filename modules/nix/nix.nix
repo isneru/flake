@@ -3,6 +3,11 @@
   flake.modules.nixos.nix = {
     programs.nix-ld.enable = true;
 
+    programs.nh = {
+      enable = true;
+      flake = "/home/neru/flake";
+    };
+
     nixpkgs.config.allowUnfree = true;
 
     nix.settings.warn-dirty = false;

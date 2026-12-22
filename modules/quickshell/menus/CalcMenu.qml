@@ -22,12 +22,12 @@ Scope {
         return [{ key: "eval", label: root.calcLiveFor === text && root.calcLive ? text + " = " + root.calcLive : text + " = ?", pin: true }];
     }
 
-    function header(lv) {
-        return [{ type: "text", label: "name = expr stores a variable, _ is the last result" }];
+    function placeholder(lv) {
+        return "expression";
     }
 
     function emptyText(lv) {
-        return "type an expression";
+        return "";
     }
 
     function query(lv, text) {

@@ -21,7 +21,7 @@ Singleton {
     readonly property int hot: 85
     readonly property string modeFile: Quickshell.env("XDG_RUNTIME_DIR") + "/fan-mode"
     readonly property var modes: [
-        ["quiet", "quiet", "fans on automatic and power saver, games leave both alone"],
+        ["quiet", "quiet", "quiet fans and power saver, even while gaming"],
         ["auto", "automatic", "full speed when a game runs hot"],
         ["full", "full speed", "fans at full speed until you change it"]
     ]

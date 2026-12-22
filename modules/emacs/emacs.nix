@@ -1,4 +1,7 @@
-{ ... }:
+{ config, ... }:
+let
+  inherit (config.flake.lib) lucide-term;
+in
 {
   flake.modules.homeManager.emacs =
     { pkgs, utils, ... }:
@@ -48,6 +51,7 @@
           bash-language-server
           cargo
           clang-tools
+          emmet-language-server
           fd
           go
           gopls
@@ -88,7 +92,27 @@
         enable = true;
         package = pkgs.emacs-pgtk;
         extraPackages =
-          epkgs: with epkgs; [
+          epkgs:
+          with epkgs;
+          [
+            (trivialBuild {
+              pname = "hel";
+              version = "0.13.0-unstable-2026-11-16";
+              src = pkgs.fetchFromGitHub {
+                owner = "helheim-emacs";
+                repo = "hel";
+                rev = "68941b02448175b8da832054f34a515edc563ba0";
+                hash = "sha256-exRKnjhdMjLFT8eyMeT+u4xTmoRHXyERNhcoRWX20bU=";
+              };
+              packageRequires = [
+                avy
+                dash
+                pcre2el
+                ultra-scroll
+              ];
+            })
+          ]
+          ++ [
             # keep-sorted start
             apheleia
             astro-ts-mode
@@ -113,9 +137,6 @@
             markdown-mode
             move-text
             multiple-cursors
-            nerd-icons
-            nerd-icons-completion
-            nerd-icons-dired
             nix-ts-mode
             orderless
             prisma-ts-mode
@@ -128,6 +149,8 @@
             vertico
             web-mode
             wgrep
+            yasnippet
+            yasnippet-capf
             # keep-sorted end
           ];
       };
@@ -137,7 +160,9 @@
       xdg.configFile."emacs-nix.el".text = ''
         ;;; -*- lexical-binding: t -*-
         (setq neru-nix-grammars "${grammars}/lib")
+        (setq neru-nix-lucide "${lucide-term pkgs}/share/lucide-term/lucide.el")
         (setq neru-nix-tools "${tools}/bin")
+        (setq neru-nix-friendly-snippets "${pkgs.vimPlugins.friendly-snippets}")
         (setq neru-nix-vue-plugin "${pkgs.vue-language-server}/lib/language-tools/packages/language-server")
         (setq neru-nix-tsdk "${pkgs.typescript_5}/lib/node_modules/typescript/lib")
         (setq neru-nix-nixd
@@ -153,6 +178,18 @@
         icon = "emacs";
         terminal = false;
         noDisplay = true;
+      };
+
+      xdg.desktopEntries.emacs-helix = {
+        name = "Emacs (Helix)";
+        genericName = "Text Editor";
+        exec = "emacs --helix %F";
+        icon = "emacs";
+        terminal = false;
+        categories = [
+          "Development"
+          "TextEditor"
+        ];
       };
 
       theme-engine.apps.emacs = {

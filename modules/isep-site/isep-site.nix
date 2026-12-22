@@ -16,7 +16,27 @@ in
       renderVersion = builtins.substring 0 12 (builtins.hashFile "sha256" ./render.py);
       tunnel = "a15e0de7-30b0-49c6-b701-06d631842ddf";
       notes = "/home/neru/notes/isep";
-      page = pkgs.writeTextDir "page.html" (builtins.readFile ./page.html);
+      public = "/var/lib/isep-public";
+      siteVersion =
+        "v"
+        + builtins.substring 0 12 (
+          builtins.hashString "sha256" (
+            lib.concatMapStrings (f: builtins.hashFile "sha256" (./site + "/${f}")) (
+              builtins.attrNames (builtins.readDir ./site)
+            )
+          )
+        );
+      page = pkgs.writeTextDir "page.html" (
+        builtins.replaceStrings
+          [ "/.site/tree.js" "/.site/note.js" "/.site/review.js" "/.site/list.js" ]
+          [
+            "/.site/${siteVersion}/tree.js"
+            "/.site/${siteVersion}/note.js"
+            "/.site/${siteVersion}/review.js"
+            "/.site/${siteVersion}/list.js"
+          ]
+          (builtins.readFile ./page.html)
+      );
       npm =
         path: hash:
         pkgs.fetchurl {
@@ -66,9 +86,11 @@ in
               name=$(basename "$f")
               name=''${name%.*}
               pyftsubset "$f" --flavor=woff2 \
-                --unicodes=U+0020-024F,U+2000-206F,U+20AC,U+2190-21FF,U+2200-22FF,U+2500-25FF,U+F000-F2E0 \
+                --unicodes=U+0020-024F,U+2000-206F,U+20AC,U+2190-21FF,U+2200-22FF,U+2500-25FF \
                 --output-file="$out/''${name/NerdFontMono/ Nerd Font Mono}.woff2"
             done
+            pyftsubset ${pkgs.lucide}/share/fonts/truetype/Lucide.ttf --flavor=woff2 \
+              --unicodes=U+E000-E6FF --output-file=$out/lucide.woff2
           '';
       routes = ''
         bind 127.0.0.1
@@ -78,16 +100,15 @@ in
 
         @blocked path_regexp /(\.|node_modules(/|$))
         @climbing vars_regexp {http.request.uri.path} /\.\.(/|$)
-        @outside {
-          not path /
-          not path /lab /lab/*
-          not file /{http.request.uri.path.0}/materials/
-        }
         @file {
           not path *.md
           file
         }
         @sandboxed not path *.pdf
+        @bundle {
+          not path */ *.md
+          file {path}/index.md
+        }
         @download {
           query download=*
           file
@@ -102,9 +123,16 @@ in
             header Cache-Control no-cache
             file_server
           }
+          handle /.site/favicon.svg {
+            root * /var/lib/isep-site
+            rewrite * /favicon.svg
+            header Cache-Control no-cache
+            file_server
+          }
           handle_path /.site/fonts/* {
             root * ${fonts}
             @found file
+            header @found Access-Control-Allow-Origin *
             header @found Content-Type font/woff2
             header @found Cache-Control "public, max-age=604800"
             file_server
@@ -118,7 +146,13 @@ in
           handle_path /.site/lib/* {
             root * ${libs}
             @found file
+            header @found Access-Control-Allow-Origin *
             header @found Cache-Control "public, max-age=604800"
+            file_server
+          }
+          handle_path /.site/${siteVersion}/* {
+            root * ${./site}
+            header Cache-Control "public, max-age=31536000, immutable"
             file_server
           }
           handle_path /.site/* {
@@ -128,7 +162,7 @@ in
           }
           respond @blocked 404
           respond @climbing 404
-          error @outside 404
+          redir @bundle {path}/ 308
           handle @download {
             header Content-Disposition attachment
             file_server
@@ -167,11 +201,41 @@ in
         virtualHosts."http://:${toString port}".extraConfig = routes;
       };
 
-      systemd.services.caddy.serviceConfig.BindReadOnlyPaths = [ "-${notes}:/srv/isep" ];
+      systemd.services.caddy.serviceConfig.BindReadOnlyPaths = [ "-${public}:/srv/isep" ];
+
+      systemd.services.isep-publish = {
+        description = "Mirror the published part of the ISEP notes, honouring .ignore files";
+        wantedBy = [ "multi-user.target" ];
+        before = [
+          "caddy.service"
+          "isep-render.service"
+        ];
+        environment = {
+          NOTES = notes;
+          PUBLIC = public;
+        };
+        path = [ pkgs.inotify-tools ];
+        serviceConfig = {
+          ExecStart = "${
+            pkgs.python3.withPackages (ps: [ ps.pathspec ])
+          }/bin/python3 ${../../scripts/isep-site/isep-publish.py}";
+          User = "neru";
+          Group = "users";
+          Restart = "always";
+          RestartSec = 2;
+          ProtectSystem = "strict";
+          ProtectHome = "read-only";
+          ReadWritePaths = [ public ];
+          PrivateTmp = true;
+          PrivateNetwork = true;
+          NoNewPrivileges = true;
+        };
+      };
 
       systemd.tmpfiles.rules = [
         "d /var/lib/isep-site 0755 neru users -"
         "d ${rendered} 0755 isep-render isep-render -"
+        "d ${public} 0755 neru users -"
       ];
 
       users.users.isep-render = {
@@ -181,7 +245,7 @@ in
       users.groups.isep-render = { };
 
       systemd.services.isep-render = {
-        description = "Render PlantUML and Graphviz diagrams for isep.neru.sh";
+        description = "Render PlantUML, Graphviz and Typst blocks for isep.neru.sh";
         wantedBy = [ "multi-user.target" ];
         environment = {
           STATE_DIRECTORY = rendered;
@@ -190,6 +254,7 @@ in
           THEME = "/var/lib/isep-site/theme.css";
           PLANTUML = lib.getExe pkgs.plantuml;
           DOT = "${pkgs.graphviz}/bin/dot";
+          TYPST = lib.getExe pkgs.typst;
           PLANTUML_SECURITY_PROFILE = "SANDBOX";
           JAVA_TOOL_OPTIONS = "-Djava.awt.headless=true -Xmx512m";
           HOME = "/tmp";
@@ -200,7 +265,7 @@ in
           Group = "isep-render";
           Restart = "on-failure";
           ReadWritePaths = [ rendered ];
-          BindReadOnlyPaths = [ "-${notes}:/srv/isep" ];
+          BindReadOnlyPaths = [ "-${public}:/srv/isep" ];
           PrivateTmp = true;
           ProtectSystem = "strict";
           ProtectHome = "tmpfs";
@@ -241,7 +306,7 @@ in
         ];
         wants = [ "network-online.target" ];
         environment = {
-          NOTES = notes;
+          NOTES = public;
           PORT = toString port;
           SITE = "${./site}";
           LIBS = "${libs}";
@@ -305,6 +370,10 @@ in
     theme-engine.apps.isep-site = {
       template = builtins.readFile ./theme.css.tmpl;
       target = "/var/lib/isep-site/theme.css";
+    };
+    theme-engine.apps.isep-favicon = {
+      template = builtins.readFile ./favicon.svg.tmpl;
+      target = "/var/lib/isep-site/favicon.svg";
     };
   };
 }

@@ -4,7 +4,8 @@ pushed="$state/phone-sync/pushed"
 mkdir -p "${pushed%/*}"
 crop=$(mktemp)
 theme=$(mktemp)
-trap 'rm -f "$crop" "$theme"' EXIT
+work=$(mktemp -d)
+trap 'rm -rf "$crop" "$theme" "$work"' EXIT
 
 push() {
   what=$1 file=$2
@@ -39,9 +40,50 @@ mode() {
   timeout 5 adb shell cmd uimode night "$want" >/dev/null && printf '%s\n' "$want" >"$pushed-mode"
 }
 
+icons() {
+  colors=$(python3 -c 'import json, sys; c = json.load(open(sys.argv[1])); print(c["bgAlt"], c["accent"])' "$rendered/phone.json" 2>/dev/null) || return 0
+  [ "$(timeout 5 adb get-state 2>/dev/null)" = device ] || return 0
+  installed=$(timeout 5 adb shell pm list packages dev.neru | tr -d '\r' | sort) || return 0
+  stamp="$colors $icon_res $installed"
+  [ "$stamp" != "$(cat "$pushed-icons" 2>/dev/null || true)" ] || return 0
+  key="${XDG_DATA_HOME:-$HOME/.local/share}/phone-launcher/key.jks"
+  [ -f "$key" ] || return 0
+  for app in "$icon_res"/*; do
+    pkg=${app##*/}
+    grep -qx "package:$pkg" <<<"$installed" || continue
+    overlay "$pkg" "$app" "$colors" || {
+      echo "phone-sync: icon of $pkg not themed" >&2
+      return 0
+    }
+  done
+  timeout 5 adb shell pm list packages dev.neru | tr -d '\r' | sort | { printf '%s %s ' "$colors" "$icon_res" && cat; } >"$pushed-icons"
+}
+
+overlay() {
+  dir=$work/$1
+  rm -rf "$dir"
+  mkdir -p "$dir/res/drawable"
+  sed "s|<background .*/>|<background><color android:color=\"${3% *}\" /></background>|" "$2/icon.xml" >"$dir/res/drawable/icon.xml"
+  sed "s/#FFFFFFFF/${3#* }/" "$2/glyph.xml" >"$dir/res/drawable/glyph.xml"
+  cat >"$dir/AndroidManifest.xml" <<EOF
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$1.icon">
+  <application android:hasCode="false" android:label="${1##*.} icon" />
+  <overlay android:targetPackage="$1" android:priority="1" />
+</manifest>
+EOF
+  "$tools/aapt2" compile --dir "$dir/res" -o "$dir/res.zip" &&
+    "$tools/aapt2" link -o "$dir/base.apk" -I "$platform/android.jar" --manifest "$dir/AndroidManifest.xml" "$dir/res.zip" \
+      --min-sdk-version 34 --target-sdk-version 36 --version-code 1 --version-name 1 &&
+    "$tools/zipalign" -f 4 "$dir/base.apk" "$dir/aligned.apk" &&
+    apksigner sign --ks "$key" --ks-pass pass:android --out "$dir/signed.apk" "$dir/aligned.apk" &&
+    timeout 30 adb install --no-incremental -r "$dir/signed.apk" >/dev/null &&
+    timeout 5 adb shell cmd overlay enable --user 0 "$1.icon"
+}
+
 while :; do
   changed=
   mode
+  icons
   sync wallpaper "" "$(cat "$state/quickshell/wallpaper" 2>/dev/null || true)"
   sync termux -termux "$rendered/phone-termux.properties"
   family=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["font"])' "$rendered/phone.json" 2>/dev/null || true)

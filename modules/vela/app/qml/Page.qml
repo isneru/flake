@@ -32,8 +32,8 @@ Item {
         if (restoredTitle)
             return restoredTitle;
         if (blank)
-            return "new tab";
-        return url.replace(/^https?:\/\//, "") || "loading";
+            return "New tab";
+        return url.replace(/^https?:\/\//, "") || "Loading";
     }
     readonly property string favicon: view ? String(view.icon) : ""
     readonly property bool loading: view ? view.loading : false
@@ -296,7 +296,7 @@ Item {
             onFindTextFinished: result => {
                 page.match = page.search !== "" ? [result.activeMatch, result.numberOfMatches] : null;
                 if (page.search !== "" && result.numberOfMatches === 0)
-                    page.win.message("warning", "text not found: " + page.search);
+                    page.win.message("warning", "Text not found: " + page.search);
             }
             onContextMenuRequested: request => {
                 request.accepted = true;
@@ -329,11 +329,11 @@ Item {
             }
             onRenderProcessTerminated: (status, code) => {
                 if (status !== WebEngineView.NormalTerminationStatus)
-                    page.win.message("error", "the page crashed (" + code + "), press r to reload");
+                    page.win.message("error", "The page crashed (" + code + "), press r to reload");
             }
             onWindowCloseRequested: page.win.closeTab(page.uid)
             onPrintRequested: page.win.commands.run("print", 0)
-            onPdfPrintingFinished: (path, ok) => page.win.message(ok ? "info" : "error", ok ? "saved " + path : "printing failed")
+            onPdfPrintingFinished: (path, ok) => page.win.message(ok ? "info" : "error", ok ? "Saved " + path : "Printing failed")
         }
     }
 

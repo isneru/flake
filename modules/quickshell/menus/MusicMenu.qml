@@ -8,7 +8,7 @@ Scope {
 
     readonly property var levels: ["music", "musicqueue", "seek", "players"]
     readonly property var width: ({ music: 900, musicqueue: 900 })
-    readonly property var visual: ({ music: BareState.mediaPlayer && PaletteState.q === "" ? "MediaView" : "" })
+    readonly property var visual: ({ music: BareState.mediaPlayer?.trackTitle && PaletteState.q === "" ? "MediaView" : "" })
 
     function rows(lv) {
         if (lv.key === "music")
@@ -30,21 +30,22 @@ Scope {
         if (!Music.ready)
             return [];
         if (Music.error && Music.resultsFor === text)
-            return [{ key: "s:err", label: "Search failed: " + Music.error, info: true, pin: true }];
+            return [{ key: "s:err", label: "search failed: " + Music.error, info: true, pin: true }];
         if (Music.results.length)
             return Music.results.map(it => Object.assign(root.musicRow(it, "s:"), { pin: true }));
-        return [{ key: "s:none", label: Music.resultsFor === text ? "Found nothing for " + Menu.name(text) : "Searching for " + Menu.name(text) + ".", info: true, pin: true }];
+        return [{ key: "s:none", label: Music.resultsFor === text ? "found nothing for " + Menu.name(text) : "searching for " + Menu.name(text), info: true, pin: true }];
     }
 
     function header(lv) {
-        if (lv.key === "seek")
-            return [{ type: "text", label: "or type a position (1:30, 50%, -5s)" }];
         if (lv.key !== "music")
             return [];
-        const cur = Music.current;
-        const line = cur ? "now playing " + Menu.name(cur.title) + (cur.artist ? " by " + Menu.name(cur.artist) : "")
-            : !Music.ready || Music.auth ? "type to search YouTube Music" : "not signed in to YouTube Music, so no personal mixes";
-        return [{ type: "text", label: line }].concat(root.playerControls());
+        if (Music.current || !Music.ready || Music.auth)
+            return root.playerControls();
+        return [{ type: "text", label: "not signed in to YouTube Music, so no personal mixes" }].concat(root.playerControls());
+    }
+
+    function placeholder(lv) {
+        return lv.key === "music" ? "search YouTube Music" : lv.key === "seek" ? "position (1:30, 50%, -5s)" : "";
     }
 
     function enter(lv) {
@@ -74,6 +75,15 @@ Scope {
         root.act(c.key);
     }
 
+    function adjust(lv, it, d) {
+        if (lv.key !== "music" || it.key !== ":volume")
+            return false;
+        const n = root.stream();
+        if (n)
+            PaletteSources.of("audio").setLevel("stream:" + n.id, Math.round(n.audio.volume * 100) + d * 5);
+        return true;
+    }
+
     function run(lv, it, fresh) {
         const k = it.key;
         if (lv.key === "seek") {
@@ -95,7 +105,7 @@ Scope {
         }
         if (k === ":share") {
             Quickshell.execDetached(["wl-copy", "https://music.youtube.com/watch?v=" + Music.current.id]);
-            BareState.showOsd("msg", { label: "Music", sub: "copied the link to " + Menu.name(Music.current.title) });
+            BareState.showOsd("msg", { label: "music", sub: "copied the link to " + Menu.name(Music.current.title) });
             return PaletteState.close();
         }
         if (k === ":login") {
@@ -113,7 +123,11 @@ Scope {
     function musicRow(it, prefix) {
         const kind = ({ album: "album", artist: "artist", playlist: "playlist" })[it.kind];
         return { key: prefix + it.kind + ":" + it.id, label: Menu.line(it.title), right: [kind, Menu.line(it.artist)].filter(x => x).join(", "),
-            icon: it.thumb, item: it, hint: "[Shift+Enter] play next" };
+            icon: it.thumb, item: it };
+    }
+
+    function stream() {
+        return Menu.audioNodes.find(n => n.isStream && n.isSink && n.name === "ytmusic") ?? null;
     }
 
     function playerControls() {
@@ -122,20 +136,24 @@ Scope {
             return [];
         const loop = p.loopState === MprisLoopState.Track ? "track" : p.loopState === MprisLoopState.Playlist ? "playlist" : "";
         return [
-            p.canGoPrevious && ["previous", "previous", "skip_previous"],
-            p.canTogglePlaying && ["toggle", p.isPlaying ? "pause" : "play", p.isPlaying ? "pause" : "play_arrow"],
-            p.canGoNext && ["next", "next", "skip_next"],
+            p.canGoPrevious && ["previous", "previous", "skip-back"],
+            p.canTogglePlaying && ["toggle", p.isPlaying ? "pause" : "play", p.isPlaying ? "pause" : "play"],
+            p.canGoNext && ["next", "next", "skip-forward"],
             p.shuffleSupported && ["shuffle", "shuffle", "shuffle", p.shuffle],
-            p.loopSupported && ["loop", loop ? "loop " + loop : "loop", loop === "track" ? "repeat_one" : "repeat", !!loop],
-            p.canSeek && p.length > 0 && ["seek", "seek", "fast_forward"],
-            ["players", "players", "swap_horiz"]
+            p.loopSupported && ["loop", loop ? "loop " + loop : "loop", loop === "track" ? "repeat-1" : "repeat", !!loop],
+            p.canSeek && p.length > 0 && ["seek", "seek", "fast-forward"],
+            ["players", "players", "arrow-left-right"]
         ].filter(c => c).map(c => ({ type: "btn", key: c[0], label: c[1], glyph: c[2], on: !!c[3] }));
     }
 
     function musicRows() {
         if (!Music.ready)
-            return PaletteSources.info(Music.down ? "The music player is not running." : "Connecting to the music player.");
+            return PaletteSources.info(Music.down ? "the music player is not running" : "connecting to the music player");
         const rows = [];
+        const n = root.stream();
+        if (n)
+            rows.push({ key: ":volume", label: "volume", menu: "audiolevel", title: "volume", args: { node: "stream:" + n.id }, adjust: true,
+                meter: n.audio.volume, muted: n.audio.muted, right: n.audio.muted ? "muted" : Math.round(n.audio.volume * 100) + "%" });
         if (!Music.auth)
             rows.push({ key: ":login", label: "sign in to YouTube Music" });
         const cur = Music.current;
@@ -156,7 +174,7 @@ Scope {
             }
         }
         if (!Music.home.length)
-            rows.push(...PaletteSources.info(Music.loading ? "Loading your home feed." : "Type to search YouTube Music."));
+            rows.push(...PaletteSources.info(Music.loading ? "loading your home feed" : "type to search YouTube Music"));
         return rows;
     }
 

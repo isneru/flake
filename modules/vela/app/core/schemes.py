@@ -18,7 +18,7 @@ _STYLE = """
 body {{ margin: 0; background: {bg}; color: {fg}; font: {size}px "{sans}", sans-serif; }}
 main {{ width: min(1000px, 92vw); margin: 48px auto; }}
 h1 {{ font-weight: 500; font-size: 1.6em; margin: 0 0 24px; }}
-h2 {{ color: {fgMuted}; font-weight: 500; font-size: 0.9em; margin: 28px 0 8px; text-transform: lowercase; }}
+h2 {{ color: {fgMuted}; font-weight: 500; font-size: 0.9em; margin: 28px 0 8px; }}
 a {{ color: {fg}; text-decoration: none; }}
 a:hover {{ color: {accent}; }}
 input {{ width: 100%; padding: 10px 12px; background: {bgDim}; color: {fg}; border: 1px solid {border};
@@ -95,8 +95,8 @@ class Handler(QWebEngineUrlSchemeHandler):
         q = urllib.parse.parse_qs(query).get("q", [""])[0]
         rows = self._store.history(q, 0, 1000)
         parts = [
-            "<h1>history</h1>",
-            "<form><input name='q' autofocus placeholder='search history' value='"
+            "<h1>History</h1>",
+            "<form><input name='q' autofocus placeholder='Search history' value='"
             + html.escape(q, quote=True)
             + "'></form>",
         ]
@@ -125,24 +125,24 @@ class Handler(QWebEngineUrlSchemeHandler):
                 f"<a href='{url}'>{title}<span class='u'>{html.escape(row['url'])}</span></a></div>"
             )
         if not rows:
-            parts.append("<h2>nothing found</h2>")
-        return self._page("history", "".join(parts))
+            parts.append("<h2>Nothing found</h2>")
+        return self._page("History", "".join(parts))
 
     def _bindings(self):
         try:
             table = json.loads((paths.ROOT / "bindings.json").read_text())
         except (OSError, ValueError):
             table = {}
-        parts = ["<h1>key bindings</h1>"]
+        parts = ["<h1>Key bindings</h1>"]
         for mode, binds in table.items():
-            parts.append(f"<h2>{html.escape(mode)}</h2><div class='keys'>")
+            parts.append(f"<h2>{html.escape(mode.capitalize())}</h2><div class='keys'>")
             for key, command in binds.items():
                 shown = "Space" if key == " " else key
                 parts.append(
                     f"<kbd>{html.escape(shown)}</kbd><code>{html.escape(command)}</code>"
                 )
             parts.append("</div>")
-        return self._page("key bindings", "".join(parts))
+        return self._page("Key bindings", "".join(parts))
 
     @pyqtSlot("QVariantMap", result=str)
     def reader(self, article):
@@ -156,7 +156,7 @@ class Handler(QWebEngineUrlSchemeHandler):
         try:
             article = self._articles[int(key)]
         except (KeyError, ValueError):
-            return self._page("reader", "<h1>this article is gone</h1>")
+            return self._page("Reader", "<h1>This article is gone</h1>")
         head = (
             f"<header class='reader'><a class='site' href='{html.escape(article.get('url', ''), quote=True)}'>"
             f"{html.escape(article.get('site', ''))}</a>"

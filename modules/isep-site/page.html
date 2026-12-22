@@ -5,9 +5,11 @@
 {{- range rest (splitList "/" $cur)}}{{$here = print $here "/" (pathEscape .)}}{{end}}
 {{- $dir := false}}
 {{- if not $missing}}{{$dir = (fileStat $cur).IsDir}}{{end}}
+{{- $bundle := and $dir (gt (len (splitList "/" $cur)) 2) (fileExists (print $cur "/index.md"))}}
+{{- if $bundle}}{{$dir = false}}{{end}}
 {{- $file := and (not $missing) (not $dir)}}
 {{- $doc := dict}}
-{{- if $file}}{{$doc = splitFrontMatter (readFile $cur)}}{{end}}
+{{- if $bundle}}{{$doc = splitFrontMatter (readFile (print $cur "/index.md"))}}{{else if $file}}{{$doc = splitFrontMatter (readFile $cur)}}{{end}}
 <!doctype html>
 <html lang="en">
   <head>
@@ -15,6 +17,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{{if $missing}}Not found - {{else if $cur}}{{html (base $cur)}} - {{end}}ISEP</title>
     <link rel="stylesheet" href="/.site/theme.css" />
+    <link rel="icon" type="image/svg+xml" href="/.site/favicon.svg" />
     <style>
       * {
         box-sizing: border-box;
@@ -117,12 +120,12 @@
         display: none;
       }
       #tree summary::before {
-        content: "\f07b";
+        content: "\e0d7";
         margin-right: 1ch;
         color: var(--muted);
       }
       #tree details[open] > summary::before {
-        content: "\f07c";
+        content: "\e247";
         color: var(--accent);
       }
       #tree a {
@@ -227,7 +230,7 @@
       }
       .save::before,
       .get::before {
-        content: "\f019";
+        content: "\e0b2";
       }
       .save::before {
         margin-right: 1ch;
@@ -330,10 +333,10 @@
         cursor: pointer;
       }
       button.twist::before {
-        content: "\f054";
+        content: "\e06f";
       }
       .open > .twist::before {
-        content: "\f078";
+        content: "\e06d";
       }
       .twist:hover {
         color: var(--accent);
@@ -356,46 +359,46 @@
         text-decoration: none;
       }
       .name::before {
-        content: "\f15b";
+        content: "\e0c0";
         margin-right: 1.5ch;
         color: var(--muted);
       }
       .name[href$="/"]::before {
-        content: "\f07b";
+        content: "\e0d7";
         color: var(--accent);
       }
       .name:is([href$=".md" i], [href$=".txt" i], [href$=".rtf" i])::before {
-        content: "\f15c";
+        content: "\e0cc";
       }
       .name[href$=".pdf" i]::before {
-        content: "\f1c1";
+        content: "\e0cc";
       }
       .name:is([href$=".doc" i], [href$=".docx" i], [href$=".odt" i])::before {
-        content: "\f1c2";
+        content: "\e0cc";
       }
       .name:is([href$=".xls" i], [href$=".xlsx" i], [href$=".xlsm" i], [href$=".csv" i])::before {
-        content: "\f1c3";
+        content: "\e326";
       }
       .name:is([href$=".ppt" i], [href$=".pptx" i])::before {
-        content: "\f1c4";
+        content: "\e4ae";
       }
       .name:is([href$=".png" i], [href$=".jpg" i], [href$=".jpeg" i], [href$=".gif" i], [href$=".svg" i], [href$=".webp" i], [href$=".ico" i])::before {
-        content: "\f1c5";
+        content: "\e31c";
       }
       .name:is([href$=".zip" i], [href$=".xz" i], [href$=".gz" i], [href$=".tar" i], [href$=".7z" i], [href$=".rar" i])::before {
-        content: "\f1c6";
+        content: "\e30d";
       }
       .name:is([href$=".mp3" i], [href$=".ogg" i], [href$=".m4a" i], [href$=".wav" i])::before {
-        content: "\f1c7";
+        content: "\e55e";
       }
       .name:is([href$=".mp4" i], [href$=".mkv" i], [href$=".webm" i])::before {
-        content: "\f1c8";
+        content: "\e32b";
       }
       .name:is([href$=".html" i], [href$=".js" i], [href$=".ts" i], [href$=".sh" i], [href$=".sql" i], [href$=".json" i], [href$=".xml" i], [href$=".py" i], [href$=".java" i], [href$=".c" i])::before {
-        content: "\f1c9";
+        content: "\e0c3";
       }
       .open > .name::before {
-        content: "\f07c";
+        content: "\e247";
       }
       .items,
       .size,
@@ -547,7 +550,7 @@
         min-width: 0;
       }
       .co-head::before {
-        content: "\f05a";
+        content: "\e0f9";
         flex-shrink: 0;
         font-family: var(--mono), monospace;
         font-weight: 400;
@@ -557,26 +560,26 @@
         font: 1.25rem/1.4 var(--mono), monospace;
       }
       .co-def > .co-head::before {
-        content: "\f02d";
+        content: "\e05e";
         color: var(--c);
       }
       .co-steps > .co-head::before {
-        content: "\f0cb";
+        content: "\e1d1";
       }
       .co-vs > .co-head::before {
-        content: "\f0db";
+        content: "\e098";
       }
       .co-cards > .co-head::before {
-        content: "\f009";
+        content: "\e0ff";
       }
       .co-warn > .co-head::before {
-        content: "\f071";
+        content: "\e193";
       }
       .co-formula > .co-head::before {
-        content: "\f1ec";
+        content: "\e1bc";
       }
       .co-timeline > .co-head::before {
-        content: "\f017";
+        content: "\e250";
       }
       .co-q > .co-head {
         color: var(--fg);
@@ -587,18 +590,18 @@
         display: none;
       }
       .co-q > .co-head::before {
-        content: "\f059";
+        content: "\e082";
         color: var(--c);
       }
       .co-q > .co-head::after {
-        content: "\f06e";
+        content: "\e0ba";
         margin-left: auto;
         color: var(--muted);
         font-family: var(--mono), monospace;
         font-weight: 400;
       }
       .co-q[open] > .co-head::after {
-        content: "\f070";
+        content: "\e0bb";
       }
       .co-q[open] > .co-head {
         border-bottom: 1px dashed var(--line);
@@ -728,6 +731,275 @@
         padding: 0.6rem 0;
         background: var(--bg);
       }
+      article > :is(h1, h2, h3) {
+        clear: both;
+      }
+      article > .co:not(.co-side, .co-idea) {
+        clear: right;
+      }
+      :is(.co-steps, .co-cards, .co-vs, .co-timeline, .co-key, .co-idea, .co-plain) {
+        border: 0;
+        background: none;
+      }
+      :is(.co-steps, .co-cards, .co-vs, .co-timeline, .co-key, .co-plain) > .co-head {
+        padding: 0 0 0.6rem;
+        font: 700 0.93rem/1.4 var(--mono), monospace;
+      }
+      :is(.co-steps, .co-cards, .co-vs, .co-timeline, .co-key, .co-plain):not(.co-q) > .co-head::after {
+        content: "";
+        flex: 1;
+        align-self: center;
+        border-top: 1px solid var(--line);
+      }
+      :is(.co-steps, .co-cards, .co-vs, .co-timeline, .co-key, .co-plain) > .co-body {
+        padding: 0;
+      }
+      .co-cell {
+        background: var(--side);
+      }
+      .co-big {
+        font-size: 1.12rem;
+      }
+      .co-big > .co-head {
+        font-size: 1.3rem;
+      }
+      .co-def.co-big > .co-head {
+        font-size: 1.75rem;
+      }
+      .co-big .co-cellhead {
+        font-size: 1.25rem;
+      }
+      @media (min-width: 64rem) {
+        article > .co-side {
+          float: right;
+          clear: right;
+          width: min(42%, 24rem);
+          margin: 0.3rem 0 1rem 1.8rem;
+          font-size: 0.93rem;
+        }
+        article > .co-side > .co-head {
+          font-size: 1rem;
+        }
+        article > .co-side:has(+ :is(h1, h2, h3, h4, .co, .tty, pre, table)) {
+          float: none;
+          width: auto;
+          margin: 1.4rem 0;
+          font-size: inherit;
+        }
+      }
+      .co-idea {
+        margin: 2.4rem 0;
+        padding: 0.1rem 0 0.1rem 1.3rem;
+        border-left: 4px solid var(--c);
+      }
+      .co-idea > .co-head {
+        padding: 0;
+        color: var(--fg);
+        font: 400 1.55rem/1.35 var(--sans), sans-serif;
+      }
+      .co-idea.co-big > .co-head {
+        font-size: 2.1rem;
+        line-height: 1.25;
+      }
+      .co-idea > .co-head::before {
+        content: none;
+      }
+      .co-idea > .co-body {
+        padding: 0.6rem 0 0;
+        color: var(--soft);
+      }
+      .co-key > .co-head::before {
+        content: "\e0ef";
+      }
+      .co-key > .co-body > ul {
+        --cols: 4;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+        gap: 0.8rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .co-key > .co-body > ul:has(> li:nth-child(1):last-child) {
+        --cols: 1;
+      }
+      .co-key > .co-body > ul:has(> li:nth-child(2):last-child) {
+        --cols: 2;
+      }
+      .co-key > .co-body > ul:has(> li:nth-child(3):last-child) {
+        --cols: 3;
+      }
+      .co-key > .co-body > ul:has(> li:nth-child(4):last-child) {
+        --cols: 4;
+      }
+      .co-key > .co-body > ul:has(> li:nth-child(5):last-child) {
+        --cols: 5;
+      }
+      .co-key > .co-body > ul:has(> li:nth-child(6):last-child) {
+        --cols: 3;
+      }
+      .co-key > .co-body > ul:has(> li:nth-child(7):last-child) {
+        --cols: 4;
+      }
+      .co-key > .co-body > ul:has(> li:nth-child(8):last-child) {
+        --cols: 4;
+      }
+      .co-key > .co-body > ul:has(> li:nth-child(9):last-child) {
+        --cols: 3;
+      }
+      .co-key > .co-body > ul:has(> li:nth-child(10):last-child) {
+        --cols: 5;
+      }
+      @media (min-width: 64rem) {
+        .co-key > .co-body > ul {
+          grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+        }
+      }
+      .co-key > .co-body > ul > li {
+        min-width: 0;
+        padding: 0.7rem 1rem 0.8rem;
+        border-top: 3px solid var(--c);
+        background: var(--side);
+        color: var(--soft);
+        line-height: 1.4;
+      }
+      .co-key > .co-body > ul > li > strong:first-child,
+      .co-key > .co-body > ul > li > p:first-child > strong:first-child {
+        display: block;
+        margin-bottom: 0.25rem;
+        color: var(--c);
+        font: 700 1.7rem/1.15 var(--mono), monospace;
+        overflow-wrap: anywhere;
+      }
+      .co-key.co-big > .co-body > ul > li > strong:first-child {
+        font-size: 2.6rem;
+      }
+      .co-spec > .co-head::before {
+        content: "\e29a";
+      }
+      .co-spec > .co-body > ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .co-spec > .co-body > ul > li {
+        position: relative;
+        padding: 0.35rem 0 0.35rem 13rem;
+        border-top: 1px dashed var(--line);
+      }
+      .co-spec > .co-body > ul > li:first-child {
+        border-top: 0;
+      }
+      .co-spec > .co-body > ul > li > strong:first-child {
+        position: absolute;
+        left: 0;
+        width: 12rem;
+        color: var(--muted);
+        font-family: var(--sans), sans-serif;
+        font-weight: 400;
+      }
+      .co-side.co-spec > .co-body > ul > li,
+      .co-vs .co-spec > .co-body > ul > li {
+        padding-left: 0;
+      }
+      .co-side.co-spec > .co-body > ul > li > strong:first-child,
+      .co-vs .co-spec > .co-body > ul > li > strong:first-child {
+        position: static;
+        display: block;
+        width: auto;
+      }
+      @media (max-width: 40rem) {
+        .co-spec > .co-body > ul > li {
+          padding-left: 0;
+        }
+        .co-spec > .co-body > ul > li > strong:first-child {
+          position: static;
+          display: block;
+          width: auto;
+        }
+      }
+      .co-example {
+        --c: var(--number);
+      }
+      .co-example > .co-head::before {
+        content: "\e1f9";
+      }
+      .co-sol {
+        margin-top: 0.9rem;
+        padding-top: 0.6rem;
+        border-top: 1px dashed var(--line);
+      }
+      .co-sol > summary {
+        color: var(--c);
+        font: 700 1rem/1.4 var(--mono), monospace;
+        list-style: none;
+        cursor: pointer;
+      }
+      .co-sol > summary::-webkit-details-marker {
+        display: none;
+      }
+      .co-sol > summary::before {
+        content: "\e0ba";
+        margin-right: 1ch;
+        font-weight: 400;
+      }
+      .co-sol[open] > summary {
+        margin-bottom: 0.5rem;
+      }
+      .co-sol[open] > summary::before {
+        content: "\e0bb";
+      }
+      .co-sol > :last-child {
+        margin-bottom: 0;
+      }
+      .tty {
+        display: flex;
+        margin: 1rem 0;
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--accent);
+        background: var(--side);
+      }
+      .tty > pre {
+        margin: 0;
+        border: 0;
+        background: none;
+      }
+      .tty > .tty-gutter {
+        flex: none;
+        padding-right: 0;
+        overflow: hidden;
+        color: var(--accent);
+        user-select: none;
+      }
+      .tty > pre:last-child {
+        flex: 1;
+        min-width: 0;
+        padding-left: 0.8rem;
+      }
+      .contains-task-list {
+        padding-left: 0;
+        list-style: none;
+      }
+      .task-list-item {
+        margin: 0.3rem 0;
+        padding: 0.35rem 0.6rem;
+        border-left: 2px solid var(--line);
+      }
+      .task-list-item label {
+        cursor: pointer;
+      }
+      .task-list-item-checkbox {
+        width: 1.05em;
+        height: 1.05em;
+        margin: 0 0.7em 0 0;
+        vertical-align: -0.15em;
+        cursor: pointer;
+      }
+      .task-list-item:has(.task-list-item-checkbox:checked) {
+        border-left-color: var(--string);
+        color: var(--muted);
+        text-decoration: line-through;
+      }
       #review {
         max-width: 80ch;
       }
@@ -809,7 +1081,7 @@
         color: var(--fg);
       }
       .review::before {
-        content: "\f059";
+        content: "\e082";
         margin-right: 1ch;
       }
       .ic {
@@ -895,7 +1167,7 @@
         color: var(--keyword);
       }
       .test::before {
-        content: "\f06e";
+        content: "\e0ba";
       }
       .mm {
         overflow-x: auto;
@@ -1150,28 +1422,29 @@
       }
       .hljs-keyword,
       .hljs-selector-tag {
-        color: var(--keyword);
+        color: var(--code-keyword);
+        font-weight: bold;
       }
       .hljs-string,
       .hljs-regexp {
-        color: var(--string);
+        color: var(--code-string);
       }
       .hljs-number,
       .hljs-literal,
       .hljs-symbol {
-        color: var(--number);
+        color: var(--code-number);
       }
       .hljs-title,
       .hljs-built_in,
       .hljs-section {
-        color: var(--func);
+        color: var(--code-func);
       }
       .hljs-type,
       .hljs-title.class_,
       .hljs-name,
       .hljs-attr,
       .hljs-attribute {
-        color: var(--type);
+        color: var(--code-type);
       }
       .hljs-comment,
       .hljs-quote {
@@ -1180,6 +1453,97 @@
       }
       #src {
         white-space: pre-wrap;
+      }
+      main:has(.livewrap) {
+        max-width: none;
+        padding: 0 0 0 3rem;
+      }
+      .livewrap {
+        display: flex;
+        align-items: stretch;
+        gap: 2.5rem;
+      }
+      .livecol {
+        flex: 1 1 38rem;
+        min-width: 0;
+        max-width: 46rem;
+        padding: 2.5rem 0 5rem;
+      }
+      .live {
+        position: sticky;
+        top: 0;
+        flex: 1 1 30rem;
+        min-width: 26rem;
+        align-self: flex-start;
+        height: 100vh;
+        border-left: 1px solid var(--line);
+        background: var(--side);
+      }
+      .live iframe {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+      .live-inline {
+        margin: 1.75rem 0;
+        border: 1px solid var(--line);
+        background: var(--side);
+      }
+      .live-inline iframe {
+        display: block;
+        width: 100%;
+        height: 28rem;
+        border: 0;
+      }
+      .live-at {
+        height: 0;
+      }
+      @media (max-width: 75rem) {
+        main:has(.livewrap) {
+          padding: 0 1.5rem;
+        }
+        .livewrap {
+          flex-direction: column-reverse;
+        }
+        .livecol {
+          max-width: none;
+          padding-top: 1.5rem;
+        }
+        .live {
+          z-index: 3;
+          align-self: stretch;
+          height: 58vh;
+          min-width: 0;
+          border-left: 0;
+          border-bottom: 1px solid var(--line);
+        }
+      }
+
+      .attach {
+        max-width: 80ch;
+        margin-top: 3rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--line);
+      }
+      .attach h2 {
+        margin: 0 0 0.5rem;
+        font: 0.8rem var(--mono);
+        color: var(--muted);
+      }
+      .attach ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .attach li {
+        display: flex;
+        gap: 1rem;
+        padding: 0.2rem 0;
+      }
+      .attach span {
+        color: var(--muted);
+        font: 0.8rem var(--mono);
       }
       #zoom {
         width: 100vw;
@@ -1278,7 +1642,7 @@
           margin: 0;
         }
         #toc summary::before {
-          content: "\f03a";
+          content: "\e106";
           margin-right: 1ch;
           color: var(--accent);
         }
@@ -1318,12 +1682,12 @@
           display: none;
         }
         aside > details > summary::before {
-          content: "\f07b";
+          content: "\e0d7";
           margin-right: 1ch;
           color: var(--accent);
         }
         aside > details[open] > summary::before {
-          content: "\f07c";
+          content: "\e247";
         }
         aside > details[open] {
           margin-top: 1rem;
@@ -1391,7 +1755,7 @@
         {{- else}}
         <nav class="path">{{template "path" $cur}}</nav>
         <div class="acts">
-          <a class="save" href="{{html $here}}?download">Download</a>
+          <a class="save" href="{{html $here}}{{if $bundle}}/index.md{{end}}?download">Download</a>
         </div>
         {{- end}}
       </header>
@@ -1409,10 +1773,9 @@
       </div>
       <ul class="list">
         {{- range $names}}
-        {{- if or (hasPrefix "." .) (eq . "node_modules")}}{{continue}}{{end}}
-        {{- if and (not $cur) (ne . "lab") (not (fileExists (print "/" . "/materials")))}}{{continue}}{{end}}
+        {{- if or (hasPrefix "." .) (eq . "node_modules") (eq . "assets")}}{{continue}}{{end}}
         {{- $path := print $cur "/" .}}
-        {{- if (fileStat $path).IsDir}}
+        {{- if and (fileStat $path).IsDir (not (and $cur (fileExists (print $path "/index.md"))))}}
         {{- $shown = add $shown 1}}
         {{- $items := 0}}{{$bytes := 0}}{{$newest := 0}}{{$level := list $path}}
         {{- range until 64}}
@@ -1437,11 +1800,13 @@
         {{- if or (hasPrefix "." .) (eq . "node_modules")}}{{continue}}{{end}}
         {{- if not $cur}}{{continue}}{{end}}
         {{- $file := fileStat (print $cur "/" .)}}
-        {{- if not $file.IsDir}}
+        {{- $page := and $file.IsDir (fileExists (print $cur "/" . "/index.md"))}}
+        {{- if $page}}{{$file = fileStat (print $cur "/" . "/index.md")}}{{end}}
+        {{- if or $page (not $file.IsDir)}}
         {{- $shown = add $shown 1}}
-        {{- $href := html (print $here "/" (pathEscape .))}}
+        {{- $href := html (print $here "/" (pathEscape .) (ternary "/" "" $page))}}
         <li data-size="{{$file.Size}}" data-time="{{$file.ModTime.Unix}}">
-          <span class="twist"></span><a class="name" href="{{$href}}">{{html .}}</a><span class="items"></span><span class="size">{{humanize "size" (toString $file.Size)}}</span><time class="when" datetime="{{date "2006-01-02" $file.ModTime}}">{{date "2 Jan 2006" $file.ModTime}}</time><a class="get" href="{{$href}}?download" title="Download" aria-label="Download {{html .}}"></a>
+          <span class="twist"></span><a class="name" href="{{$href}}">{{html .}}</a><span class="items"></span><span class="size">{{humanize "size" (toString $file.Size)}}</span><time class="when" datetime="{{date "2006-01-02" $file.ModTime}}">{{date "2 Jan 2006" $file.ModTime}}</time><a class="get" href="{{$href}}{{if $page}}index.md{{end}}?download" title="Download" aria-label="Download {{html .}}"></a>
         </li>
         {{- end}}
         {{- end}}
@@ -1451,6 +1816,20 @@
       {{- end}}
       {{- else}}
       <article lang="pt"><pre id="src">{{html $doc.Body}}</pre></article>
+      {{- if $bundle}}
+      {{- $extra := list}}
+      {{- range listFiles $cur}}{{if not (or (hasPrefix "." .) (eq . "index.md") (eq . "assets") (fileStat (print $cur "/" .)).IsDir)}}{{$extra = append $extra .}}{{end}}{{end}}
+      {{- if $extra}}
+      <section class="attach" aria-label="Anexos">
+        <h2>Anexos</h2>
+        <ul>
+          {{- range $extra}}
+          <li><a href="{{html (print $here "/" (pathEscape .))}}">{{html .}}</a><span>{{humanize "size" (toString (fileStat (print $cur "/" .)).Size)}}</span></li>
+          {{- end}}
+        </ul>
+      </section>
+      {{- end}}
+      {{- end}}
       <dialog id="zoom" aria-label="Zoomed view">
         <div id="stage"></div>
         <menu>
@@ -1487,10 +1866,9 @@
 {{- range sortAlpha $keyed}}{{$names = append $names (regexReplaceAll `^[^/]*/` . "")}}{{end}}
 <ul>
   {{- range $names}}
-  {{- if or (hasPrefix "." .) (eq . "node_modules")}}{{continue}}{{end}}
+  {{- if or (hasPrefix "." .) (eq . "node_modules") (eq . "assets")}}{{continue}}{{end}}
   {{- $path := print $.dir "/" .}}
-  {{- if and (not $.dir) (ne . "lab") (not (fileExists (print $path "/materials")))}}{{continue}}{{end}}
-  {{- if (fileStat $path).IsDir}}
+  {{- if and (fileStat $path).IsDir (not (and $.dir (fileExists (print $path "/index.md"))))}}
   <li>
     <details{{if hasPrefix (print $path "/") (print $.cur "/")}} open{{end}}>
       <summary>{{html .}}</summary>
@@ -1503,8 +1881,12 @@
   {{- if or (hasPrefix "." .) (eq . "node_modules")}}{{continue}}{{end}}
   {{- if not $.dir}}{{continue}}{{end}}
   {{- $path := print $.dir "/" .}}
-  {{- if not (fileStat $path).IsDir}}
-  <li><a href="{{html (print $.href "/" (pathEscape .))}}"{{if eq $path $.cur}} aria-current="page"{{end}}>{{html .}}</a></li>
+  {{- if (fileStat $path).IsDir}}
+  {{- if fileExists (print $path "/index.md")}}
+  <li><a href="{{html (print $.href "/" (pathEscape .))}}/" data-note="{{html (print $.href "/" (pathEscape .))}}/index.md"{{if eq $path $.cur}} aria-current="page"{{end}}>{{html .}}</a></li>
+  {{- end}}
+  {{- else}}
+  <li><a href="{{html (print $.href "/" (pathEscape .))}}"{{if hasSuffix ".md" (lower .)}} data-note="{{html (print $.href "/" (pathEscape .))}}"{{end}}{{if eq $path $.cur}} aria-current="page"{{end}}>{{html .}}</a></li>
   {{- end}}
   {{- end}}
 </ul>

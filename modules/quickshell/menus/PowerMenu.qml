@@ -18,7 +18,7 @@ Scope {
         ["logout", "logout", ["exit", "log out", "quit hyprland"], true],
         ["reboot", "reboot", ["restart"], true],
         ["windows", "reboot into windows", ["win", "boot windows", "dual boot", "gaming"], true],
-        ["uefi", "reboot into uefi", ["bios", "firmware", "setup"], true],
+        ["uefi", "reboot into firmware settings", ["uefi", "bios", "setup"], true],
         ["poweroff", "poweroff", ["shutdown", "shut down", "off"], true]
     ]
 

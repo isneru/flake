@@ -28,6 +28,10 @@ func daemon() {
 	}
 	go a.flusher(ctx)
 	go a.listen(ctx)
+	for range 4 {
+		go a.pictures(ctx)
+	}
+	go a.watchPresence(ctx)
 	a.compact()
 	a.touchAll()
 	if err := a.cli.Connect(); err != nil {

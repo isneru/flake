@@ -51,9 +51,7 @@ ListView {
 
         width: ListView.view.width
         height: 44
-        color: row.picked ? Style.surfaceHover : hover.hovered ? Theme.alpha(Theme.bgAlt, 0.8) : Style.surface
-        border.width: row.picked ? 1 : 0
-        border.color: Theme.alpha(row.tone, 0.7)
+        color: row.picked ? Style.picked : hover.hovered ? Style.hover : Style.clear
 
         Behavior on color {
             ColorAnimation {

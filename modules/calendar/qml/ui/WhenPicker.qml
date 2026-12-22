@@ -69,7 +69,8 @@ Column {
         signal wheeled(int n)
 
         implicitHeight: 32
-        color: box.active ? Style.surfaceActive : (boxHover.hovered && !root.readOnly ? Style.surfaceHover : Style.surface)
+        radius: Style.r(9)
+        color: box.active ? Style.picked : (boxHover.hovered && !root.readOnly ? Theme.bgAlt : Style.well)
 
         Behavior on color {
             ColorAnimation {
@@ -122,7 +123,8 @@ Column {
         property bool dim: false
         signal tapped
 
-        color: cell.picked ? Theme.accent : (cellHover.hovered ? Style.surfaceHover : "transparent")
+        radius: Style.r(9)
+        color: cell.picked ? Theme.accent : (cellHover.hovered ? Style.hover : Style.clear)
 
         HoverHandler {
             id: cellHover
@@ -162,7 +164,7 @@ Column {
 
         Box {
             Layout.fillWidth: true
-            glyph: "calendar_today"
+            glyph: "calendar"
             text: Qt.formatDateTime(new Date(root.value), "ddd d MMM yyyy")
             active: root.open === "date"
             onTapped: root.toggle("date")
@@ -172,7 +174,7 @@ Column {
         Box {
             visible: root.showTime
             Layout.preferredWidth: 96
-            glyph: "schedule"
+            glyph: "clock-3"
             text: Qt.formatDateTime(new Date(root.value), "HH:mm")
             active: root.open === "time"
             onTapped: root.toggle("time")
@@ -184,7 +186,8 @@ Column {
         visible: root.open !== ""
         width: root.width
         height: visible ? (root.open === "date" ? days.implicitHeight : times.implicitHeight) + 20 : 0
-        color: Style.surface
+        radius: Style.r(10)
+        color: Style.well
 
         Column {
             id: days
@@ -214,12 +217,12 @@ Column {
                 }
 
                 IconButton {
-                    glyph: "chevron_left"
+                    glyph: "chevron-left"
                     onActivated: root.shift(-1)
                 }
 
                 IconButton {
-                    glyph: "chevron_right"
+                    glyph: "chevron-right"
                     onActivated: root.shift(1)
                 }
             }

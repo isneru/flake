@@ -49,7 +49,7 @@ Item {
         chip.x = p.x - chip.width / 2;
         chip.y = p.y - chip.height / 2;
         chip.opacity = 1;
-        chip.scale = 1;
+        chip.shrink = 0;
     }
 
     function release() {
@@ -130,7 +130,6 @@ Item {
                 width: root.tile
                 height: root.tile
                 opacity: rise * (lifted ? 0.35 : 1)
-                transform: Translate { y: (1 - cell.rise) * Motion.shift }
 
                 Component.onCompleted: if (Date.now() - PaletteState.movedAt < Motion.enter) {
                     rise = 0;
@@ -139,23 +138,19 @@ Item {
 
                 SequentialAnimation {
                     id: cellIn
-                    PauseAnimation { duration: Motion.delay(cell.index) }
                     NumberAnimation { target: cell; property: "rise"; to: 1; duration: Motion.enter; easing.type: Motion.curve }
                 }
 
                 Rectangle {
                     anchors.fill: parent
-                    color: cell.m.action ? "transparent" : Theme.bgAlt
-                    border.width: cell.picked || cell.armed ? 2 : 1
-                    border.color: cell.armed ? Theme.error : cell.picked ? Theme.accent : cell.m.kind === "missing" ? Theme.warning : Theme.border
+                    color: cell.armed ? Theme.alpha(Theme.error, 0.25) : cell.picked ? Theme.alpha(Theme.accent, 0.22) : cell.m.action ? "transparent" : Theme.bgAlt
 
-                    Behavior on border.color {
+                    Behavior on color {
                         ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
                     }
 
                     Image {
                         anchors.fill: parent
-                        anchors.margins: 2
                         visible: !!cell.m.image
                         source: visible ? Shelf.uri(cell.m.path) : ""
                         sourceSize.width: root.tile * 2
@@ -190,7 +185,7 @@ Item {
                         visible: !!cell.m.action || cell.m.kind === "message"
                         anchors.fill: parent
                         anchors.margins: 10
-                        text: cell.armed ? "Enter again to clear" : cell.m.kind === "message" ? cell.m.body : cell.m.label
+                        text: cell.armed ? "enter again to clear" : cell.m.kind === "message" ? cell.m.body : (cell.m.label ?? "").replace(/ (\S+)$/, "\u00a0$1")
                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                         maximumLineCount: Math.max(1, Math.floor(height / (font.pixelSize * 1.35)))
                         horizontalAlignment: cell.m.action ? Text.AlignHCenter : Text.AlignLeft
@@ -204,6 +199,15 @@ Item {
                         x: 6
                         y: 6
                         checked: true
+                    }
+
+                    Rectangle {
+                        visible: cell.picked || cell.armed
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 2
+                        color: cell.armed ? Theme.error : Theme.accent
                     }
                 }
 
@@ -259,7 +263,7 @@ Item {
         Label {
             visible: !LocalSend.alive
             width: parent.width
-            text: "LocalSend is not running."
+            text: "LocalSend is not running"
             color: Theme.warning
         }
 
@@ -285,19 +289,12 @@ Item {
 
                     width: Math.floor((parent.width - (root.perRow - 1) * root.gap) / root.perRow)
                     height: 100
-                    color: Theme.bgAlt
-                    border.width: hot ? 2 : 1
-                    border.color: hot ? (dead ? Theme.warning : Theme.accent) : Theme.border
-
-                    Behavior on border.color {
-                        ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
-                    }
+                    color: well.modelData.other && well.hot ? Theme.alpha(Theme.accent, 0.22) : Theme.bgAlt
 
                     Portal {
                         id: pool
                         visible: !well.modelData.other
                         anchors.fill: parent
-                        anchors.margins: 2
                         ink: Theme.alpha(well.dead ? Theme.fgMuted : Theme.accent, well.hot ? 0.9 : root.dragging ? 0.45 : 0.25)
                         heat: well.hot ? 1 : root.dragging ? 0.4 : 0
                         paper: Theme.bgAlt
@@ -353,12 +350,14 @@ Item {
     Rectangle {
         id: chip
 
+        property real shrink: 0
+        scale: Math.pow(0.15, shrink)
         visible: root.dragging || pull.running || fade.running
         width: Math.min(chipLabel.implicitWidth + 16, 220)
         height: chipLabel.implicitHeight + 8
         color: Theme.bg
         border.width: 1
-        border.color: Theme.accent
+        border.color: Theme.edge
         Drag.active: root.dragging
         Drag.keys: ["share"]
         Drag.hotSpot.x: width / 2
@@ -378,7 +377,7 @@ Item {
         ParallelAnimation {
             NumberAnimation { target: chip; property: "x"; to: root.chipTo.x - chip.width / 2; duration: 380; easing.type: Easing.InOutCubic }
             NumberAnimation { target: chip; property: "y"; to: root.chipTo.y - chip.height / 2; duration: 380; easing.type: Easing.InOutCubic }
-            NumberAnimation { target: chip; property: "scale"; to: 0.15; duration: 380; easing.type: Easing.InQuad }
+            NumberAnimation { target: chip; property: "shrink"; to: 1; duration: 380; easing.type: Easing.Linear }
             NumberAnimation { target: chip; property: "opacity"; to: 0; duration: 380; easing.type: Easing.InQuad }
         }
         PauseAnimation { duration: 60 }

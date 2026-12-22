@@ -27,7 +27,10 @@
       colorful-only-strings nil)
 (global-colorful-mode 1)
 
-(require 'nerd-icons)
+(load neru-nix-lucide nil t)
+
+(defun neru-lucide (name)
+  (string (gethash name neru-lucide-codes)))
 
 (setq blamer-idle-time 0.3
       blamer-min-offset 2

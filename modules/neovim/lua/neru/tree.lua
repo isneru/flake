@@ -96,7 +96,80 @@ local function quit_with_editor()
 	pcall(vim.api.nvim_win_close, others[1], false)
 end
 
+local refactor_until = 0
+
+local function arm_refactor()
+	refactor_until = vim.uv.now() + 5000
+end
+
+local function edited_uris(edit)
+	local seen, uris = {}, {}
+	local function add(uri)
+		if not seen[uri] then
+			seen[uri] = true
+			table.insert(uris, uri)
+		end
+	end
+	for uri in pairs(edit.changes or {}) do
+		add(uri)
+	end
+	for _, change in ipairs(edit.documentChanges or {}) do
+		if change.textDocument then
+			add(change.textDocument.uri)
+		end
+	end
+	return uris
+end
+
+local function save_refactor(edit)
+	local uris = edited_uris(edit)
+	if #uris < 2 then
+		return
+	end
+	for _, uri in ipairs(uris) do
+		local buf = vim.uri_to_bufnr(uri)
+		if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].modified then
+			vim.api.nvim_buf_call(buf, function()
+				vim.cmd("silent update")
+			end)
+		end
+	end
+end
+
+local function save_after_rename()
+	local ok, events = pcall(require, "neo-tree.events")
+	if ok then
+		for _, event in ipairs({ events.FILE_RENAMED, events.FILE_MOVED }) do
+			events.subscribe({ id = "neru_refactor_" .. event, event = event, handler = arm_refactor })
+		end
+	end
+	local ask = vim.lsp.handlers["window/showMessageRequest"]
+	vim.lsp.handlers["window/showMessageRequest"] = function(err, params, ctx)
+		local choice = ask(err, params, ctx)
+		if params and type(params.message) == "string" and params.message:find("^Update imports for") then
+			local title = type(choice) == "table" and choice.title
+			if title == "Yes" or title == "Always" then
+				arm_refactor()
+			else
+				refactor_until = 0
+			end
+		end
+		return choice
+	end
+	local apply = vim.lsp.handlers["workspace/applyEdit"]
+	vim.lsp.handlers["workspace/applyEdit"] = function(err, params, ctx)
+		local live = vim.uv.now() < refactor_until
+		local result = apply(err, params, ctx)
+		if live and result and result.applied and params and params.edit then
+			save_refactor(params.edit)
+		end
+		return result
+	end
+end
+
 function M.setup()
+	require("lsp-file-operations").setup()
+	save_after_rename()
 	local group = vim.api.nvim_create_augroup("NeruTree", { clear = true })
 	vim.api.nvim_create_autocmd("QuitPre", {
 		group = group,

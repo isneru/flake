@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell.Io
 import Quickshell.Services.UPower
 import "root:/singletons"
+import "root:/components"
 
 Item {
     id: root
@@ -14,6 +15,20 @@ Item {
     property var history: []
     readonly property int side: Math.round(Mode.barFont * 13)
     readonly property int scale: Math.round(Mode.barFont * 3)
+    readonly property int slots: 72
+    readonly property var bins: {
+        const now = Date.now(), from = now - hours * 3600000, step = (now - from) / slots;
+        const pts = history.concat(b ? [{ t: now, v: pct, state: charging ? 1 : 2 }] : []);
+        const out = [];
+        let j = -1;
+        for (let k = 0; k < slots; k++) {
+            const end = from + (k + 1) * step;
+            while (j + 1 < pts.length && pts[j + 1].t <= end)
+                j++;
+            out.push(j < 0 ? null : { v: pts[j].v, charging: pts[j].state === 1 });
+        }
+        return out;
+    }
 
     implicitHeight: Math.round(Mode.barFont * 11)
 
@@ -27,7 +42,7 @@ Item {
 
     Process {
         running: true
-        command: ["sh", "-c", 'd=$(upower -e | grep -m1 -i battery) && busctl --json=short call org.freedesktop.UPower "$d" org.freedesktop.UPower.Device GetHistory suu charge "$1" 300', "sh", String(root.hours * 3600)]
+        command: ["sh", "-c", 'd=$(upower -e | grep -m1 -i battery) && busctl --json=short call org.freedesktop.UPower "$d" org.freedesktop.UPower.Device GetHistory suu charge "$1" 2016', "sh", String(7 * 86400)]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -83,7 +98,7 @@ Item {
             visible: text !== ""
             wrapMode: Text.WordWrap
             elide: Text.ElideNone
-            text: root.b ? BareState.batteryHealth() : ""
+            text: root.b ? BareState.batteryHealth().replace(/ /g, "\u00a0").replace(/,\u00a0/g, ", ") : ""
             color: Theme.fgMuted
         }
     }
@@ -95,56 +110,18 @@ Item {
         height: root.height - axis.height - 6
 
         function at(v) {
-            return 1 + (height - 2) * (1 - v / 100);
+            return dots.at(v);
         }
 
-        Rectangle {
-            anchors.fill: parent
-            color: "transparent"
-            border.width: 1
-            border.color: Theme.border
-        }
-
-        Canvas {
-            anchors.fill: parent
-            property var data: root.history
-            property color line: Theme.fg
-            property color charge: Theme.success
-            property color grid: Theme.border
-            onDataChanged: requestPaint()
-            onWidthChanged: requestPaint()
-            onLineChanged: requestPaint()
-
-            onPaint: {
-                const ctx = getContext("2d");
-                ctx.reset();
-                const now = Date.now(), from = now - root.hours * 3600000, w = width - 2;
-                const x = t => 1 + Math.max(0, (t - from) / (now - from)) * w;
-                ctx.strokeStyle = grid;
-                ctx.lineWidth = 1;
-                for (const v of [25, 50, 75]) {
-                    ctx.beginPath();
-                    ctx.moveTo(1, Math.round(plot.at(v)) + 0.5);
-                    ctx.lineTo(1 + w, Math.round(plot.at(v)) + 0.5);
-                    ctx.stroke();
-                }
-                const pts = data.concat(root.b ? [{ t: now, v: root.pct, state: root.charging ? 1 : 2 }] : []);
-                if (pts.length < 1)
-                    return;
-                for (let i = 0; i < pts.length - 1; i++)
-                    if (pts[i].state === 1) {
-                        ctx.fillStyle = Mode.alpha(charge, 0.16);
-                        ctx.fillRect(x(pts[i].t), 1, x(pts[i + 1].t) - x(pts[i].t), height - 2);
-                    }
-                ctx.beginPath();
-                ctx.moveTo(x(Math.max(from, pts[0].t)), plot.at(pts[0].v));
-                for (let i = 1; i < pts.length; i++)
-                    ctx.lineTo(x(pts[i].t), plot.at(pts[i].v));
-                ctx.strokeStyle = line;
-                ctx.lineWidth = 2;
-                ctx.lineJoin = "round";
-                ctx.stroke();
-            }
+        LedPlot {
+            id: dots
+            width: parent.width
+            rows: Math.floor(plot.height / cell)
+            slots: root.slots
+            data: root.bins
+            field: "v"
+            tint: Theme.fg
+            tintOf: d => d.charging ? Theme.success : Theme.fg
         }
 
         Repeater {
@@ -173,7 +150,7 @@ Item {
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: root.history.some(e => e.state === 1)
-            text: "shaded: charging"
+            text: "charging"
             color: Theme.success
         }
         Label {

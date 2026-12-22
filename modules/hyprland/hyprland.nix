@@ -4,7 +4,7 @@
     { ... }:
     {
       programs.hyprland.enable = true;
-      programs.uwsm.enable = true;
+      programs.hyprland.withUWSM = true;
     };
 
   flake.modules.homeManager.hyprland =
@@ -39,8 +39,8 @@
           pkgs.hyprland
           pkgs.jq
           pkgs.xdotool
-          pkgs.xorg.xprop
-          pkgs.xorg.xwininfo
+          pkgs.xprop
+          pkgs.xwininfo
           # keep-sorted end
         ];
         text = builtins.readFile ../../scripts/hyprland/lost-windows.sh;

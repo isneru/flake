@@ -18,6 +18,42 @@ Item {
 
     readonly property int rowHeight: Theme.sizeSmall + 18
     readonly property int headerHeight: Theme.sizeTiny + 16
+    readonly property int pad: 16
+    property real titleWidth: 0
+    readonly property real detailX: pad + Math.min(titleWidth, width * 0.42) + 28
+
+    onRowsChanged: {
+        let w = 0;
+        for (const r of rows) {
+            if (r.header || !r.detail)
+                continue;
+            titleMetrics.text = String(r.title).replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&");
+            w = Math.max(w, titleMetrics.advanceWidth);
+        }
+        titleWidth = Math.ceil(w);
+    }
+
+    TextMetrics {
+        id: findMetrics
+        text: "Find"
+        font.family: Theme.sans
+        font.pixelSize: Theme.sizeSmall
+        font.weight: Font.Medium
+    }
+
+    TextMetrics {
+        id: runMetrics
+        text: "Run"
+        font.family: Theme.sans
+        font.pixelSize: Theme.sizeSmall
+        font.weight: Font.Medium
+    }
+
+    TextMetrics {
+        id: titleMetrics
+        font.family: Theme.sans
+        font.pixelSize: Theme.sizeSmall
+    }
 
     visible: t > 0
     height: card.height
@@ -99,6 +135,11 @@ Item {
         return out;
     }
 
+    function keysFor(name) {
+        const table = Core.bindings.normal || {};
+        return Object.keys(table).filter(k => table[k] === name).sort((a, b) => (a[0] === "<") - (b[0] === "<") || a.length - b.length).slice(0, 3).map(k => k === " " ? "Space" : k.replace(/^<(.+)>$/, "$1"));
+    }
+
     function refresh() {
         const text = input.text;
         selected = -1;
@@ -108,7 +149,7 @@ Item {
                 return;
             out.push({
                 header: true,
-                title: name
+                title: name[0].toUpperCase() + name.slice(1)
             });
             for (const it of items)
                 out.push(it);
@@ -127,6 +168,7 @@ Item {
             add("commands", win.commands.commandNames().filter(n => n.indexOf(cmd) >= 0).map(n => ({
                         title: mark(n, words),
                         detail: esc(win.commands.help[n]),
+                        keys: keysFor(n),
                         fill: ":" + n + " "
                     })));
             rows = out;
@@ -309,7 +351,7 @@ Item {
         radius: Theme.radius
         color: Theme.bgDim
         border.width: 1
-        border.color: Theme.border
+        border.color: Theme.edge
         clip: true
 
         Item {
@@ -321,9 +363,9 @@ Item {
             Text {
                 id: modeLabel
                 anchors.left: parent.left
-                anchors.leftMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                text: input.text.startsWith("/") || input.text.startsWith("?") ? "find" : bar.kind === "open" ? "go" : "run"
+                anchors.leftMargin: bar.pad
+                anchors.baseline: input.baseline
+                text: input.text.startsWith("/") || input.text.startsWith("?") ? "Find" : bar.kind === "open" ? "Go" : "Run"
                 color: Theme.accent
                 font.family: Theme.sans
                 font.pixelSize: Theme.sizeSmall
@@ -333,8 +375,8 @@ Item {
             TextInput {
                 id: input
 
-                anchors.left: modeLabel.right
-                anchors.leftMargin: 12
+                anchors.left: parent.left
+                anchors.leftMargin: bar.pad + Math.ceil(Math.max(findMetrics.advanceWidth, runMetrics.advanceWidth)) + 12
                 anchors.right: parent.right
                 anchors.rightMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
@@ -426,11 +468,11 @@ Item {
                 Text {
                     visible: row.modelData.header === true
                     anchors.left: parent.left
-                    anchors.leftMargin: 16
+                    anchors.leftMargin: bar.pad
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 4
                     text: row.modelData.header ? row.modelData.title : ""
-                    color: Theme.fgMuted
+                    color: Theme.accent
                     font.family: Theme.sans
                     font.pixelSize: Theme.sizeTiny
                     font.weight: Font.Medium
@@ -444,32 +486,79 @@ Item {
                     radius: Theme.radius - 4
                     color: row.active ? Theme.bgAlt : rowMouse.containsMouse ? Theme.raw(Theme.bgAlt, 0.5) : "transparent"
 
+                    Rectangle {
+                        visible: row.active
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 3
+                        height: parent.height - 14
+                        radius: 1.5
+                        color: Theme.accent
+                    }
+
                     Text {
                         id: title
                         anchors.left: parent.left
-                        anchors.leftMargin: 10
+                        anchors.leftMargin: bar.pad - 6
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, parent.width * (row.modelData.detail ? 0.45 : 0.9))
+                        width: Math.min(implicitWidth, row.modelData.detail ? bar.detailX - bar.pad - 28 : parent.width - bar.pad - 4)
                         text: row.modelData.header ? "" : row.modelData.title
                         textFormat: Text.StyledText
                         elide: Text.ElideRight
-                        color: row.active ? Theme.fg : Theme.fgDim
+                        color: Theme.fg
                         font.family: Theme.sans
                         font.pixelSize: Theme.sizeSmall
                     }
 
                     Text {
-                        anchors.left: title.right
-                        anchors.leftMargin: 16
-                        anchors.right: parent.right
-                        anchors.rightMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left
+                        anchors.leftMargin: bar.detailX - 6
+                        anchors.right: keyRow.left
+                        anchors.rightMargin: keyRow.width > 0 ? 16 : 0
+                        anchors.baseline: title.baseline
                         text: row.modelData.header ? "" : (row.modelData.detail || "")
                         textFormat: Text.StyledText
                         elide: Text.ElideRight
-                        color: Theme.fgMuted
-                        font.family: Theme.mono
+                        color: row.active ? Theme.fgDim : Theme.fgMuted
+                        font.family: bar.kind === "command" ? Theme.sans : Theme.mono
                         font.pixelSize: Theme.sizeTiny
+                    }
+
+                    Row {
+                        id: keyRow
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
+
+                        Repeater {
+                            model: row.modelData.keys || []
+
+                            Rectangle {
+                                id: keyCap
+
+                                required property string modelData
+
+                                width: Math.min(keyText.implicitWidth + 12, 160)
+                                height: keyText.implicitHeight + 4
+                                radius: 4
+                                color: row.active ? Theme.raw(Theme.bg, 0.6) : Theme.raw(Theme.bgAlt, 0.6)
+                                border.width: 1
+                                border.color: Theme.border
+
+                                Text {
+                                    id: keyText
+                                    anchors.centerIn: parent
+                                    width: Math.min(implicitWidth, 148)
+                                    elide: Text.ElideRight
+                                    text: keyCap.modelData
+                                    textFormat: Text.PlainText
+                                    color: row.active ? Theme.fg : Theme.fgDim
+                                    font.family: Theme.mono
+                                    font.pixelSize: Theme.sizeTiny
+                                }
+                            }
+                        }
                     }
 
                     MouseArea {

@@ -3,7 +3,7 @@ bg = "#fdf6e3"
 bgDim = "#eee8d5"
 bgAlt = "#d3d3c5"
 border = "#93a1a1"
-fg = "#586e75"
+fg = "#073642"
 fgDim = "#657b83"
 fgMuted = "#93a1a1"
 

@@ -21,7 +21,7 @@
 
 (defun neru-md--checkbox ()
   (put-text-property (match-beginning 1) (match-end 2) 'display
-                     (neru-md--glyph (if (equal (match-string 2) "[ ]") "\U000F0131" "\U000F0132")))
+                     (neru-md--glyph (neru-lucide (if (equal (match-string 2) "[ ]") "square" "square-check"))))
   nil)
 
 (defun neru-md--table ()
@@ -46,19 +46,19 @@
   "^[ \t]*>[ \t]*\\(\\[!\\([[:alnum:]_-]+\\)\\][+-]?[ \t]*\\)\\(.*\\)$")
 
 (defconst neru-md-callouts
-  '(("def" blue #xf02d "Definição") ("steps" accent #xf0cb "Passos")
-    ("vs" accent #xf0db "Comparação") ("cards" fgDim #xf009 "Conceitos")
-    ("warn" warning #xf071 "Atenção") ("formula" yellow #xf1ec "Fórmula")
-    ("timeline" green #xf017 "Linha temporal") ("q" magenta #xf059 "Pergunta")
-    ("note" blue #xf03eb) ("abstract" cyan #xf0a38) ("summary" cyan #xf0a38) ("tldr" cyan #xf0a38)
-    ("info" blue #xf02fd) ("todo" blue #xf05e1)
-    ("tip" cyan #xf0238) ("hint" cyan #xf0238) ("important" cyan #xf0238)
-    ("success" green #xf012c) ("check" green #xf012c) ("done" green #xf012c)
-    ("question" yellow #xf0625) ("help" yellow #xf0625) ("faq" yellow #xf0625)
-    ("warning" warning #xf002a) ("caution" warning #xf002a) ("attention" warning #xf002a)
-    ("failure" red #xf0156) ("fail" red #xf0156) ("missing" red #xf0156)
-    ("danger" error #xf140b) ("error" error #xf140b) ("bug" red #xf0a30)
-    ("example" magenta #xf0279) ("quote" fgMuted #xf027e) ("cite" fgMuted #xf027e)))
+  '(("def" blue "book" "Definição") ("steps" accent "list-ordered" "Passos")
+    ("vs" accent "columns-2" "Comparação") ("cards" fgDim "layout-grid" "Conceitos")
+    ("warn" warning "triangle-alert" "Atenção") ("formula" yellow "calculator" "Fórmula")
+    ("timeline" green "clock-3" "Linha temporal") ("q" magenta "circle-question-mark" "Pergunta")
+    ("note" blue "pencil") ("abstract" cyan "clipboard-list") ("summary" cyan "clipboard-list") ("tldr" cyan "clipboard-list")
+    ("info" blue "info") ("todo" blue "circle-check")
+    ("tip" cyan "flame") ("hint" cyan "flame") ("important" cyan "flame")
+    ("success" green "check") ("check" green "check") ("done" green "check")
+    ("question" yellow "circle-question-mark") ("help" yellow "circle-question-mark") ("faq" yellow "circle-question-mark")
+    ("warning" warning "triangle-alert") ("caution" warning "triangle-alert") ("attention" warning "triangle-alert")
+    ("failure" red "x") ("fail" red "x") ("missing" red "x")
+    ("danger" error "zap") ("error" error "zap") ("bug" red "bug")
+    ("example" magenta "list") ("quote" fgMuted "quote") ("cite" fgMuted "quote")))
 
 (defun neru-md--unquote (beg end)
   (let ((pos beg))
@@ -97,7 +97,7 @@
             (put-text-property (match-beginning 0) (match-end 0) 'face
                                `(:foreground ,colour :background ,fill))))
         (when (= beg head)
-          (let ((icon (propertize (concat (string (nth 2 spec)) " ") 'face
+          (let ((icon (propertize (concat (neru-lucide (nth 2 spec)) " ") 'face
                                   `(:foreground ,colour :background ,fill
                                     :family ,(alist-get 'mono neru-fonts)))))
             (remove-text-properties mb te '(invisible nil))
@@ -171,13 +171,21 @@
 
 (defun neru-md--scale (kind)
   (pcase kind
-    ("math" (/ (alist-get 'size neru-fonts) 40.0))
+    ((or "math" "typst") (/ (alist-get 'size neru-fonts) 40.0))
     ("mermaid" 0.5)
     (_ 1.0)))
 
+(defun neru-md--inks ()
+  (mapconcat (lambda (k) (format "#let %s = rgb(\"%s\")\n" (car k) (neru-c (cdr k))))
+             '((fg . fg) (muted . fgMuted) (accent . accent) (red . red) (green . green)
+               (yellow . yellow) (blue . blue) (magenta . magenta) (cyan . cyan))
+             ""))
+
 (defun neru-md--render (kind src)
+  (when (equal kind "typst") (setq src (concat (neru-md--inks) src)))
   (let* ((color (neru-c 'fg))
-         (key (sha1 (format "%s\0%s\0%s" kind color src)))
+         (key (sha1 (format "%s\0%s\0%s\0%s" (file-truename (or (executable-find "system-manager") ""))
+                            kind color src)))
          (png (expand-file-name (concat key ".png") neru-md-cache))
          (err (expand-file-name (concat key ".err") neru-md-cache)))
     (cond
@@ -210,7 +218,7 @@
   (let (out)
     (save-excursion
       (goto-char (point-min))
-      (while (re-search-forward "^[ \t]*\\(```+\\|~~~+\\)[ \t]*{?\\(mermaid\\|plantuml\\|puml\\|uml\\|math\\)\\b.*\n" nil t)
+      (while (re-search-forward "^[ \t]*\\(```+\\|~~~+\\)[ \t]*{?\\(mermaid\\|plantuml\\|puml\\|uml\\|math\\|typst\\)\\b.*\n" nil t)
         (let ((beg (match-beginning 0)) (body (match-end 0))
               (kind (pcase (match-string-no-properties 2) ((or "puml" "uml") "plantuml") (k k)))
               (fence (regexp-quote (match-string 1))))

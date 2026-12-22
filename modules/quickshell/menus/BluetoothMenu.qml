@@ -19,7 +19,7 @@ Scope {
     }
 
     function emptyText(lv) {
-        return lv.key === "bt" ? "no match" : "";
+        return lv.key === "bt" ? (PaletteState.q ? "no match" : "no devices") : "";
     }
 
     function header(lv) {
@@ -108,7 +108,7 @@ Scope {
     function deviceRows() {
         const a = root.adapter;
         if (!a || !a.enabled)
-            return [{ key: "info", label: "Bluetooth is off. Press Up and Enter to turn it on.", info: true }];
+            return [{ key: "info", label: "bluetooth is off", info: true }];
         const all = Bluetooth.devices.values;
         const rows = all.filter(d => d.paired || d.bonded).map(d => ({ key: "dev:" + d.address, label: root.name(d), cat: "", box: "check", on: d.connected,
             detail: d.batteryAvailable ? Math.round((d.battery ?? 0) * 100) + "%" : "", menu: "device", args: { addr: d.address }, flip: "dev:" + d.address }));

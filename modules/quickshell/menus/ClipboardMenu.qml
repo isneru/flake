@@ -16,7 +16,9 @@ Scope {
 
     function rows(lv) {
         if (!root.clipLoaded)
-            return PaletteSources.info("Reading the clipboard.");
+            return PaletteSources.info("reading the clipboard");
+        if (!root.clip.length)
+            return PaletteSources.info("nothing copied yet");
         const all = root.clip.map(c => root.clipRow(c));
         if (lv.key === "clipdel")
             return all;

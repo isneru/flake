@@ -59,6 +59,14 @@ CREATE TABLE IF NOT EXISTS messages (
 	PRIMARY KEY (chat, id)
 );
 CREATE INDEX IF NOT EXISTS messages_chat_ts ON messages (chat, ts);
+CREATE TABLE IF NOT EXISTS reactions (
+	chat TEXT NOT NULL,
+	msg TEXT NOT NULL,
+	sender TEXT NOT NULL,
+	emoji TEXT NOT NULL,
+	ts INTEGER NOT NULL,
+	PRIMARY KEY (chat, msg, sender)
+);
 `
 
 type App struct {
@@ -78,6 +86,12 @@ type App struct {
 	members     map[string][]member
 	gotHistory  bool
 	lastHistory time.Time
+
+	seen           map[string]seen
+	typists        map[string]map[string]typist
+	pics           map[string]string
+	picQueue       chan picRequest
+	availableUntil time.Time
 }
 
 func open(ctx context.Context) *App {
@@ -120,6 +134,10 @@ func open(ctx context.Context) *App {
 		asked:    map[string]bool{},
 		fetching: map[string]bool{},
 		members:  map[string][]member{},
+		seen:     map[string]seen{},
+		typists:  map[string]map[string]typist{},
+		pics:     map[string]string{},
+		picQueue: make(chan picRequest, 4096),
 	}
 	app.cli.AddEventHandler(app.handle)
 	return app
@@ -141,6 +159,7 @@ func (a *App) touch(chats ...string) {
 func (a *App) prune(chat string) {
 	a.db.Exec(`DELETE FROM messages WHERE chat = ? AND id NOT IN
 		(SELECT id FROM messages WHERE chat = ? ORDER BY ts DESC LIMIT ?)`, chat, chat, keep)
+	a.db.Exec(`DELETE FROM reactions WHERE chat = ? AND msg NOT IN (SELECT id FROM messages WHERE chat = ?)`, chat, chat)
 }
 
 func (a *App) compact() {
@@ -161,6 +180,27 @@ func (a *App) compact() {
 	}
 	a.db.Exec(`VACUUM`)
 	a.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	a.forget()
+}
+
+func (a *App) forget() {
+	ctx := context.Background()
+	conn, err := a.db.Conn(ctx)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `ATTACH DATABASE ? AS session`, filepath.Join(stateDir, "session.db")); err != nil {
+		fmt.Fprintf(os.Stderr, "forget secrets: %v\n", err)
+		return
+	}
+	defer conn.ExecContext(ctx, `DETACH DATABASE session`)
+	if _, err := conn.ExecContext(ctx, `DELETE FROM session.whatsmeow_message_secrets
+		WHERE message_id NOT IN (SELECT id FROM main.messages)`); err != nil {
+		fmt.Fprintf(os.Stderr, "forget secrets: %v\n", err)
+		return
+	}
+	conn.ExecContext(ctx, `VACUUM session`)
 }
 
 func (a *App) touchAll() {
@@ -220,6 +260,13 @@ func (a *App) handle(evt any) {
 		a.touch()
 	case *events.Connected:
 		a.setState("connected")
+		go a.reconnected(context.Background())
+	case *events.Presence:
+		a.presence(ctx, e)
+	case *events.ChatPresence:
+		a.chatPresence(ctx, e)
+	case *events.Picture:
+		a.dropAvatar(ctx, e.JID)
 	case *events.Disconnected:
 		a.setState("connecting")
 	case *events.OfflineSyncPreview:
@@ -331,6 +378,18 @@ func (a *App) message(ctx context.Context, e *events.Message, live bool) {
 	if skip(chat) {
 		return
 	}
+	if r := e.Message.GetReactionMessage(); r != nil {
+		sender := a.normalize(ctx, e.Info.Sender)
+		if e.Info.IsFromMe && a.cli.Store.ID != nil {
+			sender = a.cli.Store.ID.ToNonAD()
+		}
+		a.setReaction(chat.String(), r.GetKey().GetID(), sender.String(), r.GetText(), e.Info.Timestamp.Unix())
+		if live && !e.Info.IsFromMe && r.GetText() != "" {
+			a.reactedTo(ctx, chat, sender, r.GetKey().GetID(), r.GetText())
+		}
+		a.touch(chat.String())
+		return
+	}
 	if id, edited := a.edit(ctx, e); edited != nil {
 		d := describe(edited)
 		a.db.Exec(`UPDATE messages SET edited = 1, text = ?, mentions = ? WHERE chat = ? AND id = ?`,
@@ -381,12 +440,13 @@ func (a *App) message(ctx context.Context, e *events.Message, live bool) {
 	a.upsertChat(chat.String(), "", ts)
 	if added, _ := res.RowsAffected(); added == 1 && live {
 		if !e.Info.IsFromMe {
+			a.stopTyping(chat.String(), sender.String())
 			res, _ := a.db.Exec(`UPDATE chats SET unread = unread + 1 WHERE jid = ? AND read_ts < ?`, chat.String(), ts)
 			if n, _ := res.RowsAffected(); n == 1 {
 				a.alert(ctx, chat, sender, summary(m.kind, named(m.text, mentions, a.nameFor(ctx)), m.name))
 			}
 		}
-		if m.kind == "sticker" && m.size < 4<<20 {
+		if (m.kind == "sticker" || m.kind == "image") && m.size < 16<<20 {
 			go a.fetch(context.Background(), chat.String(), e.Info.ID)
 		}
 	}
@@ -443,6 +503,7 @@ func (a *App) history(ctx context.Context, e *events.HistorySync) {
 			if evt, err := a.cli.ParseWebMessage(jid, item.GetMessage()); err == nil {
 				a.message(ctx, evt, false)
 			}
+			a.historyReactions(ctx, chat, item.GetMessage())
 		}
 		a.db.Exec(`UPDATE chats SET unread = ? WHERE jid = ?`, conv.GetUnreadCount(), chat.String())
 		a.touch(chat.String())

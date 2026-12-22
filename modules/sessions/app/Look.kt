@@ -89,7 +89,7 @@ class Look(private val activity: Activity) {
             if (stroke != "border") setStroke(dp(2), color(stroke))
         } else {
             setColor(tint)
-            setStroke(dp(2), color(stroke))
+            if (stroke == "border") setStroke(dp(1), color(stroke))
         }
     }
 
@@ -156,13 +156,6 @@ class Look(private val activity: Activity) {
 
     fun group(vararg children: View) = tile(*children).apply {
         setPadding(dp(if (oneui) 18 else 14), dp(2), dp(if (oneui) 18 else 14), dp(2))
-        if (oneui) {
-            dividerDrawable = GradientDrawable().apply {
-                setColor(fill("border", 0x66))
-                setSize(0, maxOf(1, dp(1) / 2))
-            }
-            showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
-        }
     }
 
     fun section(label: String) = text(if (oneui) 14f else 12f, "fgMuted", say(label)).apply {
@@ -218,16 +211,6 @@ class Look(private val activity: Activity) {
         0.9f,
         act,
     )
-
-    fun choice(view: TextView, on: Boolean) {
-        if (oneui) {
-            view.background = round(if (on) color("accent") else color("bgAlt"))
-            view.setTextColor(color(if (on) "bgDim" else "fg"))
-        } else {
-            view.background = if (on) marked() else frame()
-            view.setTextColor(color(if (on) "accent" else "fg"))
-        }
-    }
 
     fun disc(name: String, key: String, tint: Int, size: Int = 40, act: () -> Unit) = press(
         FrameLayout(activity).apply {

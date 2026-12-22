@@ -147,15 +147,47 @@ Singleton {
 
     Process {
         id: topProc
-        command: ["sh", "-c", "ps -eo comm=,pcpu=,rss= --sort=-pcpu | awk '$1 != \"ps\" && $1 != \"sh\"' | head -5"]
+        command: ["ps", "-eo", "pid=,ppid=,pcpu=,rss=,args="]
         stdout: StdioCollector {
             onStreamFinished: {
-                root.procs = text.trim().split("\n").filter(l => l).map(l => {
-                    const p = l.trim().split(/\s+/);
-                    return { name: p[0], cpu: parseFloat(p[1]).toFixed(1), mem: Math.round(parseInt(p[2]) / 1024) };
-                });
+                const rows = text.split("\n").map(l => l.trim().match(/^(\d+)\s+(\d+)\s+([\d.]+)\s+(\d+)\s+(.*)$/)).filter(m => m)
+                    .map(m => ({ pid: +m[1], ppid: +m[2], cpu: +m[3], rss: +m[4], args: m[5].split(/\s+/) }));
+                const byPid = {};
+                for (const r of rows)
+                    byPid[r.pid] = r;
+                const apps = {};
+                for (const r of rows) {
+                    if (r.args[0] === "ps")
+                        continue;
+                    const name = root.procName(r, byPid);
+                    const a = apps[name] || (apps[name] = { name: name, cpu: 0, rss: 0 });
+                    a.cpu += r.cpu;
+                    a.rss += r.rss;
+                }
+                root.procs = Object.values(apps).sort((a, b) => b.cpu - a.cpu).slice(0, 5)
+                    .map(a => ({ name: a.name, cpu: a.cpu.toFixed(1), mem: Math.round(a.rss / 1024) }));
             }
         }
+    }
+
+    function exeName(args) {
+        const base = a => (a ?? "").split("/").pop();
+        let name = base(args[0]);
+        if (/^(python3?(\.\d+)?|bash|sh|node|perl)$/.test(name) && args[1] && !args[1].startsWith("-"))
+            name = base(args[1]).replace(/\.(py|sh|js|pl)$/, "");
+        return name.replace(/^\./, "").replace(/-wrapped$/, "");
+    }
+
+    function procName(r, byPid) {
+        let top = r;
+        for (let i = 0; i < 8; i++) {
+            const parent = byPid[top.ppid];
+            const name = root.exeName(top.args);
+            if (!parent || !(name === "QtWebEngineProcess" || root.exeName(parent.args) === name))
+                break;
+            top = parent;
+        }
+        return Menu.short(Apps.classFor(top.pid)) || root.exeName(top.args);
     }
 
     Process {

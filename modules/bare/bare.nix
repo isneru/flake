@@ -23,6 +23,7 @@
         runtimeInputs = with pkgs; [
           coreutils
           findutils
+          glibc.bin
         ];
         text = builtins.readFile ../../scripts/bare/note.sh;
       };

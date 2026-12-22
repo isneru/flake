@@ -10,8 +10,9 @@ Rectangle {
     signal activated
 
     implicitWidth: label.implicitWidth + 20
-    implicitHeight: 28
-    color: root.on ? Style.surfaceActive : (hover.hovered && root.enabled ? Style.surfaceHover : Style.surface)
+    implicitHeight: 30
+    radius: Style.r(8)
+    color: root.on ? Style.picked : (hover.hovered && root.enabled ? Theme.bgAlt : Style.well)
 
     Behavior on color {
         ColorAnimation {

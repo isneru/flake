@@ -1,5 +1,6 @@
 import QtQuick
 import "root:/singletons"
+import "root:/components"
 
 Column {
     id: root
@@ -33,90 +34,30 @@ Column {
         height: root.plotH
 
         function at(v) {
-            return 1 + (height - 2) * (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo));
+            return dots.at(v);
         }
 
-        Rectangle {
-            id: frame
+        LedPlot {
+            id: dots
             width: parent.width - root.scale
-            height: parent.height
-            color: "transparent"
-            border.width: 1
-            border.color: Theme.border
+            rows: Math.floor(plot.height / cell)
+            data: Fans.history
+            slots: Fans.span
+            field: plot.field
+            lo: plot.lo
+            peak: plot.hi
+            tint: plot.tint
+            mark: plot.line
+            markTint: Theme.error
+            tintOf: plot.shade ? (d => d.full ? Theme.warning : plot.tint) : null
+        }
 
-            Canvas {
-                id: canvas
-                anchors.fill: parent
-
-                property var data: Fans.history
-                property color tint: plot.tint
-                property color grid: Theme.border
-                property color hot: Theme.error
-                property color full: Theme.warning
-
-                onDataChanged: requestPaint()
-                onTintChanged: requestPaint()
-                onWidthChanged: requestPaint()
-                onHeightChanged: requestPaint()
-
-                onPaint: {
-                    const ctx = getContext("2d");
-                    ctx.reset();
-                    const w = width - 2, step = w / (Fans.span - 1);
-                    const x = i => 1 + w - (data.length - 1 - i) * step;
-                    const hline = v => {
-                        ctx.beginPath();
-                        ctx.moveTo(1, Math.round(plot.at(v)) + 0.5);
-                        ctx.lineTo(1 + w, Math.round(plot.at(v)) + 0.5);
-                        ctx.stroke();
-                    };
-
-                    if (plot.shade) {
-                        ctx.fillStyle = Mode.alpha(full, 0.18);
-                        for (let i = 0; i < data.length; i++)
-                            if (data[i].full)
-                                ctx.fillRect(Math.floor(x(i) - step / 2), 1, Math.ceil(step) + 1, height - 2);
-                    }
-
-                    ctx.lineWidth = 1;
-                    ctx.strokeStyle = grid;
-                    for (const t of plot.ticks.slice(1, -1))
-                        hline(t);
-                    if (plot.line >= 0) {
-                        ctx.strokeStyle = hot;
-                        ctx.setLineDash([4, 4]);
-                        hline(plot.line);
-                        ctx.setLineDash([]);
-                    }
-
-                    if (data.length < 2)
-                        return;
-                    const trace = () => {
-                        ctx.beginPath();
-                        for (let i = 0; i < data.length; i++)
-                            i ? ctx.lineTo(x(i), plot.at(data[i][plot.field])) : ctx.moveTo(x(i), plot.at(data[i][plot.field]));
-                    };
-                    trace();
-                    ctx.lineTo(x(data.length - 1), height - 1);
-                    ctx.lineTo(x(0), height - 1);
-                    ctx.closePath();
-                    ctx.fillStyle = Mode.alpha(tint, 0.14);
-                    ctx.fill();
-                    trace();
-                    ctx.strokeStyle = tint;
-                    ctx.lineWidth = 2;
-                    ctx.lineJoin = "round";
-                    ctx.stroke();
-                }
-            }
-
-            Label {
-                visible: plot.line >= 0
-                x: 8
-                y: Math.round(plot.at(plot.line)) - height - 2
-                text: "full speed above " + plot.line + " " + plot.unit + " in automatic"
-                color: Theme.error
-            }
+        Label {
+            visible: plot.line >= 0
+            x: 8
+            y: Math.round(plot.at(plot.line)) - height - 2
+            text: "full speed above " + plot.line + " " + plot.unit + " in automatic"
+            color: Theme.error
         }
 
         Repeater {
@@ -125,7 +66,7 @@ Column {
             Label {
                 required property real modelData
                 visible: modelData !== plot.lo
-                x: frame.width + 8
+                x: dots.width + 8
                 y: Math.round(plot.at(modelData) - height / 2)
                 text: modelData >= 1000 ? modelData / 1000 + "k" : modelData + (plot.unit === "°C" ? "°" : "")
                 color: Theme.fgMuted
@@ -233,7 +174,7 @@ Column {
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: root.anyFull
-            text: "shaded: fans at full speed"
+            text: "full speed"
             color: Theme.warning
         }
         Label {

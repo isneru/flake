@@ -40,70 +40,70 @@ Item {
                 });
         };
         if (link) {
-            act("open in new tab", () => win.commands.open(link, "tab", {
+            act("Open in new tab", () => win.commands.open(link, "tab", {
                     related: true
                 }));
-            act("open in background tab", () => win.commands.open(link, "tab-bg", {
+            act("Open in background tab", () => win.commands.open(link, "tab-bg", {
                     related: true
                 }));
-            act("open in split view", () => win.splitOpen(link));
-            act("open in new window", () => win.commands.open(link, "window"));
-            act("open in private window", () => win.commands.open(link, "private"));
-            act("copy link", () => Sys.copy(link, false));
-            act("save link", () => view.triggerWebAction(A.DownloadLinkToDisk));
-            act("play in mpv", () => win.commands.run("spawn --userscript qute-mpv", 0, {
+            act("Open in split view", () => win.splitOpen(link));
+            act("Open in new window", () => win.commands.open(link, "window"));
+            act("Open in private window", () => win.commands.open(link, "private"));
+            act("Copy link", () => Sys.copy(link, false));
+            act("Save link", () => view.triggerWebAction(A.DownloadLinkToDisk));
+            act("Play in mpv", () => win.commands.run("spawn --userscript qute-mpv", 0, {
                     hintUrl: link
                 }));
             sep();
         }
         if (media) {
             const kind = request.mediaType === ContextMenuRequest.MediaTypeImage ? "image" : request.mediaType === ContextMenuRequest.MediaTypeVideo ? "video" : "media";
-            act("open " + kind + " in new tab", () => win.commands.open(media, "tab", {
+            act("Open " + kind + " in new tab", () => win.commands.open(media, "tab", {
                     related: true
                 }));
             if (kind === "image") {
-                act("copy image", () => view.triggerWebAction(A.CopyImageToClipboard));
-                act("save image", () => view.triggerWebAction(A.DownloadImageToDisk));
+                act("Copy image", () => view.triggerWebAction(A.CopyImageToClipboard));
+                act("Save image", () => view.triggerWebAction(A.DownloadImageToDisk));
             } else {
-                act("save " + kind, () => view.triggerWebAction(A.DownloadMediaToDisk));
-                act("play in mpv", () => win.commands.run("spawn --userscript qute-mpv", 0, {
+                act("Save " + kind, () => view.triggerWebAction(A.DownloadMediaToDisk));
+                act("Play in mpv", () => win.commands.run("spawn --userscript qute-mpv", 0, {
                         hintUrl: p.url
                     }));
             }
-            act("copy " + kind + " address", () => Sys.copy(media, false));
+            act("Copy " + kind + " address", () => Sys.copy(media, false));
             sep();
         }
         if (request.isContentEditable) {
-            act("undo", () => view.triggerWebAction(A.Undo));
-            act("redo", () => view.triggerWebAction(A.Redo));
-            act("cut", () => view.triggerWebAction(A.Cut));
-            act("copy", () => view.triggerWebAction(A.Copy));
-            act("paste", () => view.triggerWebAction(A.Paste));
-            act("paste as plain text", () => view.triggerWebAction(A.PasteAndMatchStyle));
-            act("select all", () => view.triggerWebAction(A.SelectAll));
+            act("Undo", () => view.triggerWebAction(A.Undo));
+            act("Redo", () => view.triggerWebAction(A.Redo));
+            act("Cut", () => view.triggerWebAction(A.Cut));
+            act("Copy", () => view.triggerWebAction(A.Copy));
+            act("Paste", () => view.triggerWebAction(A.Paste));
+            act("Paste as plain text", () => view.triggerWebAction(A.PasteAndMatchStyle));
+            act("Select all", () => view.triggerWebAction(A.SelectAll));
             sep();
         } else if (sel) {
             const short = sel.length > 30 ? sel.slice(0, 29) + "…" : sel;
-            act("copy", () => view.triggerWebAction(A.Copy));
-            act("search for “" + short.replace(/\s+/g, " ") + "”", () => win.commands.open(win.commands.searchUrl + encodeURIComponent(sel), "tab", {
+            act("Copy", () => view.triggerWebAction(A.Copy));
+            act("Search for “" + short.replace(/\s+/g, " ") + "”", () => win.commands.open(win.commands.searchUrl + encodeURIComponent(sel), "tab", {
                     related: true
                 }));
             sep();
         }
         if (!link && !media && !sel && !request.isContentEditable) {
             if (p.canBack)
-                act("back", () => view.goBack());
+                act("Back", () => view.goBack());
             if (p.canForward)
-                act("forward", () => view.goForward());
-            act("reload", () => view.reload());
-            act(Store.bookmarks[p.url] !== undefined ? "remove bookmark" : "bookmark", () => win.commands.run("bookmark-add", 0));
-            act("reader", () => win.reader(p));
-            act("save page", () => view.triggerWebAction(A.SavePage));
-            act(p.light ? "darken this site" : "keep this site light", () => win.commands.run("darkmode-site", 0));
-            act("view source", () => win.commands.run("view-source", 0));
+                act("Forward", () => view.goForward());
+            act("Reload", () => view.reload());
+            act(Store.bookmarks[p.url] !== undefined ? "Remove bookmark" : "Bookmark", () => win.commands.run("bookmark-add", 0));
+            act("Reader", () => win.reader(p));
+            act("Save page", () => view.triggerWebAction(A.SavePage));
+            act(p.light ? "Darken this site" : "Keep this site light", () => win.commands.run("darkmode-site", 0));
+            act("View source", () => win.commands.run("view-source", 0));
             sep();
         }
-        act("inspect", () => {
+        act("Inspect", () => {
             win.browser.devtools(view);
             view.triggerWebAction(A.InspectElement);
         });
@@ -135,7 +135,7 @@ Item {
         radius: Theme.radius - 2
         color: Theme.bgDim
         border.width: 1
-        border.color: Theme.border
+        border.color: Theme.edge
         opacity: root.t
         transform: Translate {
             y: Math.round((1 - root.t) * -Motion.shift / 2)

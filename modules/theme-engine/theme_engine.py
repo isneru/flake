@@ -12,11 +12,10 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
-
-import tomllib
 
 HEX_RE = re.compile(r"^#([0-9a-fA-F]{6})$")
 TOKEN_RE = re.compile(r"\{\{(\w+)\}\}")
@@ -86,6 +85,14 @@ REQUIRED_TOKENS = [
 NUMERIC_TOKENS = ("size", "sizeUi", "radius")
 FAMILY_TOKENS = ("mono", "sans")
 OPTIONAL_TOKENS = ("sans", "plateInk", "platePaper")
+TEXT_FLOORS = (("fgMuted", 4.5), ("fgDim", 5.5))
+INK_FLOOR = 4.5
+TEXT_INKS = (
+    ("accent", "error", "warning", "success", "info")
+    + ("red", "green", "yellow", "blue", "magenta", "cyan", "brightBlack")
+    + ("brightRed", "brightGreen", "brightYellow", "brightBlue")
+    + ("brightMagenta", "brightCyan")
+)
 
 
 def warn(msg: str) -> None:
@@ -126,6 +133,51 @@ def _luminance(colour: str) -> float:
     """Relative luminance of a #rrggbb colour, 0 for black to 1 for white."""
     r, g, b = (int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5))
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrast(a: str, b: str) -> float:
+    """WCAG contrast ratio between two #rrggbb colours, 1 to 21."""
+
+    def linear(colour: str) -> float:
+        r, g, b = (int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5))
+        r, g, b = (
+            c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+            for c in (r, g, b)
+        )
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    hi, lo = sorted((linear(a), linear(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _legible(colour: str, tokens: dict[str, str], floor: float) -> str:
+    """The colour mixed toward fg until it reaches floor against bg and bgAlt."""
+    for step in range(51):
+        lifted = _mix(colour, tokens["fg"], step / 50)
+        if min(_contrast(lifted, tokens[k]) for k in ("bg", "bgAlt")) >= floor:
+            break
+    return lifted
+
+
+def _dim_opacity(tokens: dict[str, str]) -> str:
+    start = 0.75 if tokens["scheme"] == "light" else 0.4
+    for step in range(13):
+        opacity = round(min(1.0, start + step * 0.05), 2)
+        faint = _mix(tokens["bg"], tokens["fg"], opacity)
+        if _contrast(faint, tokens["bg"]) >= INK_FLOOR:
+            break
+    return f"{opacity:g}"
+
+
+def _lift_text(tokens: dict[str, str]) -> None:
+    light = _luminance(tokens["bg"]) > 0.5
+    ends = ("black",) if light else ("white", "brightWhite")
+    inks = tuple((key, INK_FLOOR) for key in TEXT_INKS + ends)
+    for key, floor in TEXT_FLOORS + inks:
+        colour = _legible(tokens[key], tokens, floor)
+        tokens[key] = colour
+        for suffix, derived in _color_variants(colour[1:]).items():
+            tokens[key + suffix] = derived
 
 
 def _theme_tokens(data: dict) -> dict[str, str]:
@@ -176,13 +228,21 @@ def load_theme(name: str) -> dict[str, str]:
         )
     tokens.setdefault("sans", "Outfit")
     _validate(name, tokens)
+    _lift_text(tokens)
     tokens["theme"] = name
     tokens["scheme"] = "light" if _luminance(tokens["bg"]) > 0.5 else "dark"
-    tokens["dimOpacity"] = "0.75" if tokens["scheme"] == "light" else "0.4"
+    tokens["dimOpacity"] = _dim_opacity(tokens)
+    tokens["escape"] = tokens["brightYellow"]
+    for name, key in (("heading", "accent"), ("code", "green")):
+        softer = _mix(tokens[key], tokens["fg"], 0.25)
+        tokens[name + "Ink"] = _legible(softer, tokens, INK_FLOOR)
     tokens["sizePt"] = f"{float(tokens['size']) * 3 / 4:g}"
     tokens["sizeSmall"] = str(round(float(tokens["size"]) * 0.9))
     tokens["sizeLarge"] = str(round(float(tokens["size"]) * 1.2))
     tokens["sizeTitle"] = str(round(float(tokens["size"]) * 1.6))
+    tokens["line"] = _mix(tokens["bg"], tokens["border"], 0.5)
+    for suffix, derived in _color_variants(tokens["line"][1:]).items():
+        tokens["line" + suffix] = derived
     return tokens
 
 

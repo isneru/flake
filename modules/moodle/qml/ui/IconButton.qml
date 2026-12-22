@@ -15,7 +15,7 @@ Rectangle {
     implicitWidth: 28
     implicitHeight: 28
     radius: Style.r(9)
-    color: root.active ? Style.surfaceActive : (hover.hovered ? Style.surfaceHover : "transparent")
+    color: root.active ? Style.picked : (hover.hovered ? Theme.alpha(Theme.bgAlt, 0.6) : Theme.alpha(Theme.bgAlt, 0))
 
     Behavior on color {
         ColorAnimation {

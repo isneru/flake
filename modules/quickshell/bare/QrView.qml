@@ -21,8 +21,6 @@ Item {
         width: root.size
         height: root.size
         color: Net.qrPath ? "white" : Theme.bgAlt
-        border.width: 1
-        border.color: Theme.border
 
         Image {
             anchors.fill: parent
@@ -51,7 +49,7 @@ Item {
 
         Label {
             width: parent.width
-            text: Net.qrError ? "Could not make the code" : "Scan to join"
+            text: Net.qrError ? "could not make the code" : "scan to join"
             color: Theme.fgMuted
         }
         Label {
@@ -59,12 +57,6 @@ Item {
             text: Net.qrError ? Net.qrError : BareState.ssid || "no network"
             font.pixelSize: Math.round(Mode.barFont * 2)
             color: Net.qrError ? Theme.error : Theme.fg
-        }
-        Label {
-            width: parent.width
-            visible: !Net.qrError
-            text: "Point a phone camera at the code. It carries the network name and password, so anyone who sees it can join."
-            color: Theme.fgMuted
         }
     }
 }

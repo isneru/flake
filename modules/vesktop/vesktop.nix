@@ -33,13 +33,13 @@
     let
       customVencord = pkgs.vencord.overrideAttrs (
         finalAttrs: old: {
-          version = "1.15.16";
+          version = "1.15.22-unstable-2026-12-11";
 
           src = pkgs.fetchFromGitHub {
             owner = "Vendicated";
             repo = "Vencord";
-            tag = "v${finalAttrs.version}";
-            hash = "sha256-aUJubLJpyLAZWiOezqFxPY6oVPgWVPQpajFqrJvrO9U=";
+            rev = "15b9696859ef125ac2c005086cb4e50a44640f4b";
+            hash = "sha256-f3MKm/lWp5Ck/ydh4Uwr8Qf2RH2n2mfCbQZ7Q6psjkk=";
           };
 
           patches = [ ];
@@ -53,7 +53,7 @@
               ;
             pnpm = pkgs.pnpm_11;
             fetcherVersion = 4;
-            hash = "sha256-HS8uZNepvDefjrsG3buVLFCVv7sHvazcwdpcT3EQ/78=";
+            hash = "sha256-/BoLLeKsftWv1bjWuND8967YGhqWEaCZZU6z/oa+0oM=";
           };
 
           preBuild = (old.preBuild or "") + ''
@@ -134,6 +134,7 @@
         enable = true;
         package = customVesktop.override { vencord = customVencord; };
         vencord.useSystem = true;
+        mutableSettings = true;
         settings = {
           discordBranch = "stable";
           firstLaunch = false;
@@ -158,7 +159,7 @@
           ];
           enableReactDevtools = false;
           frameless = true;
-          transparent = false;
+          transparent = true;
           winCtrlQ = false;
           macosTranslucency = false;
           disableMinSize = false;
@@ -177,6 +178,7 @@
             NotchVoice.enabled = true;
             ShikiCodeblocks.enabled = true;
             ShowHiddenChannels.enabled = true;
+            SupportHelper.dismissedOutdatedVesktopWarning = true;
             TypingTweaks.enabled = true;
             Unindent.enabled = true;
             VimNav.enabled = true;

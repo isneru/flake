@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "root:/singletons"
+import "root:/components"
 
 PanelWindow {
     id: root
@@ -12,7 +13,6 @@ PanelWindow {
     readonly property int cols: 4
     readonly property int maxTiles: 8
     property string hoverName: ""
-    property string pressed: ""
 
     TransferState {
         id: st
@@ -60,12 +60,6 @@ PanelWindow {
         property var grab: null
         property vector2d was
         visible: false
-    }
-
-    Timer {
-        id: unpress
-        interval: 500
-        onTriggered: root.pressed = ""
     }
 
     property var demoSteps: []
@@ -145,8 +139,6 @@ PanelWindow {
         const a = st.acts.find(x => x.key === key);
         if (!a)
             return false;
-        pressed = key;
-        unpress.restart();
         st.act(a.k);
         if (a.done)
             st.flash(a.k);
@@ -166,7 +158,7 @@ PanelWindow {
         height: h
         color: Mode.alpha(Theme.bgDim, 0.94)
         border.width: 1
-        border.color: st.ok ? Theme.border : Theme.warning
+        border.color: st.ok ? Theme.edge : Theme.warning
         layer.enabled: st.d < 1
         layer.effect: Dither {
             progress: st.d
@@ -277,32 +269,26 @@ PanelWindow {
                     height: 10
                     visible: st.mode !== "outcome"
 
-                    Rectangle {
-                        anchors.fill: parent
-                        color: Theme.bgAlt
-                    }
-
-                    Rectangle {
+                    Led {
                         id: fill
 
                         readonly property bool idle: st.mode === "ask" || st.mode === "waiting"
+                        property real pulse: 1
 
-                        width: idle ? parent.width : Math.round(parent.width * st.progress)
-                        height: parent.height
-                        visible: width > 0
-                        color: Theme.accent
-                        opacity: idle ? 0.35 : 1
+                        width: parent.width
+                        rows: 2
+                        outline: false
+                        interactive: false
+                        front: idle ? -1 : st.progress
+                        heat: idle ? 0 : 0.8
+                        segments: [{ start: 0, end: idle ? 1 : Math.max(0, Math.min(1, st.progress)), color: Theme.accent, density: 0.6, gain: idle ? 0.35 * pulse : 1 }]
 
-                        Behavior on width {
-                            NumberAnimation { duration: Motion.morph; easing.type: Motion.curve }
-                        }
-
-                        SequentialAnimation on opacity {
+                        SequentialAnimation on pulse {
                             running: fill.idle && fill.visible
                             loops: Animation.Infinite
-                            onRunningChanged: if (!running) fill.opacity = Qt.binding(() => fill.idle ? 0.35 : 1)
-                            NumberAnimation { to: 0.15; duration: 900; easing.type: Easing.InOutSine }
-                            NumberAnimation { to: 0.35; duration: 900; easing.type: Easing.InOutSine }
+                            onRunningChanged: if (!running) fill.pulse = 1
+                            NumberAnimation { to: 0.43; duration: 900; easing.type: Easing.InOutSine }
+                            NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
                         }
                     }
                 }
@@ -344,17 +330,14 @@ PanelWindow {
 
                             width: root.tile
                             height: root.tile
-                            color: Theme.bgAlt
-                            border.width: modelData.current || cellArea.containsMouse ? 2 : 1
-                            border.color: modelData.current ? Theme.alpha(Theme.accent, glow) : cellArea.containsMouse ? Theme.accent : Theme.border
+                            color: cellArea.containsMouse ? Theme.alpha(Theme.accent, 0.22) : Theme.bgAlt
                             opacity: rise
-                            transform: Translate { y: (1 - cellBox.rise) * Motion.shift }
 
                             Component.onCompleted: riseIn.start()
 
                             SequentialAnimation {
                                 id: riseIn
-                                PauseAnimation { duration: 80 + Motion.delay(cellBox.index) }
+                                PauseAnimation { duration: 80 }
                                 NumberAnimation { target: cellBox; property: "rise"; to: 1; duration: Motion.enter; easing.type: Motion.curve }
                             }
 
@@ -382,7 +365,6 @@ PanelWindow {
 
                             Image {
                                 anchors.fill: parent
-                                anchors.margins: 2
                                 visible: cellBox.image && !!cellBox.modelData.saved
                                 source: visible ? Shelf.uri(cellBox.modelData.path) : ""
                                 sourceSize.width: 192
@@ -396,6 +378,15 @@ PanelWindow {
                                     cell: 3
                                     soft: 1
                                 }
+                            }
+
+                            Rectangle {
+                                visible: cellBox.modelData.current ?? false
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 2
+                                color: Theme.alpha(Theme.accent, cellBox.glow)
                             }
 
                             MouseArea {
@@ -414,8 +405,6 @@ PanelWindow {
                         width: root.tile
                         height: root.tile
                         color: Theme.bgAlt
-                        border.width: 1
-                        border.color: Theme.border
 
                         Text {
                             anchors.centerIn: parent
@@ -441,32 +430,16 @@ PanelWindow {
 
                 Flow {
                     width: parent.width
-                    spacing: 18
+                    spacing: 6
 
                     Repeater {
                         model: st.acts
 
-                        Hint {
-                            id: hint
+                        TextButton {
                             required property var modelData
-                            key: modelData.key
                             label: st.flashed === modelData.k ? modelData.done : modelData.label
                             primary: modelData.primary ?? false
-                            interactive: true
                             onClicked: root.press(modelData.key)
-
-                            Rectangle {
-                                anchors.fill: parent
-                                anchors.margins: -2
-                                visible: root.pressed === hint.modelData.key
-                                color: Theme.fg
-                                layer.enabled: true
-                                layer.effect: Dither {
-                                    progress: 0.5
-                                    soft: 0
-                                    cell: 2
-                                }
-                            }
                         }
                     }
                 }

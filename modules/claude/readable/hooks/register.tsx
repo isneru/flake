@@ -7,20 +7,22 @@ import { latexMath, unicodeMath } from './unicode-math'
 const renders = atom({ plugin: 'readable', key: 'renders' } as const, 0)
 
 const C = {
-  heading: '#00afff',
-  code: 'ansi256(2)',
+  heading: 'ansi256(24)',
+  code: 'ansi256(25)',
   block: 'ansi256(234)',
-  link: '#00af87',
-  url: '#585858',
+  link: 'ansi256(17)',
+  url: 'ansi256(245)',
   math: 'ansi256(5)',
-  rule: '#585858',
-  quote: '#808080',
+  rule: 'ansi256(240)',
+  quote: 'ansi256(245)',
   bullet: 'ansi256(245)',
   todo: 'ansi256(245)',
   done: 'ansi256(2)',
 }
 
-type Kind = 'math' | 'plantuml' | 'mermaid'
+const MEASURE = 90
+
+type Kind = 'math' | 'plantuml' | 'mermaid' | 'typst'
 
 type Block = (
   | { type: 'heading'; level: number; text: string }
@@ -75,6 +77,7 @@ const marker = (ordered: boolean, n: number, depth: number) =>
 const visualKind = (lang: string): Kind | undefined =>
   lang === 'math' ? 'math'
     : lang === 'mermaid' ? 'mermaid'
+      : lang === 'typst' ? 'typst'
       : ['plantuml', 'puml', 'uml'].includes(lang) ? 'plantuml'
         : undefined
 
@@ -427,6 +430,30 @@ function schedule($: EngineInterface, key: string, kind: Kind, src: string, colo
   })
 }
 
+const INKS = [['fg', 'fg'], ['muted', 'fgMuted'], ['accent', 'accent'], ['red', 'red'], ['green', 'green'],
+  ['yellow', 'yellow'], ['blue', 'blue'], ['magenta', 'magenta'], ['cyan', 'cyan']] as const
+
+async function themeInks($: EngineInterface) {
+  const data = (await $.env.get('XDG_DATA_HOME')) || `${await $.env.get('HOME')}/.local/share`
+  try {
+    const colors = JSON.parse(await $.fs.read(`${data}/theme-engine/bare-colors.json`))
+    return INKS.filter(([, key]) => colors[key]).map(([name, key]) => `#let ${name} = rgb("${colors[key]}")\n`).join('')
+  } catch {
+    return ''
+  }
+}
+
+async function themePalette($: EngineInterface) {
+  const data = (await $.env.get('XDG_DATA_HOME')) || `${await $.env.get('HOME')}/.local/share`
+  return $.fs.read(`${data}/theme-engine/bare-colors.json`).catch(() => '')
+}
+
+async function openPicture($: EngineInterface, png: string) {
+  const view = png.replace(/\.png$/, '.view.png')
+  const file = (await $.fs.exists(view)) ? view : png
+  return $.process.run(['sh', '-c', 'setsid -f xdg-open "$1" >/dev/null 2>&1 </dev/null', 'sh', file], { timeoutMs: 10_000 })
+}
+
 async function themeFg($: EngineInterface) {
   const data = (await $.env.get('XDG_DATA_HOME')) || `${await $.env.get('HOME')}/.local/share`
   try {
@@ -474,6 +501,7 @@ export const register: Register = (on, options) => {
       '- Display math goes on its own lines between $$ and $$ (LaTeX with amsmath; use aligned for multi-line). It is drawn as a centered image. Keep inline $...$ math short and simple.',
       '- When a flow, sequence, state machine, architecture or relationship is clearer as a picture, draw it as a ```mermaid or ```plantuml fenced block; it is drawn as an image.',
       '- A simple chart of discrete data is a ```mermaid block too: xychart-beta for bars and lines, pie for shares. An xychart has no legend, so name each series in the title or the text.',
+      '- A figure computed from code (a plotted function, a geometric construction, math beside its graph) is a ```typst fenced block (Typst 0.15, so `curve`, not `path`); it is drawn as an image. Colours are the theme\'s, by name: fg, muted, accent, red, green, yellow, blue, magenta, cyan.',
     ].join('\n')
     return { sections: [...composed.sections, { id: 'readable:format', text, scope: 'session' as const }] }
   })
@@ -481,7 +509,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.isSummary) return next(e)
     sources.set(e.requestId, e.props.text)
-    const { Box, Text, Code, Markdown, Image } = $.ui.resolve(e)
+    const { Box, Button, Text, Code, Markdown, Image } = $.ui.resolve(e)
     await read($, renders)
     const width = Math.max(20, (e.viewport?.columns ?? 80) - 4)
 
@@ -515,12 +543,12 @@ export const register: Register = (on, options) => {
     const visual = async (b: Extract<Block, { type: 'visual' }>, room: number) => {
       const fg = await themeFg($)
       const color = b.kind === 'math' ? String(options.mathColor || fg) : fg
-      const src = b.kind === 'math' ? latexMath(b.src) : b.src
+      const src = b.kind === 'math' ? latexMath(b.src) : b.kind === 'typst' ? (await themeInks($)) + b.src : b.src
       const { dir, version } = await renderCache($)
-      const key = hashKey(`${version}\0${b.kind}\0${color}\0${src}`)
+      const key = hashKey(`${version}\0${b.kind}\0${color}\0${await themePalette($)}\0${src}`)
       if (await $.fs.exists(`${dir}/${key}.json`)) {
         const { w, h: height } = JSON.parse(await $.fs.read(`${dir}/${key}.json`))
-        const scale = b.kind === 'plantuml' ? 1 : 2
+        const scale = 2
         let columns = (w / scale) / cellW
         let rows = (height / scale) / cellH
         const fit = Math.min(1, room / columns, 255 / columns, 255 / rows)
@@ -528,7 +556,9 @@ export const register: Register = (on, options) => {
         rows = Math.max(1, Math.round(rows * fit))
         return (
           <Box width={room} justifyContent="center">
-            <Image source={{ file: `${dir}/${key}.png`, format: 'png' }} columns={columns} rows={rows} alt={b.src} />
+            <Button key={key} plain label={`Open the ${b.kind === 'math' ? 'formula' : 'diagram'}`} onPress={() => openPicture($, `${dir}/${key}.png`)}>
+              <Image source={{ file: `${dir}/${key}.png`, format: 'png' }} columns={columns} rows={rows} alt={b.src} />
+            </Button>
           </Box>
         )
       }
@@ -606,7 +636,7 @@ export const register: Register = (on, options) => {
         case 'heading':
           return <Text bold color={C.heading}>{'#'.repeat(b.level)} {spans(parseInline(b.text), { bold: true, color: C.heading })}</Text>
         case 'para':
-          return <Text>{spans(parseInline(b.text))}</Text>
+          return <Box width={Math.min(room, MEASURE)}><Text>{spans(parseInline(b.text))}</Text></Box>
         case 'code':
           return codeBlock(b.src, b.lang, room)
         case 'visual':

@@ -140,7 +140,7 @@ class Blocker(QObject):
             self._list(url, trusted)
         self._get(_RELEASE, self._release)
         if not quiet:
-            self.message.emit("info", f"adblock: fetching {len(LISTS)} lists")
+            self.message.emit("info", f"Adblock: fetching {len(LISTS)} lists")
 
     def _get(self, url, done):
         request = QNetworkRequest(QUrl(url))
@@ -203,7 +203,7 @@ class Blocker(QObject):
     def _build(self):
         if self._failed or not self._sources:
             if not self._quiet:
-                self.message.emit("error", "adblock: download failed, kept old filters")
+                self.message.emit("error", "Adblock: download failed, kept old filters")
             return
         lists = list(self._lists.values())
         sources = self._sources
@@ -242,12 +242,12 @@ class Blocker(QObject):
         self._fetching = 0
         if engine is None:
             if not self._quiet:
-                self.message.emit("error", "adblock: build failed, kept old filters")
+                self.message.emit("error", "Adblock: build failed, kept old filters")
             return
         self._engine = engine
         self.changed.emit()
         if not self._quiet:
-            self.message.emit("info", f"adblock: filters read from {count} lists")
+            self.message.emit("info", f"Adblock: filters read from {count} lists")
 
     def blocks(self, info):
         if self._engine is None:

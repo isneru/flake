@@ -16,6 +16,8 @@ Singleton {
     property int retries: 0
 
     readonly property bool running: root.pid > 0 && root.state.server !== undefined
+    readonly property string mode: state.mode ?? ""
+    readonly property color modeColor: root.mode === "INSERT" ? Theme.success : root.mode === "SELECT" ? Theme.ansiBrightMagenta : Theme.accent
 
     onFocusedChanged: {
         if (root.watching)

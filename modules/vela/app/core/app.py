@@ -67,6 +67,10 @@ class Core(QObject):
     def version(self):
         return QQuickWebEngineProfile.defaultProfile().httpUserAgent()
 
+    @pyqtSlot(QObject, QObject)
+    def adopt(self, child, owner):
+        child.setParent(owner)
+
     @pyqtSlot()
     def quit(self):
         QGuiApplication.quit()

@@ -297,8 +297,8 @@ fun Home.touchpadScreen(): Screen {
     lateinit var hint: TextView
     val words = mapOf(
         "connecting" to "Connecting to the PC…",
-        "unreachable" to "The PC is out of reach. Touch to try again.",
-        "ready" to "Move with one finger and tap to click.\nTwo fingers scroll, and a two finger tap is a right click.\nHold still for a moment, then move, to drag.",
+        "unreachable" to "The PC is out of reach.",
+        "ready" to "",
     )
     val pointer = Pointer(applicationContext) { state -> hint.post { hint.text = say(words.getValue(state)) } }
     hint = text(13f, "fgMuted", say(words.getValue("connecting"))).apply {

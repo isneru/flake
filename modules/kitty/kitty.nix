@@ -35,14 +35,17 @@
       shellIntegration.mode = "no-rc no-title";
       settings = {
         confirm_os_window_close = 0;
+        enable_audio_bell = false;
         background_opacity = "1.0";
         dynamic_background_opacity = "yes";
         hide_window_decorations = "yes";
+        remember_window_size = false;
         initial_window_width = "120c";
         initial_window_height = "30c";
         window_padding_width = "0 0 0 0";
         allow_remote_control = "socket-only";
         listen_on = "unix:/tmp/kitty-{kitty_pid}";
+        symbol_map = "U+100000-U+1006FF Lucide Term";
       };
       extraConfig = ''
         globinclude look.conf
@@ -83,6 +86,13 @@
       color14 {{brightCyan}}
       color15 {{brightWhite}}
 
+      color17 {{accent}}
+      color18 {{success}}
+      color19 {{error}}
+      color20 {{warning}}
+      color21 {{info}}
+      color24 {{headingInk}}
+      color25 {{codeInk}}
       color234 {{bgDim}}
       color237 {{bgAlt}}
       color240 {{border}}

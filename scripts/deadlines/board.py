@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 
+import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +15,19 @@ from urllib.parse import unquote, urlparse
 HOME = Path.home()
 NOTES = HOME / "notes" / "isep"
 AGENDA = HOME / ".local" / "state" / "quickshell" / "agenda.json"
+COLORS = HOME / ".local" / "share" / "theme-engine" / "bare-colors.json"
+RENDERS = HOME / ".cache" / "deadlines-render"
+INKS = {
+    "fg": "fg",
+    "muted": "fgMuted",
+    "accent": "accent",
+    "red": "red",
+    "green": "green",
+    "yellow": "yellow",
+    "blue": "blue",
+    "magenta": "magenta",
+    "cyan": "cyan",
+}
 REPOS = HOME / "repos"
 FRONT = re.compile(r"\A---\n(.*?)\n---\n?(.*)\Z", re.DOTALL)
 TASK = re.compile(r"^(\s*)[-*+] \[([ xX])\][ \t]*(.*)$")
@@ -19,7 +35,8 @@ URL = re.compile(r"https?://[^\s<>()\[\]`\"']+")
 PATH = re.compile(r"(?<![\w/])(~/|/home/[^/\s]+/|materials/)[^\s<>()\[\]`\"']+")
 NOTE_KINDS = (".md", ".html")
 RECENT = 4
-KINDS = ("presentation", "test", "exam")
+KINDS = ("delivery", "presentation", "test", "exam")
+TALKS = KINDS[1:]
 
 
 def die(msg) -> NoReturn:
@@ -49,6 +66,49 @@ def due_ms(text):
         return 0
 
 
+def typst(src):
+    """Return the path of a PNG of a typst block in the theme's colours, or None."""
+    try:
+        colors = json.loads(COLORS.read_text())
+    except (OSError, ValueError):
+        colors = {}
+    fg = colors.get("fg", "#e4e4e4")
+    full = "".join(
+        f'#let {name} = rgb("{colors[key]}")\n'
+        for name, key in INKS.items()
+        if key in colors
+    )
+    full += src
+    renderer = shutil.which("system-manager")
+    if not renderer:
+        return None
+    version = os.path.realpath(renderer)
+    key = hashlib.sha1(f"{version}\0{fg}\0{full}".encode()).hexdigest()
+    png, err = RENDERS / f"{key}.png", RENDERS / f"{key}.err"
+    if png.exists():
+        return str(png)
+    if err.exists():
+        return None
+    RENDERS.mkdir(parents=True, exist_ok=True)
+    source = RENDERS / f"{key}.src"
+    source.write_text(full)
+    try:
+        done = subprocess.run(
+            [renderer, "render", "typst", str(source), str(png), fg, "1"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        failed = done.returncode != 0 and done.stderr
+    except subprocess.TimeoutExpired:
+        failed = "render timed out"
+    source.unlink(missing_ok=True)
+    if failed or not png.exists():
+        err.write_text(failed or "render failed")
+        return None
+    return str(png)
+
+
 def blocks(body, offset):
     """Split a body into markdown text and checklist items with their indented lines."""
     out, text, fence = [], [], False
@@ -63,6 +123,20 @@ def blocks(body, offset):
 
     while i < len(lines):
         line = lines[i]
+        opening = re.match(r"\s*(`{3,}|~{3,})\s*typst\b", line)
+        if not fence and opening:
+            close = re.compile(rf"\s*{opening[1]}\s*$")
+            j = i + 1
+            while j < len(lines) and not close.match(lines[j]):
+                j += 1
+            image = typst("\n".join(lines[i + 1 : j]))
+            if image:
+                flush()
+                out.append({"kind": "typst", "image": image})
+            else:
+                text.extend(lines[i : j + 1])
+            i = j + 1
+            continue
         if line.lstrip().startswith("```"):
             fence = not fence
         task = None if fence else TASK.match(line)
@@ -96,7 +170,7 @@ def blocks(body, offset):
         )
         i = j
     flush()
-    return [b for b in out if b["kind"] == "text" or b["text"]]
+    return [b for b in out if b["kind"] != "task" or b["text"]]
 
 
 def links(body, home):
@@ -159,6 +233,13 @@ def work(home, slug):
     return None
 
 
+def label(kind, title):
+    """Return the display name: the kind, then the deadline's own short name."""
+    name = title if title[:2].isupper() else title[:1].lower() + title[1:]
+    word = kind.capitalize()
+    return word if name.lower() in ("", kind) else f"{word} {name}"
+
+
 def heading(note):
     _, body, _ = split(note)
     found = re.search(r"^#[ \t]+(.+)$", body, re.MULTILINE)
@@ -175,11 +256,12 @@ def deadline(path, home):
     parts = blocks(body, offset)
     tasks = [b for b in parts if b["kind"] == "task"]
     due = due_ms(meta.get("due", ""))
-    kind = meta.get("kind") if meta.get("kind") in KINDS else "deadline"
-    held = lesson(home.name, due) if kind != "deadline" and due else None
+    kind = meta.get("kind") if meta.get("kind") in KINDS else "delivery"
+    held = lesson(home.name, due) if kind != "delivery" and due else None
     return {
         "file": str(path),
         "title": title,
+        "label": label(kind, title),
         "kind": kind,
         "dueText": meta.get("due", ""),
         "due": due,
@@ -251,7 +333,7 @@ def course(home):
         "work": [
             {"slug": p.parent.name, "title": heading(p)}
             for p in open_ + past
-            if split(p)[0].get("kind") not in KINDS
+            if split(p)[0].get("kind") not in TALKS
         ],
     }
 

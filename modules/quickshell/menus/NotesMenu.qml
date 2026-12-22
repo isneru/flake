@@ -24,7 +24,7 @@ Scope {
     }
 
     function emptyText(lv) {
-        return "type a name to start a new one";
+        return lv.key === "notes" ? "no notebooks" : "no topics";
     }
 
     function enter(lv) {

@@ -9,7 +9,8 @@ Rectangle {
     required property var link
 
     implicitWidth: Math.min(label.implicitWidth, root.parent ? root.parent.width - 16 : label.implicitWidth) + 16
-    implicitHeight: 22
+    implicitHeight: 24
+    radius: Style.r(7)
     color: hover.hovered ? Theme.alpha(Theme.info, 0.24) : Theme.alpha(Theme.info, 0.13)
 
     HoverHandler {

@@ -9,13 +9,15 @@ Singleton {
 
     readonly property int stack: 3
     property var shown: []
-    readonly property var cards: shown.map(e => ({ uid: e.uid, app: e.app, title: e.title, body: e.body, urgent: e.urgent }))
+    readonly property var cards: shown.map(e => ({ uid: e.uid, app: e.app, title: e.title, body: e.body, urgent: e.urgent, image: e.image ?? "", icon: e.icon ?? "", acts: JSON.stringify(e.acts ?? []) }))
     property bool hovered: false
     property int seq: 0
 
     NotificationServer {
         bodySupported: true
         bodyMarkupSupported: true
+        imageSupported: true
+        actionsSupported: true
 
         onNotification: n => {
             if (n.lastGeneration) {
@@ -47,6 +49,23 @@ Singleton {
         e.urgent = n.urgency === NotificationUrgency.Critical;
         e.persist = e.urgent || Number(n.expireTimeout) === 0;
         e.dwell = root.dwellFor(n);
+        const themed = (n.image || "").startsWith("image://icon/");
+        e.image = themed ? "" : n.image || "";
+        e.icon = e.image ? "" : root.swap(themed ? n.image : root.appIcon(n), e.app);
+        e.acts = Array.from(n.actions ?? []).filter(a => a.identifier !== "default" && a.text).map(a => ({ id: a.identifier, label: a.text.toLowerCase() }));
+    }
+
+    function swap(icon, app) {
+        if (icon.endsWith("/outlook-app"))
+            return Quickshell.shellPath("bare/mail.svg");
+        return /^(vesktop|discord)$/i.test(app) ? Quickshell.iconPath("discord", true) : icon;
+    }
+
+    function appIcon(n) {
+        const icon = n.appIcon || DesktopEntries.heuristicLookup(n.desktopEntry || n.appName || "")?.icon || "";
+        if (!icon)
+            return "";
+        return icon.startsWith("/") || icon.startsWith("file:") || icon.startsWith("image:") ? icon : Quickshell.iconPath(icon, true);
     }
 
     function note(spec) {
@@ -115,6 +134,16 @@ Singleton {
         const act = Array.from(e.n?.actions ?? []).find(x => x.identifier === "default");
         if (!act)
             return root.dismiss(uid);
+        e.n = null;
+        root.hide(e);
+        act.invoke();
+    }
+
+    function invoke(uid, id) {
+        const e = root.shown.find(x => x.uid === uid);
+        const act = Array.from(e?.n?.actions ?? []).find(x => x.identifier === id);
+        if (!act)
+            return;
         e.n = null;
         root.hide(e);
         act.invoke();

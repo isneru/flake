@@ -55,7 +55,7 @@ async function offline(request, env) {
   const download = searchParams.has("download")
   if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /")
   if (path.startsWith("/.site/")) {
-    const res = await asset(request, env, `/_site/${key.slice(7)}`)
+    const res = await asset(request, env, `/_site/${key.slice(7).replace(/^v[0-9a-f]{12}\//, "")}`)
     return res ? respond(res, {}) : missing(request, env, decoded)
   }
   if (path.startsWith("/_") || /\/(\.|node_modules(\/|$))/.test(decoded)) return missing(request, env, decoded)
@@ -69,5 +69,7 @@ async function offline(request, env) {
   }
 
   const page = await asset(request, env, `/_page${key.replace(/\/+$/, "")}/index.html`)
+  if (page && !path.endsWith("/") && !path.endsWith(".md") && (await asset(request, env, `${key}/index.md`, false)))
+    return Response.redirect(new URL(`${path}/`, request.url), 308)
   return page ? respond(page, { "Content-Security-Policy": csp }) : missing(request, env, decoded)
 }

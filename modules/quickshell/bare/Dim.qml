@@ -7,7 +7,6 @@ PanelWindow {
     id: root
 
     required property var modelData
-    property int left: Lock.grace
 
     screen: root.modelData
     visible: Lock.dimmed
@@ -43,16 +42,9 @@ PanelWindow {
         onTriggered: if (!input.isIdle) Lock.undim()
     }
 
-    Timer {
-        interval: 250
-        running: root.visible
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: root.left = Math.max(1, Math.ceil((Lock.dimmedAt + Lock.grace * 1000 - Date.now()) / 1000))
-    }
-
     Rectangle {
         anchors.fill: parent
+        anchors.bottomMargin: Mode.barHeight
         color: Theme.bg
         opacity: 0
 
@@ -61,27 +53,6 @@ PanelWindow {
             from: 0
             to: 0.6
             duration: Lock.grace * 1000
-        }
-    }
-
-    Rectangle {
-        x: 72
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 108
-        width: 300
-        height: 44
-        color: Mode.alpha(Theme.bgDim, 0.94)
-        border.width: 1
-        border.color: Theme.border
-
-        Text {
-            x: 8
-            anchors.verticalCenter: parent.verticalCenter
-            text: `locking in ${root.left}`
-            color: Theme.fg
-            font.family: Theme.themeMono
-            font.pixelSize: Theme.themeSize
-            renderType: Text.NativeRendering
         }
     }
 }

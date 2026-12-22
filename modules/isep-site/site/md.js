@@ -1,23 +1,23 @@
 const icons = {
-  archive: 0xf187, arrows: 0xf047, balance: 0xf24e, ban: 0xf05e, bars: 0xf080, bell: 0xf0f3, bolt: 0xf0e7,
-  book: 0xf02d, brush: 0xf1fc, bug: 0xf188, bullhorn: 0xf0a1, building: 0xf1ad, calculator: 0xf1ec, calendar: 0xf073,
-  camera: 0xf030, cart: 0xf07a, certificate: 0xf0a3, chart: 0xf201, check: 0xf00c, child: 0xf1ae, clock: 0xf017,
-  cloud: 0xf0c2, code: 0xf121, cog: 0xf013, cogs: 0xf085, comment: 0xf075, comments: 0xf086, copy: 0xf0c5, cutlery: 0xf0f5,
-  cube: 0xf1b2, cubes: 0xf1b3, database: 0xf1c0, diamond: 0xf219, desktop: 0xf108, down: 0xf165, download: 0xf019,
-  envelope: 0xf0e0, euro: 0xf153, exchange: 0xf0ec, eye: 0xf06e, file: 0xf15b, filter: 0xf0b0, fire: 0xf06d,
-  flag: 0xf024, flask: 0xf0c3, folder: 0xf07b, gamepad: 0xf11b, gauge: 0xf0e4, gavel: 0xf0e3, globe: 0xf0ac,
-  graduation: 0xf19d, handshake: 0xf2b5, hdd: 0xf0a0, heartbeat: 0xf21e, heart: 0xf004, history: 0xf1da, home: 0xf015,
-  hourglass: 0xf254, id: 0xf2c1, image: 0xf03e, inbox: 0xf01c, industry: 0xf275, info: 0xf05a, key: 0xf084,
-  laptop: 0xf109, leaf: 0xf06c, lightbulb: 0xf0eb, link: 0xf0c1, list: 0xf03a, lock: 0xf023, magic: 0xf0d0,
-  map: 0xf279, microchip: 0xf2db, minus: 0xf068, mobile: 0xf10b, money: 0xf0d6, moon: 0xf186, music: 0xf001,
-  pause: 0xf04c, pencil: 0xf040, pie: 0xf200, pin: 0xf041, plane: 0xf072, play: 0xf04b, plug: 0xf1e6,
-  plus: 0xf067, power: 0xf011, puzzle: 0xf12e, question: 0xf059, random: 0xf074, recycle: 0xf1b8,
-  refresh: 0xf021, retweet: 0xf079, road: 0xf018, rocket: 0xf135, save: 0xf0c7, search: 0xf002, send: 0xf1d8,
-  server: 0xf233, share: 0xf064, shield: 0xf132, signal: 0xf012, signin: 0xf090, signout: 0xf08b,
-  sitemap: 0xf0e8, sliders: 0xf1de, sort: 0xf0dc, star: 0xf005, stop: 0xf04d, sun: 0xf185, table: 0xf0ce,
-  tag: 0xf02b, target: 0xf05b, terminal: 0xf120, ticket: 0xf145, times: 0xf00d, trash: 0xf1f8, tree: 0xf1bb,
-  truck: 0xf0d1, undo: 0xf0e2, university: 0xf19c, unlink: 0xf127, unlock: 0xf09c, up: 0xf164, upload: 0xf093,
-  user: 0xf007, users: 0xf0c0, video: 0xf03d, warning: 0xf071, wifi: 0xf1eb, wrench: 0xf0ad,
+  archive: 0xe041, arrows: 0xe121, balance: 0xe212, ban: 0xe051, bars: 0xe2a3, bell: 0xe059, bolt: 0xe1b4,
+  book: 0xe05e, brush: 0xe1d3, bug: 0xe20c, bullhorn: 0xe235, building: 0xe1cc, calculator: 0xe1bc, calendar: 0xe063,
+  camera: 0xe064, cart: 0xe15c, certificate: 0xe04f, chart: 0xe2a5, check: 0xe06c, child: 0xe2ce, clock: 0xe250,
+  cloud: 0xe088, code: 0xe093, cog: 0xe154, cogs: 0xe30b, comment: 0xe117, comments: 0xe40d, copy: 0xe09e, cutlery: 0xe2f6,
+  cube: 0xe061, cubes: 0xe2d0, database: 0xe0ad, diamond: 0xe242, desktop: 0xe11d, down: 0xe189, download: 0xe0b2,
+  envelope: 0xe10f, euro: 0xe0b8, exchange: 0xe24a, eye: 0xe0ba, file: 0xe0c0, filter: 0xe0dc, fire: 0xe0d2,
+  flag: 0xe0d1, flask: 0xe0d5, folder: 0xe0d7, gamepad: 0xe0df, gauge: 0xe1bf, gavel: 0xe0e0, globe: 0xe0e8,
+  graduation: 0xe234, handshake: 0xe5c0, hdd: 0xe0ed, heartbeat: 0xe36e, heart: 0xe0f2, history: 0xe1f5, home: 0xe0f5,
+  hourglass: 0xe296, id: 0xe617, image: 0xe0f6, inbox: 0xe0f7, industry: 0xe29f, info: 0xe0f9, key: 0xe0fd,
+  laptop: 0xe1cd, leaf: 0xe2de, lightbulb: 0xe1c2, link: 0xe102, list: 0xe106, lock: 0xe10b, magic: 0xe357,
+  map: 0xe110, microchip: 0xe0a9, minus: 0xe11c, mobile: 0xe163, money: 0xe052, moon: 0xe11e, music: 0xe122,
+  pause: 0xe12e, pencil: 0xe1f9, pie: 0xe06b, pin: 0xe111, plane: 0xe1de, play: 0xe13c, plug: 0xe37f,
+  plus: 0xe13d, power: 0xe140, puzzle: 0xe29c, question: 0xe082, random: 0xe15e, recycle: 0xe2e9,
+  refresh: 0xe145, retweet: 0xe411, road: 0xe53e, rocket: 0xe286, save: 0xe14d, search: 0xe151, send: 0xe152,
+  server: 0xe153, share: 0xe155, shield: 0xe158, signal: 0xe25f, signin: 0xe10d, signout: 0xe10e,
+  sitemap: 0xe125, sliders: 0xe29a, sort: 0xe37d, star: 0xe176, stop: 0xe167, sun: 0xe178, table: 0xe17d,
+  tag: 0xe17f, target: 0xe180, terminal: 0xe181, ticket: 0xe20f, times: 0xe1b2, trash: 0xe18e, tree: 0xe2f4,
+  truck: 0xe194, undo: 0xe2a1, university: 0xe23a, unlink: 0xe19c, unlock: 0xe10c, up: 0xe18a, upload: 0xe19e,
+  user: 0xe19f, users: 0xe1a4, video: 0xe1a5, warning: 0xe193, wifi: 0xe1ae, wrench: 0xe1b1,
 }
 const tones = ["func", "keyword", "string", "number", "type", "accent"]
 const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -278,14 +278,46 @@ const plot = (src) => {
   return `<figure class="pl-fig">${out.join("")}${keys}</figure>\n`
 }
 
+const shells = new Set(["sh", "bash", "shell", "zsh", "console"])
+
+const terminal = (html, src) => {
+  let joined = false
+  const prompts = src
+    .replace(/\n$/, "")
+    .split("\n")
+    .map((line) => {
+      const shown = !joined && line.trim() && !line.trim().startsWith("#")
+      joined = /\\$/.test(line)
+      return shown ? "$" : ""
+    })
+  return `<div class="tty"><pre class="tty-gutter" aria-hidden="true">\n${prompts.join("\n")}</pre>${html.trim()}</div>\n`
+}
+
 const fences = (md) => {
   const base = md.renderer.rules.fence
   md.renderer.rules.fence = (t, i, opts, env, self) => {
     const lang = t[i].info.trim().split(/\s+/)[0]
     if (lang === "mindmap") return mindmap(md, t[i].content)
     if (lang === "plot") return plot(t[i].content)
+    if (shells.has(lang)) return terminal(base(t, i, opts, env, self), t[i].content)
+    if (lang === "live") {
+      const [src = "", mode = ""] = t[i].info.trim().slice(4).trim().split(/\s+/)
+      return `<div class="live-fig" data-src="${esc(src)}" data-mode="${esc(mode)}"></div>\n`
+    }
     return base(t, i, opts, env, self)
   }
+}
+
+const live = (md) => {
+  md.block.ruler.before("paragraph", "live_state", (state, start, end, silent) => {
+    const line = state.src.slice(state.bMarks[start] + state.tShift[start], state.eMarks[start])
+    const m = line.match(/^<!--\s*live\s+(\{.*\})\s*-->\s*$/)
+    if (!m) return false
+    if (!silent) Object.assign(state.push("live_state", "div", 0), { content: m[1], map: [start, start + 1] })
+    state.line = start + 1
+    return true
+  })
+  md.renderer.rules.live_state = (t, i) => `<div class="live-at" data-state="${esc(t[i].content)}"></div>\n`
 }
 
 const labels = {
@@ -297,18 +329,29 @@ const labels = {
   formula: "Fórmula",
   timeline: "Linha temporal",
   q: "Pergunta",
+  key: "Números-chave",
+  spec: "Valores",
+  example: "Exemplo resolvido",
+  idea: "Ideia",
 }
 const grids = new Set(["vs", "cards"])
 const aliases = { warning: "warn", caution: "warn", attention: "warn", danger: "warn", bug: "warn", important: "warn" }
+const mods = new Set(["big", "side", "plain"])
 
 const callouts = (md) => {
   md.core.ruler.after("block", "callout", (state) => {
     const t = state.tokens
     for (let i = t.length - 1; i >= 0; i--) {
       if (t[i].type !== "blockquote_open" || t[i + 1]?.type !== "paragraph_open" || t[i + 2]?.type !== "inline") continue
-      const m = t[i + 2].content.match(/^\[!(\w+)\][+-]?[ \t]*([^\n]*)(?:\n|$)/)
+      const m = t[i + 2].content.match(/^\[!(\w+)((?:\|[\w-]*)*)\][+-]?[ \t]*([^\n]*)(?:\n|$)/)
       if (!m) continue
       const kind = aliases[m[1].toLowerCase()] || m[1].toLowerCase()
+      const extra = m[2]
+        .split("|")
+        .map((x) => x.trim().toLowerCase())
+        .filter((x) => mods.has(x))
+        .map((x) => ` co-${x}`)
+        .join("")
       const level = t[i].level
       let j = i + 1
       while (!(t[j].type === "blockquote_close" && t[j].level === level)) j++
@@ -335,12 +378,21 @@ const callouts = (md) => {
         if (open) cells.push(new state.Token("co_cell_close", "section", -1))
         body = cells
       }
+      if (kind === "example") {
+        const at = body.findIndex((tok) => tok.level === level + 1 && tok.type === "heading_open")
+        if (at >= 0) {
+          const sol = (type, tag, nesting) => new state.Token(type, tag, nesting)
+          body.splice(at, 1, sol("co_sol_open", "details", 1), sol("co_solhead_open", "summary", 1))
+          body.splice(at + 3, 1, sol("co_solhead_close", "summary", -1))
+          body.push(sol("co_sol_close", "details", -1))
+        }
+      }
       const tag = kind === "q" ? "details" : "div"
       const title = new state.Token("inline", "", 0)
-      title.content = m[2].trim() || labels[kind] || kind
+      title.content = m[3].trim() || labels[kind] || kind
       title.map = t[i].map
       title.children = []
-      const tok = (type, tag, nesting) => Object.assign(new state.Token(type, tag, nesting), { info: kind })
+      const tok = (type, tag, nesting) => Object.assign(new state.Token(type, tag, nesting), { info: kind, meta: extra })
       t.splice(
         i,
         j - i + 1,
@@ -356,7 +408,7 @@ const callouts = (md) => {
     }
   })
   const r = md.renderer.rules
-  r.co_open = (t, i) => `<${t[i].tag} class="co co-${t[i].info}">\n`
+  r.co_open = (t, i) => `<${t[i].tag} class="co co-${t[i].info}${t[i].meta}">\n`
   r.co_close = (t, i) => `</${t[i].tag}>\n`
   r.co_head_open = (t, i) => `<${t[i].tag} class="co-head"><span>`
   r.co_head_close = (t, i) => `</span></${t[i].tag}>\n`
@@ -366,6 +418,10 @@ const callouts = (md) => {
   r.co_cell_close = () => "</section>\n"
   r.co_cellhead_open = () => '<div class="co-cellhead">'
   r.co_cellhead_close = () => "</div>\n"
+  r.co_sol_open = () => '<details class="co-sol">\n'
+  r.co_sol_close = () => "</details>\n"
+  r.co_solhead_open = () => "<summary>"
+  r.co_solhead_close = () => "</summary>\n"
 }
 
 export const md = markdownit({
@@ -377,10 +433,11 @@ export const md = markdownit({
 })
   .use(texmath, { engine: katex, delimiters: "dollars", katexOptions: { throwOnError: false } })
   .use(markdownitFootnote)
-  .use(markdownitTaskLists)
+  .use(markdownitTaskLists, { enabled: true, label: true })
   .use(callouts)
   .use(inline)
   .use(fences)
+  .use(live)
   .use((md) =>
     md.core.ruler.push("rank", (state) => {
       const open = state.tokens.filter((t) => t.type === "heading_open")

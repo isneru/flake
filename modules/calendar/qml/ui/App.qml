@@ -3,8 +3,10 @@ import QtQuick.Layouts
 import "root:/singletons"
 import "root:/store"
 
-Item {
+Rectangle {
     id: root
+
+    color: Style.chrome
 
     readonly property Item page: Cal.view === "day" ? dayView : Cal.view === "week" ? weekView : Cal.view === "month" ? monthView : agendaView
     readonly property Flickable list: root.page.list ?? null
@@ -130,23 +132,32 @@ Item {
         }
 
         Rectangle {
-            Layout.preferredWidth: 1
-            Layout.fillHeight: true
-            color: Theme.border
-        }
-
-        Rectangle {
             id: main
 
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: Theme.bg
+            Layout.topMargin: Style.inset
+            Layout.bottomMargin: Style.inset
+            Layout.rightMargin: Style.inset
+            radius: Style.r(14)
+            color: Style.card
+
+            Rectangle {
+                z: 100
+                anchors.fill: parent
+                radius: parent.radius
+                color: "transparent"
+                border.width: 1
+                border.color: Theme.border
+            }
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 22
-                anchors.rightMargin: Cal.editing ? editor.width + 22 : 22
-                spacing: 14
+                anchors.margins: 28
+                anchors.topMargin: 24
+                anchors.rightMargin: 24
+                anchors.bottomMargin: 16
+                spacing: 18
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -157,7 +168,7 @@ Item {
                         text: Cal.title
                         elide: Text.ElideRight
                         font.family: Style.family
-                        font.pixelSize: Style.title
+                        font.pixelSize: Style.display
                         font.weight: Font.DemiBold
                         color: Style.text
                     }
@@ -190,38 +201,29 @@ Item {
                     }
 
                     IconButton {
-                        glyph: "chevron_left"
+                        glyph: "chevron-left"
                         onActivated: Cal.step(-1)
                     }
 
                     IconButton {
-                        glyph: "today"
+                        glyph: "calendar-days"
                         active: Cal.day === Cal.midnight(Cal.now)
                         onActivated: Cal.today()
                     }
 
                     IconButton {
-                        glyph: "chevron_right"
+                        glyph: "chevron-right"
                         onActivated: Cal.step(1)
                     }
                 }
 
                 Item {
                     id: pane
-                    property string view: ""
-                    property double first: 0
                     property real rise: 1
-                    property int dir: 1
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
                     opacity: rise
-                    transform: Translate { x: (1 - pane.rise) * 14 * pane.dir }
-
-                    Component.onCompleted: {
-                        view = Cal.view;
-                        first = Cal.first;
-                    }
 
                     NumberAnimation {
                         id: paneIn
@@ -236,15 +238,9 @@ Item {
                     Connections {
                         target: Cal
                         function onFirstChanged() {
-                            pane.dir = Cal.view === pane.view && Cal.first < pane.first ? -1 : 1;
-                            pane.view = Cal.view;
-                            pane.first = Cal.first;
                             paneIn.restart();
                         }
                         function onViewChanged() {
-                            pane.dir = 1;
-                            pane.view = Cal.view;
-                            pane.first = Cal.first;
                             paneIn.restart();
                         }
                     }
@@ -279,14 +275,6 @@ Item {
                 }
             }
 
-            Editor {
-                id: editor
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                anchors.right: parent.right
-                width: 380
-                visible: Cal.editing !== null
-            }
 
             Rectangle {
                 visible: Cal.error !== ""
@@ -296,9 +284,8 @@ Item {
                 width: Math.min(parent.width - 60, problem.implicitWidth + 28)
                 height: problem.implicitHeight + 16
                 z: 20
-                color: Theme.alpha(Theme.error, 0.18)
-                border.color: Theme.error
-                border.width: 1
+                radius: Style.r(10)
+                color: Qt.tint(Theme.bgAlt, Theme.alpha(Theme.error, 0.22))
 
                 TapHandler {
                     onTapped: Cal.error = ""
@@ -317,6 +304,16 @@ Item {
                     color: Style.text
                 }
             }
+        }
+
+        Editor {
+            id: editor
+            Layout.preferredWidth: 380
+            Layout.fillHeight: true
+            Layout.topMargin: Style.inset
+            Layout.bottomMargin: Style.inset
+            Layout.rightMargin: Style.inset
+            visible: Cal.editing !== null
         }
     }
 }

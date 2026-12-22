@@ -7,7 +7,7 @@ import shutil
 import socket
 import subprocess
 
-from mcp.server.fastmcp import FastMCP, Image
+from mcp.server.mcpserver import Image, MCPServer
 
 RUNTIME = os.path.join(
     os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "vela"
@@ -176,7 +176,7 @@ class Vela:
 
 
 vela = Vela()
-mcp = FastMCP("vela")
+mcp = MCPServer("vela")
 
 
 def _url(url):

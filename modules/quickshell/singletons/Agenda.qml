@@ -8,6 +8,7 @@ Singleton {
     id: root
 
     property var events: []
+    property var calendars: []
     property string updated: ""
     property bool connected: false
     property bool syncing: sync.running
@@ -20,10 +21,12 @@ Singleton {
             try {
                 const data = JSON.parse(text());
                 root.events = data.events ?? [];
+                root.calendars = data.calendars ?? [];
                 root.updated = data.updated ?? "";
                 root.connected = true;
             } catch (e) {
                 root.events = [];
+                root.calendars = [];
                 root.connected = false;
             }
         }

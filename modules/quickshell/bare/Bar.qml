@@ -52,6 +52,35 @@ Scope {
     }
     readonly property bool scrolled: root.columns.some(c => !c.shown)
 
+    property real lockLeft: Lock.grace * 1000
+
+    Timer {
+        interval: 50
+        running: Lock.dimmed
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.lockLeft = Math.max(0, Lock.dimmedAt + Lock.grace * 1000 - Date.now())
+    }
+
+    readonly property var tabs: {
+        const ids = root.activeHere ? root.focused?.lastIpcObject?.grouped ?? [] : [];
+        if (ids.length < 2)
+            return [];
+        const by = {};
+        for (const t of Hyprland.toplevels.values)
+            if (t.lastIpcObject?.address)
+                by[t.lastIpcObject.address] = t.lastIpcObject;
+        const wins = ids.map(a => by[a]).filter(o => o);
+        const cls = wins.map(o => Menu.short(o.class));
+        const cut = s => s.length > 28 ? s.slice(0, 27).replace(/\s+$/, "") + "\u2026" : s;
+        const bare = s => Menu.line(s).replace(/^(?:[\s\u00B7\u2022\u2190-\u2BFF\uE000-\uF8FF]|[\uD83C-\uD83E][\uDC00-\uDFFF])+/, "") || Menu.line(s);
+        return wins.map((o, i) => ({
+            addr: o.address,
+            here: o.address === root.focused?.lastIpcObject?.address,
+            label: cut(cls.indexOf(cls[i]) !== cls.lastIndexOf(cls[i]) ? bare(o.title) : cls[i])
+        }));
+    }
+
     Timer {
         id: relayout
         interval: 60
@@ -171,7 +200,7 @@ Scope {
     Connections {
         target: Hyprland
         function onRawEvent(event): void {
-            if (["activewindowv2", "openwindow", "closewindow", "movewindowv2", "changefloatingmode", "workspacev2", "fullscreen"].includes(event.name))
+            if (["activewindowv2", "openwindow", "closewindow", "movewindowv2", "changefloatingmode", "workspacev2", "fullscreen", "togglegroup", "moveintogroup", "moveoutofgroup", "windowtitlev2", "renameworkspace"].includes(event.name))
                 relayout.restart();
             if (event.name !== "activespecialv2")
                 return;
@@ -224,6 +253,15 @@ Scope {
             width: parent.width
             height: 1
             color: drop.containsDrag ? Theme.accent : Theme.border
+        }
+
+        Rectangle {
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.round(parent.width * root.lockLeft / (Lock.grace * 1000))
+            height: 2
+            visible: Lock.dimmed
+            color: Theme.warning
         }
 
         DropArea {
@@ -302,11 +340,23 @@ Scope {
                 }
             }
 
+            Repeater {
+                id: tabSegs
+                model: root.tabs
+                Seg {
+                    required property var modelData
+                    animated: false
+                    text: modelData.label
+                    fg: modelData.here ? Theme.accent : Theme.fgDim
+                    onClicked: Hyprland.dispatch(`hl.dsp.focus{ window = "address:${modelData.addr}" }`)
+                }
+            }
+
             Seg {
                 animated: false
                 text: root.title ? root.title.slice(0, 72) : ""
                 fg: Theme.fgDim
-                shown: root.title !== "" && !root.qute && !root.yazi && !root.nvim && !root.emacs
+                shown: root.title !== "" && !root.tabs.length && !root.qute && !root.yazi && !root.nvim && !root.emacs
                 onClicked: root.pick("windows")
             }
 
@@ -529,6 +579,16 @@ Scope {
 
             Seg {
                 animated: false
+                shown: root.emacs && Emacs.mode !== ""
+                richText: true
+                text: `<b>${Emacs.mode}</b>`
+                fg: Emacs.modeColor
+                interactive: Emacs.mode === "INSERT"
+                onClicked: Emacs.click("mode", Qt.LeftButton)
+            }
+
+            Seg {
+                animated: false
                 shown: root.emacs && (Emacs.state.file ?? "") !== ""
                 text: Qute.elide(Emacs.state.file ?? "", 64)
                 interactive: false
@@ -614,6 +674,29 @@ Scope {
             }
         }
 
+        Rectangle {
+            readonly property Item seg: {
+                for (let i = 0; i < tabSegs.count; i++) {
+                    const it = tabSegs.itemAt(i);
+                    if (it && it.modelData.here)
+                        return it;
+                }
+                return null;
+            }
+            visible: !!seg
+            x: seg ? left.x + seg.x + seg.pad : 0
+            width: seg ? seg.width - seg.pad * 2 : 0
+            height: 2
+            color: Theme.accent
+
+            Behavior on x {
+                NumberAnimation { duration: Motion.morph; easing.type: Motion.curve }
+            }
+            Behavior on width {
+                NumberAnimation { duration: Motion.morph; easing.type: Motion.curve }
+            }
+        }
+
         Row {
             id: status
             anchors.right: parent.right
@@ -621,6 +704,14 @@ Scope {
             anchors.top: parent.top
             anchors.topMargin: 1
             anchors.bottom: parent.bottom
+
+            Seg {
+                shown: Lock.dimmed
+                text: `locking in ${Math.max(1, Math.ceil(root.lockLeft / 1000))}`
+                fg: Theme.bg
+                fill: Theme.warning
+                onClicked: Lock.undim()
+            }
 
             Seg {
                 shown: BareState.webcam !== ""
@@ -657,7 +748,7 @@ Scope {
                 shown: Discord.call
                 text: "vc"
                 fg: Discord.speaking ? Theme.accent : Theme.fgMuted
-                interactive: false
+                onClicked: Hyprland.dispatch(`hl.dsp.workspace.toggle_special("pad")`)
             }
 
             Seg {
@@ -687,6 +778,23 @@ Scope {
                     onRunningChanged: if (!running) agendaSeg.opacity = 1
                     NumberAnimation { to: 0.4; duration: 1000; easing.type: Easing.InOutSine }
                     NumberAnimation { to: 1.0; duration: 1000; easing.type: Easing.InOutSine }
+                }
+            }
+
+            Seg {
+                shown: Rebuild.busy || Rebuild.unseen
+                text: Rebuild.phase === "building" ? `switch ${Rebuild.percent}%`
+                    : Rebuild.phase === "evaluating" ? "switch evaluating"
+                    : Rebuild.phase === "password" ? "switch needs password"
+                    : Rebuild.phase === "activating" ? "activating"
+                    : Rebuild.failed ? "switch failed" : "switched"
+                fg: Rebuild.failed ? Theme.error : Rebuild.phase === "evaluating" ? Theme.fgMuted : Theme.accent
+                buttons: Qt.LeftButton | Qt.RightButton
+                onClicked: button => {
+                    if (button === Qt.RightButton && !Rebuild.busy)
+                        Rebuild.unseen = false;
+                    else
+                        root.pick("rebuild");
                 }
             }
 
@@ -730,7 +838,7 @@ Scope {
                     required property string modelData
                     readonly property var dev: Peripherals[modelData]
                     shown: !!dev
-                    text: dev ? `${modelData}:${dev.charging ? "+" : ""}${dev.level}%` : `${modelData}:00%`
+                    text: dev ? `${modelData} ${dev.charging ? "+" : ""}${dev.level}%` : `${modelData} 00%`
                     fg: !dev || dev.asleep ? Theme.fgMuted : dev.level <= 15 && !dev.charging ? Theme.ansiRed : Theme.fg
                     onClicked: Peripherals.refresh()
                 }
@@ -738,7 +846,7 @@ Scope {
 
             Seg {
                 shown: !(root.pct >= 99 && root.battery?.state !== UPowerDeviceState.Discharging)
-                text: root.pct < 0 ? "no batt" : `${root.charging ? "+" : ""}${root.pct}%`
+                text: root.pct < 0 ? "no battery" : `battery ${root.charging ? "+" : ""}${root.pct}%`
                 fg: root.batteryFg
                 onClicked: root.pick("power")
             }

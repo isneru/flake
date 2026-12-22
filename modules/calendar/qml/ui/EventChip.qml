@@ -10,9 +10,8 @@ Rectangle {
     readonly property bool over: root.event.t <= Cal.now && !(root.event.allDay && root.event.t > Cal.midnight(Cal.now))
 
     opacity: root.event.pending ? 0.5 : (root.over && !root.selected ? 0.55 : 1)
-    border.color: root.selected ? Theme.accent : "transparent"
-    border.width: root.selected ? 2 : 0
-    color: root.event.allDay ? Theme.alpha(root.event.tint, hover.hovered ? 0.36 : 0.24) : (hover.hovered ? Style.surfaceHover : "transparent")
+    radius: Style.r(7)
+    color: Qt.tint(Theme.bgAlt, Theme.alpha(Qt.lighter(root.event.tint, 1), root.selected ? 0.6 : hover.hovered ? 0.48 : 0.36))
 
     Behavior on color {
         ColorAnimation {
@@ -37,6 +36,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: 6
         height: 6
+        radius: Style.r(3)
         color: root.event.tint
     }
 

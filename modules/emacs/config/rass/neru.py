@@ -2,6 +2,8 @@ import asyncio
 
 from rassumfrassum.frassum import LspLogic
 
+PLAIN_SCRIPT = {"javascript", "typescript"}
+
 
 def markdown(contents):
     if isinstance(contents, list):
@@ -19,13 +21,38 @@ class NeruLogic(LspLogic):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.tasks = set()
+        self.languages = {}
+
+    async def on_client_notification(self, method, params):
+        if method == "textDocument/didOpen":
+            doc = params["textDocument"]
+            self.languages[doc["uri"]] = doc["languageId"]
+        if method == "textDocument/didClose":
+            self.languages.pop(params["textDocument"]["uri"], None)
+        await super().on_client_notification(method, params)
 
     async def on_client_request(self, method, params, servers):
         if method == "textDocument/hover":
             return [s for s in servers if s.caps.get("hoverProvider")]
-        return await super().on_client_request(method, params, servers)
+        chosen = await super().on_client_request(method, params, servers)
+        uri = params.get("textDocument", {}).get("uri") if params else None
+        if (
+            method == "textDocument/completion"
+            and self.languages.get(uri) in PLAIN_SCRIPT
+        ):
+            return [s for s in chosen if not s.name.startswith("emmet")]
+        return chosen
 
     def process_responses(self, method, items):
+        if method == "initialize":
+            result, is_error = super().process_responses(method, items)
+            caps = result.get("capabilities", {}) if isinstance(result, dict) else {}
+            sync = caps.get("textDocumentSync")
+            if sync == 1:
+                caps["textDocumentSync"] = 2
+            elif isinstance(sync, dict) and sync.get("change") == 1:
+                sync["change"] = 2
+            return result, is_error
         if method != "textDocument/hover":
             return super().process_responses(method, items)
         parts = [

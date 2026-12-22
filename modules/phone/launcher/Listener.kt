@@ -2,8 +2,10 @@ package dev.neru.bare
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.graphics.Color
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Base64
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -48,7 +50,20 @@ class Listener : NotificationListenerService() {
         val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
         val body = JSONObject().put("pkg", sbn.packageName).put("app", app).put("title", title.take(200)).put("text", text.take(1000))
         val context = applicationContext
-        sender.execute { runCatching { Link.run(context, "notify", body.toString().toByteArray()) } }
+        sender.execute {
+            runCatching { body.put("icon", mask(sbn.packageName)) }
+            runCatching { Link.run(context, "notify", body.toString().toByteArray()) }
+        }
+    }
+
+    private fun mask(pkg: String): String {
+        val icon = packageManager.getLaunchIntentForPackage(pkg)?.let(packageManager::getActivityIcon) ?: packageManager.getApplicationIcon(pkg)
+        val map = pixels(icon)
+        val bits = ByteArray(map.width * map.height / 8)
+        for (i in 0 until map.width * map.height) {
+            if (Color.alpha(map.getPixel(i % map.width, i / map.width)) > 0) bits[i / 8] = (bits[i / 8].toInt() or (128 shr i % 8)).toByte()
+        }
+        return Base64.encodeToString(bits, Base64.NO_WRAP)
     }
 
     companion object {

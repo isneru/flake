@@ -19,7 +19,8 @@ Singleton {
     readonly property color bg: colors.bg ?? "#11121a"
     readonly property color bgDim: colors.bgDim ?? "#0d0e14"
     readonly property color bgAlt: colors.bgAlt ?? "#1a1b26"
-    readonly property color border: colors.border ?? "#2a2b3a"
+    readonly property color edge: colors.border ?? "#2a2b3a"
+    readonly property color border: colors.line ?? Qt.tint(bg, Qt.rgba(edge.r, edge.g, edge.b, 0.5))
     readonly property color fg: colors.fg ?? "#c8ccd8"
     readonly property color fgDim: colors.fgDim ?? "#8a8fa0"
     readonly property color fgMuted: colors.fgMuted ?? "#5a5f70"
@@ -61,7 +62,7 @@ Singleton {
         onLoadFailed: root.loaded = ({})
     }
 
-    readonly property string icons: "Material Symbols Rounded"
+    readonly property string icons: "lucide"
 
     readonly property int rRow: 12
 

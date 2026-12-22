@@ -1,4 +1,7 @@
-{ ... }:
+{ config, ... }:
+let
+  inherit (config.flake.lib) lucide-term;
+in
 {
   flake.modules.nixos.neovim =
     { pkgs, ... }:
@@ -120,32 +123,38 @@
           titlestring = "%{%get(b:, 'scratch') ? 'scratch' : get(b:, 'term') ? 'term' : '%t'%}";
         };
 
-        extraFiles = builtins.listToAttrs (
-          map
-            (n: {
-              name = "lua/neru/${n}.lua";
-              value.source = ./lua/neru + "/${n}.lua";
-            })
-            [
-              # keep-sorted start
-              "align"
-              "bar"
-              "buffers"
-              "callouts"
-              "colors"
-              "cursors"
-              "init"
-              "lsp"
-              "numbers"
-              "read"
-              "scratch"
-              "statusline"
-              "term"
-              "tree"
-              "ui"
-              # keep-sorted end
-            ]
-        );
+        extraFiles =
+          builtins.listToAttrs (
+            map
+              (n: {
+                name = "lua/neru/${n}.lua";
+                value.source = ./lua/neru + "/${n}.lua";
+              })
+              [
+                # keep-sorted start
+                "align"
+                "bar"
+                "buffers"
+                "callouts"
+                "colors"
+                "cursors"
+                "emmet"
+                "icons"
+                "init"
+                "lsp"
+                "numbers"
+                "read"
+                "scratch"
+                "statusline"
+                "term"
+                "tree"
+                "ui"
+                # keep-sorted end
+              ]
+          )
+          // {
+            "lua/lucide.lua".source = "${lucide-term pkgs}/share/lucide-term/lucide.lua";
+          };
 
         extraPackages = with pkgs; [
           # keep-sorted start
@@ -159,13 +168,18 @@
           # keep-sorted end
         ];
 
+        extraPlugins = [ pkgs.vimPlugins.nvim-lsp-file-operations ];
+
         extraConfigLua = ''require("neru").setup()'';
 
         diagnostic.settings.signs = false;
 
         plugins = {
-          web-devicons.enable = true;
-          treesitter.enable = true;
+          web-devicons.enable = false;
+          treesitter = {
+            enable = true;
+            settings.highlight.enable = true;
+          };
           which-key = {
             enable = true;
             settings = {
@@ -175,17 +189,26 @@
                 breadcrumb = "";
                 mappings = false;
                 separator = "";
+                keys.__raw = ''require("neru.icons").keys'';
               };
               show_help = false;
             };
           };
           guess-indent.enable = true;
+          friendly-snippets.enable = true;
           nvim-autopairs = {
             enable = true;
             settings.check_ts = true;
           };
 
-          multicursor.enable = true;
+          ts-autotag = {
+            enable = true;
+            settings.opts = {
+              enable_close_on_slash = true;
+              enable_rename = false;
+            };
+          };
+
           flash = {
             enable = true;
             settings.modes.char.enabled = false;
@@ -216,6 +239,22 @@
               bashls.enable = true;
               clangd.enable = true;
               cssls.enable = true;
+              emmet_language_server = {
+                enable = true;
+                filetypes = [
+                  "astro"
+                  "css"
+                  "html"
+                  "javascriptreact"
+                  "less"
+                  "sass"
+                  "scss"
+                  "svelte"
+                  "typescriptreact"
+                  "vue"
+                  "xml"
+                ];
+              };
               gopls.enable = true;
               html.enable = true;
               jdtls.enable = true;
@@ -268,33 +307,7 @@
               keymap.preset = "super-tab";
               signature.enabled = true;
 
-              appearance.kind_icons = {
-                Text = "";
-                Method = "";
-                Function = "";
-                Constructor = "";
-                Field = "";
-                Variable = "";
-                Property = "";
-                Class = "";
-                Interface = "";
-                Struct = "";
-                Module = "";
-                Unit = "";
-                Value = "";
-                Enum = "";
-                EnumMember = "";
-                Keyword = "";
-                Constant = "";
-                Snippet = "";
-                Color = "";
-                File = "";
-                Reference = "";
-                Folder = "";
-                Event = "";
-                Operator = "";
-                TypeParameter = "";
-              };
+              appearance.kind_icons.__raw = ''require("neru.icons").kinds'';
 
               completion = {
                 ghost_text.enabled = true;
@@ -336,6 +349,7 @@
                   min_keyword_length = 4;
                   max_items = 5;
                 };
+                lsp.transform_items.__raw = ''function(ctx, items) return require("neru.emmet").transform(ctx, items) end'';
                 snippets.score_offset = 0;
                 latex-symbols = {
                   module = "blink-cmp-latex";
@@ -401,20 +415,15 @@
               default_component_configs.container = {
                 enable_character_fade = false;
               };
-              default_component_configs.diagnostics.symbols = {
-                error = "";
-                warn = "";
-                info = "";
-                hint = "";
-              };
+              default_component_configs.diagnostics.symbols.__raw = ''require("neru.icons").diagnostics'';
               default_component_configs.modified.symbol = "*";
               default_component_configs.indent.with_markers = false;
               default_component_configs.icon = {
-                folder_closed = "";
-                folder_open = "";
-                folder_empty = "";
-                folder_empty_open = "";
-                default = "󰧟";
+                folder_closed.__raw = ''require("neru.icons").tree.folder_closed'';
+                folder_open.__raw = ''require("neru.icons").tree.folder_open'';
+                folder_empty.__raw = ''require("neru.icons").tree.folder_empty'';
+                folder_empty_open.__raw = ''require("neru.icons").tree.folder_empty_open'';
+                default.__raw = ''require("neru.icons").tree.default'';
                 provider.__raw = "function() end";
               };
               filesystem = {
@@ -624,10 +633,20 @@
             };
           };
 
-          trouble.enable = true;
+          trouble = {
+            enable = true;
+            settings.icons = {
+              folder_closed.__raw = ''require("neru.icons").tree.folder_closed .. " "'';
+              folder_open.__raw = ''require("neru.icons").tree.folder_open .. " "'';
+              kinds.__raw = ''vim.tbl_map(function(i) return i .. " " end, require("neru.icons").kinds)'';
+            };
+          };
 
           neogit.enable = true;
-          diffview.enable = true;
+          diffview = {
+            enable = true;
+            settings.use_icons = false;
+          };
 
           typst-preview.enable = true;
           vimtex = {
@@ -682,12 +701,12 @@
 
           {
             key = "[d";
-            action.__raw = "function() vim.diagnostic.jump({ count = -1, float = true }) end";
+            action.__raw = "function() vim.diagnostic.jump({ count = -1, on_jump = function(_, buf) vim.diagnostic.open_float({ bufnr = buf, scope = \"cursor\", focus = false }) end }) end";
             options.desc = "Previous diagnostic";
           }
           {
             key = "]d";
-            action.__raw = "function() vim.diagnostic.jump({ count = 1, float = true }) end";
+            action.__raw = "function() vim.diagnostic.jump({ count = 1, on_jump = function(_, buf) vim.diagnostic.open_float({ bufnr = buf, scope = \"cursor\", focus = false }) end }) end";
             options.desc = "Next diagnostic";
           }
           {
@@ -876,12 +895,6 @@
             key = "<leader>w";
             action = "<cmd>write<CR>";
             options.desc = "Save";
-          }
-          {
-            mode = "n";
-            key = "<Esc>";
-            action = "<cmd>nohlsearch<CR>";
-            options.desc = "Clear search highlight";
           }
         ];
       };

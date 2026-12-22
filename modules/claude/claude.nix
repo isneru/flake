@@ -12,8 +12,7 @@
       home.file.".claude/skills/mascot" = lib.mkIf (config.systemd.user.services ? quickshell) {
         source = utils.create_symlink "${utils.dotfiles}/claude/mascot";
       };
-      home.file.".claude/skills/inline-images".source =
-        utils.create_symlink "${utils.dotfiles}/claude/inline-images";
+      home.file.".claude/skills/explain".source = utils.create_symlink "${utils.dotfiles}/claude/explain";
       home.file.".claude/skills/readable".source =
         utils.create_symlink "${utils.dotfiles}/claude/readable";
       home.file.".claude/skills/usage-line".source =
@@ -24,6 +23,7 @@
           name = "readable-render";
           runtimeInputs = with pkgs; [
             imagemagick
+            jq
             mermaid-cli
             plantuml
             (texliveBasic.withPackages (
@@ -55,15 +55,6 @@
             }
           ))
         ];
-      };
-
-      system-manager.commands.image-preview = {
-        package = pkgs.writeShellApplication {
-          name = "image-preview";
-          runtimeInputs = [ pkgs.imagemagick ];
-          text = builtins.readFile ../../scripts/claude/image-preview.sh;
-        };
-        desc = "convert a local image file to a PNG preview (Claude's inline-images mod)";
       };
     };
 }

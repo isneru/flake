@@ -5,7 +5,6 @@ Item {
     id: root
 
     property bool shown: false
-    property int dir: 1
     property real t: 0
     readonly property bool mapped: shown || t > 0
     readonly property bool settled: t >= 1
@@ -24,7 +23,6 @@ Item {
         id: body
         width: root.width
         height: root.height
-        x: Math.round((1 - root.t) * -Motion.shift * root.dir)
         opacity: root.t
         layer.enabled: !root.settled
     }

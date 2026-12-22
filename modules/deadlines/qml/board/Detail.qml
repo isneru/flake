@@ -13,7 +13,17 @@ Rectangle {
     readonly property color tone: root.item ? Board.tone(root.item.due) : Style.muted
     readonly property var steps: root.item ? Board.progress(root.item) : ({ done: 0, total: 0 })
 
-    color: Theme.bg
+    radius: Style.r(14)
+    color: Style.card
+
+    Rectangle {
+        z: 100
+        anchors.fill: parent
+        radius: parent.radius
+        color: "transparent"
+        border.width: 1
+        border.color: Theme.border
+    }
 
     component Markdown: Text {
         wrapMode: Text.Wrap
@@ -27,12 +37,6 @@ Rectangle {
         HoverHandler {
             cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
         }
-    }
-
-    Rectangle {
-        width: 1
-        height: parent.height
-        color: Theme.border
     }
 
     Column {
@@ -70,7 +74,7 @@ Rectangle {
             IconButton {
                 visible: !root.pinned
                 anchors.right: parent.right
-                glyph: "close"
+                glyph: "x"
                 onActivated: Board.detail = false
             }
         }
@@ -199,7 +203,7 @@ Rectangle {
             Text {
                 visible: root.item && root.item.blocks.length === 0
                 width: parent.width
-                text: "Nothing written yet. Open the note to add what to deliver."
+                text: "Nothing written yet"
                 wrapMode: Text.Wrap
                 font.family: Style.family
                 font.pixelSize: Style.body
@@ -214,14 +218,27 @@ Rectangle {
                     required property var modelData
                     readonly property bool task: modelData.kind === "task"
                     readonly property bool ticked: task && Board.ticked(root.item, modelData)
+                    readonly property bool figure: modelData.kind === "typst"
                     width: blocks.width
-                    implicitHeight: task ? Math.max(box.height, taskText.implicitHeight) : prose.implicitHeight
+                    implicitHeight: task ? Math.max(box.height, taskText.implicitHeight) : figure ? drawn.height : prose.implicitHeight
 
                     Markdown {
                         id: prose
-                        visible: !block.task
+                        visible: !block.task && !block.figure
                         width: parent.width
-                        text: block.task ? "" : block.modelData.md
+                        text: block.modelData.kind === "text" ? block.modelData.md : ""
+                    }
+
+                    Image {
+                        id: drawn
+                        visible: block.figure
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        source: block.figure ? "file://" + block.modelData.image : ""
+                        width: Math.min(parent.width, sourceSize.width * Style.body / 40)
+                        height: sourceSize.width > 0 ? width * sourceSize.height / sourceSize.width : 0
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
+                        mipmap: true
                     }
 
                     Rectangle {
@@ -230,7 +247,7 @@ Rectangle {
                         y: 1
                         width: 18
                         height: 18
-                        color: block.ticked ? Theme.success : boxHover.hovered ? Style.surfaceHover : "transparent"
+                        color: block.ticked ? Theme.success : boxHover.hovered ? Style.hover : Style.clear
                         border.width: block.ticked ? 0 : 1
                         border.color: boxHover.hovered ? Style.text : Style.muted
 
@@ -292,14 +309,14 @@ Rectangle {
 
         TextButton {
             text: "Open note"
-            glyph: "edit_note"
+            glyph: "notebook-pen"
             filled: true
             onActivated: Board.edit(root.item)
         }
 
         TextButton {
             text: "Mark done"
-            glyph: "task_alt"
+            glyph: "circle-check"
             onActivated: Board.done(root.item.file)
         }
     }

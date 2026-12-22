@@ -124,7 +124,7 @@ Singleton {
 
         let label;
         if (n === 0)
-            label = rejected > 0 ? "Not a local file" : "Already on the shelf";
+            label = rejected > 0 ? "not a local file" : "already on the shelf";
         else if (dirs && !files)
             label = n + (n === 1 ? " folder added" : " folders added");
         else if (files && !dirs)

@@ -40,7 +40,7 @@ Item {
 
             Empty {
                 anchors.centerIn: parent
-                glyph: "search_off"
+                glyph: "search-x"
                 title: "Nothing matched"
                 detail: "Search covers every synced course, file name, page and announcement."
             }
@@ -66,8 +66,8 @@ Item {
 
                     width: ListView.view.width
                     height: hitBody.implicitHeight + 20
-                    radius: Style.r(Theme.rRow)
-                    color: hitHover.hovered ? Style.surfaceHover : Style.surface
+                    radius: Style.r(10)
+                    color: hitHover.hovered ? Theme.alpha(Theme.bgAlt, 0.6) : Theme.alpha(Theme.bgAlt, 0)
 
                     Behavior on color {
                         ColorAnimation {
@@ -153,7 +153,7 @@ Item {
                         IconButton {
                             Layout.alignment: Qt.AlignTop
                             Layout.topMargin: 8
-                            glyph: "open_in_new"
+                            glyph: "external-link"
                             tint: Style.faint
                             onActivated: Moodle.browse(hit.modelData.url)
                         }

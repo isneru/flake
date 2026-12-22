@@ -39,6 +39,8 @@
         capSysNice = false;
       };
 
+      users.users.neru.extraGroups = [ "gamemode" ];
+
       programs.gamemode =
         let
           hook = lib.getExe (

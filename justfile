@@ -15,7 +15,8 @@ builder goal *args:
       {{ args }}
 
 [group('rebuild')]
-switch *args: (builder "switch" args)
+switch *args:
+    nh os switch {{ flake }} {{ args }}
 
 [group('rebuild')]
 check:

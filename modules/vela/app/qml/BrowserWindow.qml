@@ -23,6 +23,8 @@ Window {
     property var pages: ({})
     property var groups: ({})
     property var splits: ({})
+    property var claudeBusy: ({})
+    property var dropTarget: null
     property int seq: 0
 
     property var prompts: []
@@ -46,7 +48,7 @@ Window {
     height: 900
     visible: true
     color: "transparent"
-    title: currentPage ? currentPage.title : "vela"
+    title: currentPage ? currentPage.title : "Vela"
 
     function indexOf(uid) {
         for (let i = 0; i < tabs.count; i++)
@@ -91,7 +93,7 @@ Window {
     function openTab(url, opts) {
         opts = opts || {};
         const uid = winId + "-" + (++seq);
-        const page = pageComponent.createObject(pageHost, {
+        const page = browser.createPage(pageHost, {
             uid: uid,
             win: win,
             isPrivate: win.isPrivate,
@@ -101,8 +103,27 @@ Window {
             restoredTitle: opts.title || "",
             requested: !!opts.requested
         });
+        return insertPage(page, opts);
+    }
+
+    function bindPage(page) {
+        const uid = page.uid;
+        page.win = win;
+        page.parent = pageHost;
+        Core.adopt(page, pageHost);
         page.current = Qt.binding(() => win.currentUid === uid);
-        page.changed.connect(() => win.syncTab(page));
+        page.shown = Qt.binding(() => uid === win.leftUid || uid === win.rightUid);
+        page.x = Qt.binding(() => !page.shown ? win.width : uid === win.rightUid ? win.splitX + Theme.inset : 0);
+        page.width = Qt.binding(() => uid === win.rightUid ? pageHost.width - page.x : uid === win.leftUid ? win.splitX : pageHost.width);
+        page.height = Qt.binding(() => pageHost.height);
+        page.visible = Qt.binding(() => page.shown || page.keepRendering);
+        page.enabled = Qt.binding(() => page.shown);
+        page.z = Qt.binding(() => page.shown ? 0 : -1);
+    }
+
+    function insertPage(page, opts) {
+        const uid = page.uid;
+        bindPage(page);
         const p = Object.assign({}, pages);
         p[uid] = page;
         pages = p;
@@ -116,15 +137,15 @@ Window {
         tabs.insert(at, {
             uid: uid,
             title: page.title,
-            url: url || "",
-            icon: "",
-            loading: false,
-            progress: 0,
+            url: page.url,
+            icon: page.favicon,
+            loading: page.loading,
+            progress: page.progress,
             pinned: !!opts.pinned,
             group: opts.group || "",
             split: "",
-            audible: false,
-            muted: false
+            audible: page.audible,
+            muted: page.muted
         });
         page.keepRendering = opts.group === "claude";
         repairSplits();
@@ -179,7 +200,7 @@ Window {
         if (row.pinned && !opts.force) {
             ask({
                 kind: "yesno",
-                title: "close pinned tab?",
+                title: "Close pinned tab?",
                 text: row.title,
                 accept: v => {
                     if (v === "yes" || v === "always")
@@ -208,9 +229,18 @@ Window {
             tabs.setProperty(0, "group", "");
             return;
         }
+        detach(uid, opts);
+        page.destroy();
+    }
+
+    function detach(uid, opts) {
+        const i = indexOf(uid);
+        const page = pages[uid];
         const partner = splitOf(uid);
         unsplit(uid);
-        if (uid === currentUid) {
+        if (tabs.count === 1)
+            currentUid = "";
+        else if (uid === currentUid) {
             let next;
             if (partner)
                 next = partner.left === uid ? partner.right : partner.left;
@@ -228,9 +258,65 @@ Window {
         pages = p;
         if (previousUid === uid)
             previousUid = "";
-        page.destroy();
         cleanGroups();
         browser.sessionChanged();
+        return page;
+    }
+
+    function placeTab(uid, index) {
+        const from = indexOf(uid);
+        if (from < 0)
+            return;
+        unsplit(uid);
+        const pinned = tabs.get(from).pinned;
+        const count = pinnedCount();
+        let to = index > from ? index - 1 : index;
+        to = pinned ? Math.min(Math.max(to, 0), count - 1) : Math.min(Math.max(to, count), tabs.count - 1);
+        if (to !== from)
+            tabs.move(from, to, 1);
+        if (!pinned) {
+            const before = to > 0 ? tabs.get(to - 1).group : "";
+            const after = to < tabs.count - 1 ? tabs.get(to + 1).group : "";
+            tabs.setProperty(to, "group", before === after ? before : "");
+        }
+        repairSplits();
+        select(uid);
+        cleanGroups();
+        browser.sessionChanged();
+    }
+
+    function splitDrop(uid, side) {
+        const sp = currentSplit;
+        if (sp && (sp.left === uid || sp.right === uid)) {
+            if ((side === "left") !== (sp.left === uid))
+                swapSplit();
+            select(uid);
+            return;
+        }
+        const other = sp ? (side === "left" ? sp.right : sp.left) : currentUid;
+        if (side === "left")
+            pair(uid, other, sp ? sp.ratio : 0.5);
+        else
+            pair(other, uid, sp ? sp.ratio : 0.5);
+        select(uid);
+    }
+
+    function dropHint(uid, x, y) {
+        if (y < pageFrame.y) {
+            const spot = strip.dropSpot(x);
+            return {
+                kind: "strip",
+                index: spot.index,
+                x: spot.x
+            };
+        }
+        const side = x - pageFrame.x < pageHost.width / 2 ? "left" : "right";
+        if ((splitShown ? (side === "left" ? leftUid : rightUid) : currentUid) === uid)
+            return null;
+        return {
+            kind: "split",
+            side: side
+        };
     }
 
     function closeOthers() {
@@ -331,6 +417,16 @@ Window {
         } else if (i !== count - 1) {
             tabs.move(i, count - 1, 1);
         }
+    }
+
+    function claudeMark(uid, step) {
+        const next = Object.assign({}, claudeBusy);
+        const n = (next[uid] ?? 0) + step;
+        if (n > 0)
+            next[uid] = n;
+        else
+            delete next[uid];
+        claudeBusy = next;
     }
 
     function setGroup(uid, name) {
@@ -594,7 +690,7 @@ Window {
     }
 
     function message(kind, text) {
-        toasts.push(kind, text);
+        notices.push(kind, text);
     }
 
     function ask(p) {
@@ -677,7 +773,8 @@ Window {
         countText = "";
         if (currentPage && currentPage.search !== "")
             currentPage.find("", false);
-        toasts.clear();
+        notices.clear();
+        browser.downloadAction("clear");
         if (fullscreen)
             setFullscreen(false);
     }
@@ -790,7 +887,7 @@ Window {
             commandBar.close();
         const begin = list => {
             if (!list || list.length === 0) {
-                message("error", "no elements found");
+                message("error", "No elements found");
                 return;
             }
             if (opts.first) {
@@ -849,12 +946,12 @@ Window {
             if (href)
                 splitOpen(href);
             else
-                message("error", "not a link");
+                message("error", "Not a link");
             return;
         case "yank":
         case "yank-primary":
             Sys.copy(href || hint.text, target === "yank-primary");
-            message("info", "yanked " + (href || hint.text));
+            message("info", "Yanked " + (href || hint.text));
             return;
         case "hover":
             {
@@ -883,7 +980,7 @@ Window {
             });
             return;
         }
-        message("error", "unknown hint target " + target);
+        message("error", "Unknown hint target " + target);
     }
 
     function newWindowRequested(page, request) {
@@ -937,8 +1034,8 @@ Window {
         case T.DialogTypeBeforeUnload:
             ask({
                 kind: "yesno",
-                title: "leave this page?",
-                text: "changes you made may not be saved",
+                title: "Leave this page?",
+                text: "Changes you made may not be saved",
                 accept: v => v === "yes" || v === "always" ? request.dialogAccept() : request.dialogReject(),
                 reject: () => request.dialogReject()
             });
@@ -950,7 +1047,7 @@ Window {
     function colorDialog(page, request) {
         ask({
             kind: "color",
-            title: (page.host || "page") + " asks for a colour",
+            title: (page.host || "This page") + " asks for a colour",
             value: request.color.toString(),
             accept: v => request.dialogAccept(v),
             reject: () => request.dialogReject()
@@ -962,7 +1059,7 @@ Window {
         const path = name.indexOf("/") >= 0 ? name : Sys.downloadDir + "/" + name;
         ask({
             kind: "path",
-            title: (page.host || "page") + " wants to save a file",
+            title: (page.host || "This page") + " wants to save a file",
             value: path.replace(Sys.home, "~"),
             accept: v => v.trim() ? request.dialogAccept([Sys.expand(v.trim())]) : request.dialogReject(),
             reject: () => request.dialogReject()
@@ -972,7 +1069,7 @@ Window {
     function authDialog(page, request) {
         ask({
             kind: "login",
-            title: "sign in to " + (request.proxyHost || request.url.toString().replace(/^[a-z]+:\/\/([^\/]+).*$/i, "$1")),
+            title: "Sign in to " + (request.proxyHost || request.url.toString().replace(/^[a-z]+:\/\/([^\/]+).*$/i, "$1")),
             text: request.realm,
             accept: v => request.dialogAccept(v.user, v.password),
             reject: () => request.dialogReject()
@@ -987,14 +1084,14 @@ Window {
         }
         if (!error.overridable) {
             error.rejectCertificate();
-            message("error", "certificate error on " + host + ": " + error.description);
+            message("error", "Certificate error on " + host + ": " + error.description);
             return;
         }
         error.defer();
         ask({
             kind: "yesno",
-            title: "certificate error on " + host,
-            text: error.description + "\nload it anyway?",
+            title: "Certificate error on " + host,
+            text: error.description + "\nLoad it anyway?",
             accept: v => {
                 if (v === "yes" || v === "always") {
                     browser.trustHost(host);
@@ -1009,16 +1106,16 @@ Window {
     function permission(page, perm) {
         const P = WebEnginePermission;
         const names = {};
-        names[P.PermissionType.Geolocation] = "your location";
-        names[P.PermissionType.MediaAudioCapture] = "your microphone";
-        names[P.PermissionType.MediaVideoCapture] = "your camera";
-        names[P.PermissionType.MediaAudioVideoCapture] = "your camera and microphone";
-        names[P.PermissionType.DesktopVideoCapture] = "your screen";
-        names[P.PermissionType.DesktopAudioVideoCapture] = "your screen and audio";
-        names[P.PermissionType.MouseLock] = "to lock the pointer";
-        names[P.PermissionType.Notifications] = "to show notifications";
-        names[P.PermissionType.ClipboardReadWrite] = "your clipboard";
-        names[P.PermissionType.LocalFontsAccess] = "your fonts";
+        names[P.PermissionType.Geolocation] = "Your location";
+        names[P.PermissionType.MediaAudioCapture] = "Your microphone";
+        names[P.PermissionType.MediaVideoCapture] = "Your camera";
+        names[P.PermissionType.MediaAudioVideoCapture] = "Your camera and microphone";
+        names[P.PermissionType.DesktopVideoCapture] = "Your screen";
+        names[P.PermissionType.DesktopAudioVideoCapture] = "Your screen and audio";
+        names[P.PermissionType.MouseLock] = "To lock the pointer";
+        names[P.PermissionType.Notifications] = "To show notifications";
+        names[P.PermissionType.ClipboardReadWrite] = "Your clipboard";
+        names[P.PermissionType.LocalFontsAccess] = "Your fonts";
         const type = perm.permissionType;
         if (type === P.PermissionType.ClipboardReadWrite || type === P.PermissionType.MouseLock) {
             perm.grant();
@@ -1039,7 +1136,7 @@ Window {
             kind: "yesno",
             permission: true,
             title: origin.replace(/^[a-z]+:\/\//i, "").replace(/\/$/, "") + " wants",
-            text: names[type] ?? "a permission",
+            text: names[type] ?? "A permission",
             accept: v => {
                 if (v === "always")
                     Store.remember(origin, feature, true);
@@ -1059,12 +1156,13 @@ Window {
         const windows = request.windowsModel.rowCount();
         if (screens === 0 && windows === 0) {
             request.cancel();
+            message("error", "No screen to share, PipeWire capture is unavailable");
             return;
         }
         ask({
             kind: "yesno",
-            title: (page.host || "page") + " wants",
-            text: "to share your screen",
+            title: (page.host || "This page") + " wants",
+            text: "To share your screen",
             accept: v => {
                 if (v === "yes" || v === "always") {
                     if (screens > 0)
@@ -1095,7 +1193,7 @@ Window {
         }
         page.run(Sys.readability + "\n;(" + page.js("reader") + ")()", 1, article => {
             if (!article) {
-                message("error", "no article found on this page");
+                message("error", "No article found on this page");
                 return;
             }
             page.load(Pages.reader(article));
@@ -1163,21 +1261,6 @@ Window {
         id: commandsObj
         win: win
         browser: win.browser
-    }
-
-    Component {
-        id: pageComponent
-        Page {
-            readonly property bool rightPane: uid === win.rightUid
-
-            x: !shown ? win.width : rightPane ? win.splitX + Theme.inset : 0
-            width: rightPane ? pageHost.width - x : uid === win.leftUid ? win.splitX : pageHost.width
-            height: pageHost.height
-            shown: uid === win.leftUid || rightPane
-            visible: shown || keepRendering
-            enabled: shown
-            z: shown ? 0 : -1
-        }
     }
 
     Rectangle {
@@ -1284,6 +1367,31 @@ Window {
             }
         }
 
+        Item {
+            anchors.fill: parent
+            visible: !win.fullscreen
+
+            Rectangle {
+                width: win.splitX
+                height: parent.height
+                radius: Theme.radius
+                color: "transparent"
+                border.width: 1
+                border.color: Theme.border
+            }
+
+            Rectangle {
+                visible: win.splitShown
+                x: win.splitX + Theme.inset
+                width: Math.max(0, parent.width - x)
+                height: parent.height
+                radius: Theme.radius
+                color: "transparent"
+                border.width: 1
+                border.color: Theme.border
+            }
+        }
+
         MouseArea {
             id: divider
 
@@ -1315,6 +1423,40 @@ Window {
             }
         }
 
+        Rectangle {
+            id: dropZone
+
+            readonly property var hint: win.dropTarget && win.dropTarget.kind === "split" ? win.dropTarget : null
+            property string side: "right"
+
+            onHintChanged: {
+                if (hint)
+                    side = hint.side;
+            }
+            x: side === "left" ? 0 : win.splitShown ? win.splitX + Theme.inset : Math.round((parent.width + Theme.inset) / 2)
+            width: win.splitShown ? (side === "left" ? win.splitX : parent.width - win.splitX - Theme.inset) : Math.round((parent.width - Theme.inset) / 2)
+            height: parent.height
+            radius: Theme.radius
+            color: Theme.raw(Theme.accent, 0.12)
+            border.width: 2
+            border.color: Theme.raw(Theme.accent, 0.7)
+            opacity: hint ? 1 : 0
+            visible: opacity > 0
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Motion.glide
+                    easing.type: Motion.curve
+                }
+            }
+            Behavior on x {
+                NumberAnimation {
+                    duration: Motion.morph
+                    easing.type: Motion.curve
+                }
+            }
+        }
+
         HintLayer {
             id: hintLayer
             x: win.currentPage ? win.currentPage.x : 0
@@ -1341,20 +1483,19 @@ Window {
             maxWidth: paneWidth * 0.6
         }
 
-        Toasts {
-            id: toasts
-            anchors.left: parent.left
-            anchors.bottom: parent.bottom
-            anchors.margins: 12
-            width: Math.min(560, parent.width - 24)
-        }
-
-        DownloadBar {
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.margins: 12
-            width: Math.min(720, parent.width - 24)
+        Notices {
+            id: notices
             browser: win.browser
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: commandBar.shown ? commandBar.y + commandBar.height + 8 : win.prompt ? promptCard.y + promptCard.height + 8 : 16
+            width: Math.min(560, parent.width - 32)
+
+            Behavior on y {
+                NumberAnimation {
+                    duration: Motion.morph
+                    easing.type: Motion.curve
+                }
+            }
         }
 
         PromptCard {
@@ -1374,6 +1515,14 @@ Window {
             maxHeight: parent.height - 40
         }
 
+        WhichKey {
+            win: win
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 16
+            maxWidth: Math.min(900, parent.width - 32)
+        }
+
         Tooltip {
             id: tip
         }
@@ -1382,6 +1531,36 @@ Window {
             id: menu
             anchors.fill: parent
             win: win
+        }
+    }
+
+    DropArea {
+        anchors.fill: parent
+        enabled: win.browser.dragUid !== ""
+        keys: ["application/x-vela-tab"]
+
+        function update(x, y) {
+            const from = win.browser.windowOf(win.browser.dragUid);
+            win.dropTarget = from && from.isPrivate === win.isPrivate ? win.dropHint(win.browser.dragUid, x, y) : null;
+        }
+
+        onEntered: drag => {
+            win.browser.dragOver = win;
+            update(drag.x, drag.y);
+        }
+        onPositionChanged: drag => update(drag.x, drag.y)
+        onExited: {
+            win.dropTarget = null;
+            if (win.browser.dragOver === win)
+                win.browser.dragOver = null;
+        }
+        onDropped: drop => {
+            win.browser.dropPlan = {
+                win: win,
+                hint: win.dropTarget
+            };
+            win.dropTarget = null;
+            drop.accept(Qt.MoveAction);
         }
     }
 }

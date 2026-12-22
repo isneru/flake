@@ -156,17 +156,20 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: Style.sidebar
+        color: Style.chrome
     }
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 24
-        anchors.rightMargin: root.drawer ? 420 + 24 : 24
-        spacing: 18
+        anchors.margins: Style.inset
+        anchors.topMargin: 18
+        anchors.rightMargin: root.drawer ? 420 + Style.inset * 2 : Style.inset
+        spacing: 16
 
         RowLayout {
             Layout.fillWidth: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 12
             spacing: 10
 
             Column {
@@ -176,7 +179,7 @@ Item {
                 Text {
                     text: "Deadlines"
                     font.family: Style.family
-                    font.pixelSize: Style.title
+                    font.pixelSize: Style.display
                     font.weight: Font.DemiBold
                     color: Style.text
                 }
@@ -184,10 +187,10 @@ Item {
                 Text {
                     width: parent.width
                     elide: Text.ElideRight
-                    text: root.flash || (!Board.loaded ? "" : root.open.length === 0 ? "nothing due" : root.open.length + (root.open.length === 1 ? " open in " : " open across ") + Board.columns.length + (Board.columns.length === 1 ? " course" : " courses") + (root.next ? ", next is " + root.next.title + " " + Board.remaining(root.next.due) : ""))
+                    text: root.flash || (!Board.loaded ? "" : root.open.length === 0 ? "nothing due" : root.open.length + (root.open.length === 1 ? " open in " : " open across ") + Board.columns.length + (Board.columns.length === 1 ? " course" : " courses") + (root.next ? ", next is " + root.next.label + " " + Board.remaining(root.next.due) : ""))
                     font.family: Style.family
-                    font.pixelSize: Style.body
-                    color: Style.muted
+                    font.pixelSize: Style.row
+                    color: Style.dim
                 }
             }
 
@@ -198,25 +201,48 @@ Item {
             }
 
             IconButton {
-                glyph: "content_copy"
+                glyph: "copy"
                 onActivated: root.copy()
             }
 
             IconButton {
-                glyph: "refresh"
+                glyph: "refresh-cw"
                 onActivated: Board.reload()
             }
 
             TextButton {
                 text: "New deadline"
-                glyph: "add"
+                glyph: "plus"
                 filled: true
                 onActivated: Board.adding = true
             }
         }
 
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            radius: Style.r(14)
+            color: Style.card
+
+            Rectangle {
+                z: 100
+                anchors.fill: parent
+                radius: parent.radius
+                color: "transparent"
+                border.width: 1
+                border.color: Theme.border
+            }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 24
+            anchors.rightMargin: 0
+            anchors.bottomMargin: 12
+            spacing: 18
+
         Timeline {
             Layout.fillWidth: true
+            Layout.rightMargin: 24
             Layout.preferredHeight: implicitHeight
         }
 
@@ -226,9 +252,6 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             opacity: pane.rise
-            transform: Translate {
-                x: (1 - pane.rise) * 14
-            }
 
             NumberAnimation {
                 id: paneIn
@@ -276,6 +299,19 @@ Item {
                 }
             }
 
+            Rectangle {
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: 48
+                visible: lanes.visible && lanes.contentX < lanes.contentWidth - lanes.width - 1
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Qt.rgba(Style.card.r, Style.card.g, Style.card.b, 0) }
+                    GradientStop { position: 1; color: Style.card }
+                }
+            }
+
             Rows {
                 id: rows
                 anchors.fill: parent
@@ -286,10 +322,12 @@ Item {
             Empty {
                 anchors.centerIn: parent
                 visible: Board.loaded && Board.lanes.length === 0
-                glyph: "task_alt"
+                glyph: "circle-check"
                 title: "Nothing due"
-                detail: "Every deadline note is done. Press n to add one."
+                detail: "Every deadline note is done."
             }
+        }
+        }
         }
     }
 
@@ -297,6 +335,7 @@ Item {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.right: parent.right
+        anchors.margins: Style.inset
         width: 420
         pinned: root.pinned
         visible: root.showDetail
@@ -307,6 +346,7 @@ Item {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.right: parent.right
+        anchors.margins: Style.inset
         width: 420
         visible: Board.adding
     }
@@ -319,9 +359,8 @@ Item {
         width: Math.min(parent.width - 60, problem.implicitWidth + 28)
         height: problem.implicitHeight + 16
         z: 20
-        color: Theme.alpha(Theme.error, 0.18)
-        border.color: Theme.error
-        border.width: 1
+        radius: Style.r(10)
+        color: Qt.tint(Theme.bgAlt, Theme.alpha(Theme.error, 0.22))
 
         TapHandler {
             onTapped: Board.error = ""
@@ -331,7 +370,7 @@ Item {
             id: problem
             anchors.centerIn: parent
             width: parent.width - 28
-            text: Board.error
+            text: Board.error.charAt(0).toUpperCase() + Board.error.slice(1)
             wrapMode: Text.Wrap
             maximumLineCount: 4
             elide: Text.ElideRight

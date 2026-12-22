@@ -3,10 +3,13 @@
   --font-display: "{{mono}}", "Helvetica Neue", Helvetica, Arial, sans-serif !important;
 
   --neru-surface: color-mix(in srgb, {{bgAlt}} 50%, {{bg}});
+  --neru-chrome: color-mix(in srgb, {{bgDim}} 80%, transparent);
+  --neru-card: {{bg}};
+  --neru-edge: {{line}};
 
   --app-frame-background: {{bgDim}};
   --background-base-lowest: {{bgDim}};
-  --background-base-lower: {{bgDim}};
+  --background-base-lower: {{bg}};
   --background-base-low: {{bg}};
   --background-surface-high: var(--neru-surface);
   --background-surface-higher: var(--neru-surface);
@@ -58,15 +61,57 @@
   --vim-nav-hint-bg: {{accent}};
   --vim-nav-hint-fg: {{bg}};
   --vim-nav-hint-match: {{bgDim}};
-  --vim-nav-hint-border: 1px solid {{border}};
+  --vim-nav-hint-border: none;
   --vim-nav-hint-size: {{sizeUi}}pt;
+
+  --border-subtle: {{line}};
+  --border-muted: transparent;
+  --border-normal: transparent;
+  --border-strong: transparent;
+  --divider-color: transparent;
+  --input-border-default: transparent;
+  --input-border-hover: transparent;
+  --input-border-readonly: transparent;
 
   --scrollbar-thin-thumb: {{border}};
   --scrollbar-auto-thumb: {{border}};
-  --scrollbar-auto-track: {{bgDim}};
+  --scrollbar-auto-track: transparent;
 
   --background-modifier-hover: color-mix(in srgb, {{accent}} 8%, transparent);
   --background-modifier-active: color-mix(in srgb, {{accent}} 16%, transparent);
   --background-modifier-selected: color-mix(in srgb, {{accent}} 24%, transparent);
   --background-modifier-accent: color-mix(in srgb, {{accent}} 12%, transparent);
+}
+
+[class*="messageContent"],
+[class*="repliedTextContent"],
+[class*="embedDescription"] {
+  font-family: "{{sans}}", "Helvetica Neue", Helvetica, Arial, sans-serif !important;
+}
+
+section[class*="panels_"] {
+  border: 1px solid {{line}} !important;
+}
+
+[class*="callContainer_"] {
+  --black: {{bg}};
+  background: {{bg}} !important;
+}
+
+[class*="callContainer_"] [class*="videoControls_"] {
+  padding: 0 8px 8px !important;
+}
+
+[class*="callContainer_"] [class*="buttonSection_"] {
+  gap: 2px !important;
+  padding: 2px !important;
+}
+
+[class*="callContainer_"] [class*="centerButton_"] {
+  padding: 6px !important;
+}
+
+[class*="callContainer_"] [class*="centerIcon_"] {
+  width: 16px !important;
+  height: 16px !important;
 }

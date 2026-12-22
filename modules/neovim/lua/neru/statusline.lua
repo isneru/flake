@@ -1,3 +1,5 @@
+local icons = require("neru.icons")
+
 local M = {}
 
 local languages = {

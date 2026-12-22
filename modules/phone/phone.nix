@@ -262,6 +262,7 @@ in
           pkgs.coreutils
           pkgs.curl
           pkgs.ffmpeg-headless
+          pkgs.imagemagick
           pkgs.jdk
           pkgs.openssh
           pkgs.python3
@@ -391,15 +392,24 @@ in
         ];
         text = ''exec python3 -I ${../../scripts/phone/phone-themepark.py} ${../theme-engine/themes} "$@"'';
       };
+      icon-res = pkgs.linkFarm "phone-icon-res" {
+        "dev.neru.bare" = ./launcher/res/drawable;
+        "dev.neru.sessions" = ../sessions/app/res/drawable;
+        "dev.neru.stickers" = ./stickers/res/drawable;
+        "dev.neru.vela" = ../vela-phone/app/res/drawable;
+      };
       sync = pkgs.writeShellApplication {
         name = "phone-sync";
         runtimeInputs = [
           # keep-sorted start
           (pkgs.python3.withPackages (ps: [ ps.pillow ]))
           pkgs.android-tools
+          pkgs.apksigner
           pkgs.coreutils
           pkgs.fontconfig
           pkgs.gawk
+          pkgs.gnugrep
+          pkgs.gnused
           pkgs.iproute2
           pkgs.openssh
           pkgs.tailscale
@@ -407,6 +417,9 @@ in
         ];
         text = ''
           known_hosts=${./known_hosts}
+          tools=$(echo ${sdk}/build-tools/*)
+          platform=${sdk}/platforms/android-36
+          icon_res=${icon-res}
         ''
         + builtins.readFile ../../scripts/phone/phone-ssh.sh
         + builtins.readFile ../../scripts/phone/phone-sync.sh;
@@ -471,7 +484,10 @@ in
       };
 
       systemd.user.services.phone-tether = {
-        Unit.Description = "Turn on USB tethering on the plugged-in phone";
+        Unit = {
+          Description = "Turn on USB tethering on the plugged-in phone";
+          Wants = [ "phone-sync.service" ];
+        };
         Service = {
           Type = "oneshot";
           ExecStart = "${tether}/bin/phone-tether";
@@ -479,7 +495,10 @@ in
       };
 
       systemd.user.services.phone-sync = {
-        Unit.Description = "Push the wallpaper and theme to the phone";
+        Unit = {
+          Description = "Push the wallpaper and theme to the phone";
+          After = [ "phone-tether.service" ];
+        };
         Service = {
           Type = "oneshot";
           ExecStart = "${sync}/bin/phone-sync";

@@ -46,8 +46,15 @@ Column {
                 width: Math.round(modelData.w * root.k) - 4
                 height: Math.round(modelData.h * root.k) - 4
                 color: Theme.bgAlt
-                border.width: modelData.focused ? 2 : 1
-                border.color: modelData.focused ? Theme.accent : Theme.border
+
+                Rectangle {
+                    visible: modelData.focused
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 2
+                    color: Theme.accent
+                }
 
                 Column {
                     anchors.centerIn: parent

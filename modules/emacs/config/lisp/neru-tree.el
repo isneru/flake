@@ -12,15 +12,26 @@
 (require 'dirvish-side)
 (require 'dirvish-subtree)
 (require 'dirvish-collapse)
-(require 'dirvish-icons)
 
-(setq dirvish-attributes '(nerd-icons subtree-state collapse file-time file-size)
-      dirvish-side-attributes '(nerd-icons subtree-state collapse file-size)
+(dirvish-define-attribute neru-state
+  "Lucide chevrons on folders and a dot on files."
+  :width 2
+  (let ((s (propertize (concat (neru-lucide (cond ((not (eq (car f-type) 'dir)) "dot")
+                                                  ((dirvish-subtree--expanded-p) "chevron-down")
+                                                  (t "chevron-right")))
+                               " ")
+                       'face 'dirvish-subtree-state))
+        (ov (make-overlay (1- f-beg) f-beg)))
+    (when hl-face
+      (add-face-text-property 0 (length s) hl-face t s))
+    (overlay-put ov 'after-string s)
+    `(ov . ,ov)))
+
+(setq dirvish-attributes '(neru-state collapse file-time file-size)
+      dirvish-side-attributes '(neru-state collapse file-size)
       dirvish-side-width 30
       dirvish-side-mode-line-format nil
       dirvish-side-header-line-format '(:left (project))
-      dirvish-subtree-state-style 'nerd
-      dirvish-subtree-always-show-state t
       dirvish-hide-details t
       dirvish-use-mode-line nil
       dirvish-reuse-session 'open)

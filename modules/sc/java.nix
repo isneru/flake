@@ -14,7 +14,7 @@
       home.packages = with pkgs; [
         # keep-sorted start
         gradle
-        jetbrains.idea
+        intellij-idea
         maven
         # keep-sorted end
       ];

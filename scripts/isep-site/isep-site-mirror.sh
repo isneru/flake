@@ -3,10 +3,7 @@ limit=26214400
 
 cd "$NOTES"
 served=()
-for d in */; do
-  d=${d%/}
-  if [[ -d $d/materials || $d == lab ]]; then served+=("$d"); fi
-done
+for d in */; do served+=("${d%/}"); done
 
 walk() { find -L "${served[@]}" \( -name '.*' -o -name node_modules \) -prune -o "$@"; }
 
@@ -30,6 +27,7 @@ get() {
   local url
   url=$(jq -rn --arg p "$1" '$p | split("/") | map(@uri) | join("/")')
   mkdir -p "$pages/_page/$1"
+  [[ -f $1/index.md && -n $1 ]] && url+=/
   curl -fsS --path-as-is -o "$pages/_page/$1/index.html" "http://127.0.0.1:$PORT/$url"
 }
 
@@ -46,6 +44,7 @@ cp -r --no-preserve=mode "$SITE"/. "$pages/_site/"
 cp -r --no-preserve=mode "$LIBS"/. "$pages/_site/lib/"
 cp -r --no-preserve=mode "$FONTS"/. "$pages/_site/fonts/"
 cp --no-preserve=mode "$THEME" "$pages/_site/theme.css"
+[[ -f ${THEME%/*}/favicon.svg ]] && cp --no-preserve=mode "${THEME%/*}/favicon.svg" "$pages/_site/favicon.svg"
 mkdir -p "$pages/_site/render"
 if [[ -d $RENDERED ]]; then
   find "$RENDERED" -maxdepth 1 -name '*.svg' -exec cp --no-preserve=mode -t "$pages/_site/render/" {} +

@@ -124,8 +124,6 @@ const val SHIFT = 14
 const val RADIUS = 26
 const val DESIGN = "design"
 const val HEADED = "headed"
-private const val STAGGER = 14L
-private const val CAP = 8
 private const val PICK = 7
 val SWATCHES = listOf("red", "green", "yellow", "blue", "magenta", "cyan")
 private val COLORS = listOf("bgDim", "bgAlt", "border", "fg", "fgDim", "fgMuted", "accent", "error", "success") + SWATCHES
@@ -139,6 +137,32 @@ fun mix(a: Int, b: Int, t: Float) = Color.rgb(
     (Color.green(a) + (Color.green(b) - Color.green(a)) * t).roundToInt(),
     (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).roundToInt(),
 )
+
+private fun render(layer: Drawable, inset: Int): IntArray {
+    val full = Bitmap.createBitmap(GRID, GRID, Bitmap.Config.ARGB_8888)
+    layer.setBounds(-inset, -inset, GRID + inset, GRID + inset)
+    layer.draw(Canvas(full))
+    return IntArray(GRID * GRID).also { full.getPixels(it, 0, GRID, 0, 0, GRID, GRID) }
+}
+
+private fun far(a: Int, b: Int) =
+    abs(Color.red(a) - Color.red(b)) + abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b)) > 96
+
+fun pixels(icon: Drawable): Bitmap {
+    val adaptive = icon as? AdaptiveIconDrawable
+    val layer = render(adaptive?.monochrome ?: adaptive?.foreground ?: icon, if (adaptive == null) 0 else GRID / 4)
+    val whole = layer.count { Color.alpha(it) > 127 } < layer.size * 0.03
+    val top = if (whole) render(icon, 0) else layer
+    val solid = BooleanArray(top.size) { Color.alpha(top[it]) > 127 }
+    var shape = solid
+    if (whole || adaptive?.monochrome == null) {
+        val under = adaptive?.background?.takeIf { !whole && solid.count { it } < top.size * 0.85 }?.let { render(it, GRID / 4) }
+        val common = top.filterIndexed { i, _ -> solid[i] }.groupingBy { it and 0xf0f0f0 }.eachCount().maxByOrNull { it.value }?.key ?: 0
+        val cut = BooleanArray(top.size) { solid[it] && far(top[it], under?.get(it) ?: common) }
+        if (cut.count { it } > top.size * 0.03) shape = cut
+    }
+    return Bitmap.createBitmap(IntArray(top.size) { if (shape[it]) Color.WHITE else Color.TRANSPARENT }, GRID, GRID, Bitmap.Config.ARGB_8888)
+}
 
 class ThemeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -482,7 +506,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         onBackInvokedDispatcher.registerOnBackInvokedCallback(
             OnBackInvokedDispatcher.PRIORITY_DEFAULT,
             object : OnBackAnimationCallback {
-                override fun onBackProgressed(event: BackEvent) = lean(event.progress)
+                override fun onBackProgressed(event: BackEvent) = lean(if (touchLocked) 0f else event.progress)
 
                 override fun onBackCancelled() = lean(0f, true)
 
@@ -509,7 +533,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         reload()
         serve()
         beam.listen()
-        if (stack.isEmpty()) rise(home, -1)
+        if (stack.isEmpty()) rise(home)
     }
 
     private fun reload() {
@@ -525,17 +549,11 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val turn = when (event.keyCode) {
-            KeyEvent.KEYCODE_VOLUME_UP -> "forward"
-            KeyEvent.KEYCODE_VOLUME_DOWN -> "back"
-            else -> null
-        }
-        if (turn == null || stack.lastOrNull()?.key != "remote") return super.dispatchKeyEvent(event)
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) remote(turn)
-        return true
+        return slideKey(event) || super.dispatchKeyEvent(event)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (touchBlocked()) return true
         gestures.onTouchEvent(event)
         return super.dispatchTouchEvent(event)
     }
@@ -646,22 +664,12 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         if (drawn == null) view.setBackgroundColor(color(key)) else drawn.setColor(color(key))
     }
 
-    private fun hair() = maxOf(1, dp(1) / 2)
-
-    private fun rim() = if (Color.luminance(color("card")) < 0.5f) Color.argb(0x14, 255, 255, 255) else Color.argb(0x14, 0, 0, 0)
-
     fun lift(drawn: GradientDrawable, base: Int) = drawn.apply {
         orientation = GradientDrawable.Orientation.TOP_BOTTOM
         colors = intArrayOf(mix(base, Color.WHITE, if (Color.luminance(base) < 0.5f) 0.03f else 0.5f), base)
-        setStroke(hair(), rim())
     }
 
-    fun edge(drawn: GradientDrawable, key: String?) =
-        if (oneui) {
-            if (key == null) drawn.setStroke(hair(), rim()) else drawn.setStroke(dp(2), color(key))
-        } else {
-            drawn.setStroke(dp(1), color(key ?: "border"))
-        }
+    fun unframe(drawn: GradientDrawable) = drawn.setStroke(0, Color.TRANSPARENT)
 
     fun tile(vararg children: View) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -672,13 +680,6 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
 
     fun group(vararg children: View) = tile(*children).apply {
         setPadding(dp(if (oneui) 18 else 14), dp(2), dp(if (oneui) 18 else 14), dp(2))
-        if (oneui) {
-            dividerDrawable = GradientDrawable().apply {
-                setColor(fill("border", 0x66))
-                setSize(0, maxOf(1, dp(1) / 2))
-            }
-            showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
-        }
     }
 
     private fun quick(badge: View, title: View, detail: View) =
@@ -804,12 +805,11 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         glide(view, MORPH).scaleX(1f).scaleY(1f).start()
     }
 
-    fun rise(group: ViewGroup, from: Int) {
+    fun rise(group: ViewGroup) {
         for (i in 0 until group.childCount) {
             val child = group.getChildAt(i)
             child.alpha = 0f
-            child.translationX = from * dp(SHIFT).toFloat()
-            glide(child).setStartDelay(minOf(i, CAP) * STAGGER).alpha(1f).translationX(0f).start()
+            glide(child).alpha(1f).start()
         }
     }
 
@@ -837,32 +837,6 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         setPadding(inset, inset, inset, inset)
         layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
         tag = size
-    }
-
-    private fun render(layer: Drawable, inset: Int): IntArray {
-        val full = Bitmap.createBitmap(GRID, GRID, Bitmap.Config.ARGB_8888)
-        layer.setBounds(-inset, -inset, GRID + inset, GRID + inset)
-        layer.draw(Canvas(full))
-        return IntArray(GRID * GRID).also { full.getPixels(it, 0, GRID, 0, 0, GRID, GRID) }
-    }
-
-    private fun far(a: Int, b: Int) =
-        abs(Color.red(a) - Color.red(b)) + abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b)) > 96
-
-    private fun pixels(icon: Drawable): Bitmap {
-        val adaptive = icon as? AdaptiveIconDrawable
-        val layer = render(adaptive?.monochrome ?: adaptive?.foreground ?: icon, if (adaptive == null) 0 else GRID / 4)
-        val whole = layer.count { Color.alpha(it) > 127 } < layer.size * 0.03
-        val top = if (whole) render(icon, 0) else layer
-        val solid = BooleanArray(top.size) { Color.alpha(top[it]) > 127 }
-        var shape = solid
-        if (whole || adaptive?.monochrome == null) {
-            val under = adaptive?.background?.takeIf { !whole && solid.count { it } < top.size * 0.85 }?.let { render(it, GRID / 4) }
-            val common = top.filterIndexed { i, _ -> solid[i] }.groupingBy { it and 0xf0f0f0 }.eachCount().maxByOrNull { it.value }?.key ?: 0
-            val cut = BooleanArray(top.size) { solid[it] && far(top[it], under?.get(it) ?: common) }
-            if (cut.count { it } > top.size * 0.03) shape = cut
-        }
-        return Bitmap.createBitmap(IntArray(top.size) { if (shape[it]) Color.WHITE else Color.TRANSPARENT }, GRID, GRID, Bitmap.Config.ARGB_8888)
     }
 
     private fun draw(box: ImageView, app: App) {
@@ -1004,7 +978,10 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             0.96f,
         ) { look(0) }
 
-        ripple = Ripple(this).apply { cell = 3 * resources.displayMetrics.density }
+        ripple = Ripple(this).apply {
+            cell = 2 * resources.displayMetrics.density
+            if (oneui) corner = dp(RADIUS - 2).toFloat()
+        }
         gate = line(13f, "fg").apply {
             maxWidth = resources.displayMetrics.widthPixels - dp(72)
         }
@@ -1042,6 +1019,11 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             Widget("deadlines", say("Deadlines"), "list-todo", 3, 6, todo, 2),
             Widget("remote", say("Remote"), "presentation", 4, 6, remoteTile()),
             Widget("media", say("Media"), "music", 4, 6, playing),
+            Widget("pc-media", say("PC media"), "music", 4, 6, pcMediaTile()),
+            Widget("pc-volume", say("PC volume"), "volume-2", 4, 6, volumeTile()),
+            Widget("slides", say("Slides"), "presentation", 4, 6, slidesTile(), 2),
+            Widget("pc-lock", say("Lock PC"), "lock", 3, 3, lockTile()),
+            Widget("touchpad", say("Touchpad"), "mouse", 3, 3, touchpadTile()),
             Widget("portal", say("Portal"), "radio", 3, 6, portal),
             Widget("pc", say("PC"), "monitor", 2, 3, pc),
             Widget("theme", say("Theme"), "palette", 2, 3, look),
@@ -1188,7 +1170,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         }
         screen.view.alpha = 0f
         glide(screen.view).alpha(1f).start()
-        if (screen.key != "week") rows(screen.view)?.let { rise(it, 1) }
+        if (screen.key != "week") rows(screen.view)?.let { rise(it) }
         glide(below, MORPH).scaleX(0.96f).scaleY(0.96f).alpha(0f).withEndAction { below.visibility = View.INVISIBLE }.start()
     }
 
@@ -1197,13 +1179,14 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         val below = stack.lastOrNull()?.view ?: home
         below.visibility = View.VISIBLE
         glide(below, MORPH).scaleX(1f).scaleY(1f).alpha(1f).start()
-        (if (below === home) home else rows(below))?.let { rise(it, -1) }
+        (if (below === home) home else rows(below))?.let { rise(it) }
         if (top.key == "week") requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        glide(top.view, EXIT).alpha(0f).translationX(top.view.translationX + dp(SHIFT)).withEndAction { root.removeView(top.view) }.start()
+        glide(top.view, EXIT).alpha(0f).withEndAction { root.removeView(top.view) }.start()
         if (stack.isEmpty()) refresh() else stack.last().update()
     }
 
     fun back() {
+        if (touchLocked) return
         when {
             sheet.visibility == View.VISIBLE -> hide()
             board.editing -> board.edit(false)
@@ -1339,7 +1322,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             }
         }
         ripple.fast = hot
-        edge(well.background as GradientDrawable, if (hot) "accent" else if (oneui) null else "border")
+        unframe(well.background as GradientDrawable)
         gate.text = cap(beam.line())
         gate.setTextColor(color(if (beam.phase == "failed") "error" else if (dead) "fgMuted" else "fg"))
         busy(gate, beam.phase == "waiting" || beam.phase == "looking")
@@ -1348,7 +1331,6 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         gate.visibility = if (boxed) View.GONE else View.VISIBLE
         card.visibility = if (boxed) View.VISIBLE else View.GONE
         if (!boxed) return
-        if (beam.bad) edge(well.background as GradientDrawable, "error")
         cardTitle.text = cap(beam.title())
         cardTitle.setTextColor(color(if (beam.bad) "error" else "fg"))
         val hero = beam.hero()
@@ -1357,10 +1339,9 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             heroNum.text = num
             heroUnit.text = unit
         }
-        val moving = beam.phase == "waiting" || beam.phase == "sending"
+        val moving = beam.phase == "sending"
         flow.visibility = if (moving) View.VISIBLE else View.GONE
-        if (moving) level(flow, if (beam.phase == "waiting") 1f else beam.fraction())
-        busy(flow, beam.phase == "waiting")
+        if (moving) level(flow, beam.fraction())
     }
 
     private fun portal() {
@@ -1429,7 +1410,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             setPadding(dp(8), dp(4), dp(8), dp(4))
             background = GradientDrawable().apply {
                 setColor(color("bgDim"))
-                setStroke(dp(1), color("accent"))
+                setStroke(dp(1), color("border"))
             }
             alpha = 0f
         }
@@ -2046,7 +2027,6 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         options.removeAllViews()
         options.addView(title)
         options.addView(scroll(rows).below(20), MATCH_PARENT, WRAP_CONTENT)
-        options.translationX = 0f
         options.translationY = 0f
         options.scaleX = 1f
         options.scaleY = 1f
@@ -2058,7 +2038,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             options.translationY = dp(48).toFloat()
             glide(options, MORPH).translationY(0f).start()
         }
-        rise(rows, -1)
+        rise(rows)
     }
 
     private fun hide(animate: Boolean = true) {
@@ -2069,7 +2049,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             return
         }
         glide(sheet, EXIT).alpha(0f).withEndAction { sheet.visibility = View.GONE }.start()
-        if (oneui) glide(options, EXIT).translationY(options.translationY + dp(48)).start() else glide(options, EXIT).translationX(options.translationX + dp(SHIFT)).start()
+        if (oneui) glide(options, EXIT).translationY(options.translationY + dp(48)).start()
     }
 
     private fun switch(theme: String) {
@@ -2148,7 +2128,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             object : ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw(): Boolean {
                     grid.viewTreeObserver.removeOnPreDrawListener(this)
-                    rise(grid, -1)
+                    rise(grid)
                     return true
                 }
             },

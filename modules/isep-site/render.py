@@ -17,8 +17,25 @@ THEME = Path(os.environ["THEME"])
 COMMANDS = {
     "plantuml": [os.environ["PLANTUML"], "-pipe", "-tsvg", "-charset", "UTF-8"],
     "dot": [os.environ["DOT"], "-Tsvg"],
+    "typst": [
+        os.environ["TYPST"],
+        "compile",
+        "--root",
+        "/var/empty",
+        "--format",
+        "svg",
+        "-",
+        "-",
+    ],
 }
-KINDS = {"plantuml": "plantuml", "puml": "plantuml", "dot": "dot", "graphviz": "dot"}
+KINDS = {
+    "plantuml": "plantuml",
+    "puml": "plantuml",
+    "dot": "dot",
+    "graphviz": "dot",
+    "typst": "typst",
+}
+INKS = ["fg", "muted", "accent", "red", "green", "yellow", "blue", "magenta", "cyan"]
 SKIP = {"node_modules", "archive"}
 FENCE = re.compile(r"(`{3,}|~{3,})\s*([\w-]*)")
 
@@ -81,6 +98,14 @@ def themed(kind, source, theme):
         c.get("muted", "#888888"),
     )
     raise_, line = c.get("raise", "#333333"), c.get("line", "#555555")
+    if kind == "typst":
+        inks = "".join(f'#let {k} = rgb("{c[k]}")\n' for k in INKS if k in c)
+        return (
+            "#set page(width: auto, height: auto, margin: 2pt, fill: none)\n"
+            f'#set text(fill: rgb("{fg}"), font: "{font}", size: 11.25pt)\n'
+            + inks
+            + source
+        )
     if kind == "dot":
         head = (
             f'bgcolor="transparent"; fontname="{font}"; fontcolor="{fg}"; '

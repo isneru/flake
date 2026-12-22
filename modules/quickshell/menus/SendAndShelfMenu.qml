@@ -124,14 +124,14 @@ Scope {
         LocalSend.sendTo(peer);
         if (both)
             LocalSend.sendTo(peer);
-        BareState.showOsd("lsdone", { label: "Sending to " + peer.alias, sub: what + ", waiting for them to accept" });
+        BareState.showOsd("lsdone", { label: "sending to " + peer.alias, sub: what + ", waiting for them to accept" });
         return "sending to " + peer.alias;
     }
 
     function sendRows() {
         const state = root.sendState();
         if (state === "down")
-            return PaletteSources.info("The LocalSend daemon is not running.");
+            return PaletteSources.info("LocalSend is not running");
         const list = [];
         if (state)
             list.push({ key: "to", label: "send to a device", menu: "peers", title: "device" });
@@ -154,7 +154,7 @@ Scope {
     function browseRows(lv) {
         const entries = root.dirs[lv.dir];
         if (!entries)
-            return PaletteSources.info("Reading the folder.");
+            return PaletteSources.info("reading the folder");
         const up = lv.dir === "/" ? [] : [{ key: "..", label: "../", menu: "browse", title: root.tilde(root.parent(lv.dir)), args: { dir: root.parent(lv.dir), purpose: lv.purpose, home: lv.home } }];
         return up.concat(entries.map(e => e.dir
             ? { key: e.name, label: e.name + "/", menu: "browse", title: root.tilde(lv.dir + "/" + e.name), args: { dir: (lv.dir === "/" ? "" : lv.dir) + "/" + e.name, purpose: lv.purpose, home: lv.home } }

@@ -87,7 +87,7 @@ Singleton {
         if (r.error)
             BareState.showOsd("msg", { label: "Music", sub: r.error, color: Theme.error });
         else if (verb)
-            BareState.showOsd("msg", { label: "Music", sub: verb + " " + Menu.name(r.title ?? "") });
+            BareState.showOsd("msg", { label: "music", sub: verb + " " + Menu.name(r.title ?? "") });
     }
 
     function play(it) {

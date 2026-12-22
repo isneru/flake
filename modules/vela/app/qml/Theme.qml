@@ -18,7 +18,8 @@ QtObject {
     readonly property color bg: colors.bg ?? "#11121a"
     readonly property color bgDim: colors.bgDim ?? "#0d0e14"
     readonly property color bgAlt: colors.bgAlt ?? "#1a1b26"
-    readonly property color border: colors.border ?? "#2a2b3a"
+    readonly property color edge: colors.border ?? "#2a2b3a"
+    readonly property color border: Qt.tint(bg, Qt.rgba(edge.r, edge.g, edge.b, 0.5))
     readonly property color fg: colors.fg ?? "#c8ccd8"
     readonly property color fgDim: colors.fgDim ?? "#8a8fa0"
     readonly property color fgMuted: colors.fgMuted ?? "#5a5f70"
@@ -51,6 +52,8 @@ QtObject {
     }
 
     function groupColor(name) {
+        if (name === "claude")
+            return accent;
         let h = 0;
         for (let i = 0; i < name.length; i++)
             h = (h * 31 + name.charCodeAt(i)) >>> 0;

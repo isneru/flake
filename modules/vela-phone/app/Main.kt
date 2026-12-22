@@ -20,6 +20,7 @@ import android.os.Message
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -50,6 +51,11 @@ import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import org.json.JSONArray
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Date
 
 private const val SEARCH = "https://www.google.com/search?q="
 private const val FILES = 1
@@ -120,6 +126,7 @@ class Main : Activity(), Host {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         if (ready) handle(intent)
     }
 
@@ -651,6 +658,7 @@ class Main : Activity(), Host {
         list.addView(nav)
         item("New tab") { open("", fresh = true) }
         item("All tabs", "${tabs.size} open") { showOverview() }
+        item("History") { showHistory() }
         if (address.isNotEmpty()) {
             item("Find in page") { find() }
             item("Send to PC") { toPc(address) }
@@ -1046,6 +1054,152 @@ class Main : Activity(), Host {
         look.rise(panel)
         val index = tabs.indexOf(current)
         list.post { list.getChildAt(index + 1)?.let { scroll.scrollTo(0, maxOf(0, it.top - look.dp(120))) } }
+    }
+
+    private fun showHistory() {
+        closeEditor()
+        closeFind()
+        overview?.let(root::removeView)
+        val zone = ZoneId.systemDefault()
+        val clock = DateFormat.getTimeFormat(this)
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val search = EditText(this).apply {
+            background = look.round(look.card, 26)
+            textSize = 16f
+            typeface = look.face
+            setTextColor(look.color("fg"))
+            setHintTextColor(look.color("fgMuted"))
+            hint = "Search history"
+            setSingleLine()
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            minHeight = look.dp(52)
+            setPadding(look.dp(20), 0, look.dp(20), 0)
+            textCursorDrawable = GradientDrawable().apply {
+                setColor(look.color("accent"))
+                setSize(look.dp(2), 0)
+            }
+            setOnEditorActionListener { view, _, _ ->
+                getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+                true
+            }
+        }
+        fun day(date: LocalDate): String {
+            val today = LocalDate.now(zone)
+            return when {
+                date == today -> "Today"
+                date == today.minusDays(1) -> "Yesterday"
+                date.year == today.year -> date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM"))
+                else -> date.format(DateTimeFormatter.ofPattern("d MMMM yyyy"))
+            }
+        }
+        fun fill() {
+            rows.removeAllViews()
+            val visits = store.history(search.text.toString())
+            if (visits.isEmpty()) {
+                rows.addView(look.text(14f, "fgMuted", if (search.text.isBlank()) "No history yet." else "Nothing found.").apply {
+                    setPadding(look.dp(18), look.dp(24), look.dp(18), 0)
+                })
+                return
+            }
+            var date: LocalDate? = null
+            var group = LinearLayout(this)
+            for (visit in visits) {
+                val at = Instant.ofEpochSecond(visit.atime).atZone(zone).toLocalDate()
+                if (at != date) {
+                    date = at
+                    rows.addView(look.text(14f, "fgMuted", day(at)).apply {
+                        typeface = look.heavy
+                        setPadding(look.dp(18), look.dp(24), 0, look.dp(10))
+                    })
+                    group = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = look.round(look.card, 20)
+                        setPadding(0, look.dp(4), 0, look.dp(4))
+                    }
+                    rows.addView(group)
+                }
+                val address = visit.url.replace(Regex("^https?://(www\\.)?"), "").trimEnd('/')
+                group.addView(look.row(visit.title.ifEmpty { address }, clock.format(Date(visit.atime * 1000)) + "  " + address) {
+                    closeOverview()
+                    go(visit.url)
+                }.apply {
+                    setOnLongClickListener {
+                        AlertDialog.Builder(this@Main)
+                            .setTitle("Remove “${visit.title.ifEmpty { address }}” from history?")
+                            .setPositiveButton("Remove") { _, _ ->
+                                store.forget(visit.url)
+                                fill()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                        true
+                    }
+                })
+            }
+        }
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun afterTextChanged(s: Editable?) = fill()
+        })
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(look.dp(4), 0, look.dp(4), 0)
+            addView(look.icon("arrow-left") { closeOverview() })
+            addView(View(this@Main), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(look.press(look.text(15f, "fg", "Clear").apply {
+                typeface = look.heavy
+                gravity = Gravity.CENTER
+                minHeight = look.dp(40)
+                setPadding(look.dp(16), 0, look.dp(16), 0)
+                background = look.round(look.color("bgAlt"))
+            }, 0.92f) {
+                val now = System.currentTimeMillis() / 1000
+                val ranges = listOf(
+                    "Last hour" to now - 3600,
+                    "Today" to LocalDate.now(zone).atStartOfDay(zone).toEpochSecond(),
+                    "Everything" to 0L,
+                )
+                var picked = 0
+                AlertDialog.Builder(this@Main)
+                    .setTitle("Clear history on this phone")
+                    .setSingleChoiceItems(ranges.map { it.first }.toTypedArray(), picked) { _, which -> picked = which }
+                    .setPositiveButton("Clear") { _, _ ->
+                        store.clear(ranges[picked].second)
+                        fill()
+                        toast("History cleared")
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            })
+        }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(look.dp(12), 0, look.dp(12), look.dp(24))
+            addView(look.text(30f, "fg", "History").apply {
+                typeface = look.heavy
+                setPadding(look.dp(8), look.dp(12), look.dp(8), look.dp(16))
+            })
+            addView(search)
+            addView(rows)
+        }
+        fill()
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+            addView(list)
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(look.color("bgDim"))
+            isClickable = true
+            setPadding(0, insetTop, 0, insetBottom)
+            addView(header, LinearLayout.LayoutParams(MATCH_PARENT, look.dp(52)))
+            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        }
+        root.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        overview = panel
+        look.rise(panel)
     }
 
     private fun closeOverview() {

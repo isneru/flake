@@ -42,7 +42,7 @@ local function open(vsplit)
 	end
 end
 
-local diagrams = { "mmd", "mermaid", "puml", "plantuml", "pu", "uml", "iuml", "wsd" }
+local diagrams = { "mmd", "mermaid", "puml", "plantuml", "pu", "uml", "iuml", "wsd", "typ" }
 
 local images = {
 	"apng",

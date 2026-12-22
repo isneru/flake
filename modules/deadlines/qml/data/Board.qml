@@ -64,8 +64,8 @@ Singleton {
     }
 
     function byKind(): var {
-        return [["deadline", "Deliverables"], ["presentation", "Presentations"], ["test", "Tests"], ["exam", "Exams"]]
-            .map(([k, title]) => ({ key: k, title: title, deadlines: root.open.filter(d => (d.kind || "deadline") === k) }))
+        return [["delivery", "Deliveries"], ["presentation", "Presentations"], ["test", "Tests"], ["exam", "Exams"]]
+            .map(([k, title]) => ({ key: k, title: title, deadlines: root.open.filter(d => (d.kind || "delivery") === k) }))
             .filter(l => l.deadlines.length > 0);
     }
 
@@ -120,10 +120,10 @@ Singleton {
             return {
                 due: d.due,
                 stamp: Qt.formatDateTime(due, "dd/MM HH:mm") + (talk && d.end > d.due ? "-" + Qt.formatTime(new Date(d.end), "HH:mm") : ""),
-                note: talk ? " " + d.kind + (d.room ? ", " + d.room : "") : "",
+                note: talk && d.room ? " " + d.room : "",
                 days: String(Math.round((day - today) / root.day)),
                 code: c.code.toUpperCase(),
-                title: d.title,
+                title: d.label,
                 weekday: weekdays[due.getDay()],
                 group: due < monday ? 0 : due < after ? 1 : 2
             };
@@ -154,7 +154,7 @@ Singleton {
     }
 
     function inClass(d): bool {
-        return !!d.kind && d.kind !== "deadline";
+        return !!d.kind && d.kind !== "delivery";
     }
 
     function label(d): string {
@@ -221,7 +221,7 @@ Singleton {
 
     function add(course: string, title: string, due: string, kind: string, work: string): void {
         root.adding = false;
-        Quickshell.execDetached(["system-manager", "deadline", "add", course, title, due].concat(kind !== "deadline" ? [kind, work] : []));
+        Quickshell.execDetached(["system-manager", "deadline", "add", course, title, due].concat(kind !== "delivery" ? [kind, work] : [kind]));
     }
 
     function run(argv): void {
@@ -253,6 +253,13 @@ Singleton {
         onTriggered: root.now = Date.now()
     }
 
+    Connections {
+        target: Theme
+        function onFgChanged(): void {
+            root.reload();
+        }
+    }
+
     Timer {
         id: settle
         interval: 250
@@ -276,7 +283,7 @@ Singleton {
         }
         onExited: code => {
             if (code !== 0)
-                root.error = "board list failed";
+                root.error = "could not list the deadlines";
             if (lister.again) {
                 lister.again = false;
                 lister.running = true;

@@ -31,6 +31,7 @@
       (with-selected-window win
         (json-encode
          `((server . ,(expand-file-name server-name server-socket-dir))
+           (mode . ,(if (fboundp 'neru-helix-label) (neru-helix-label) ""))
            (file . ,(if buffer-file-name (file-name-nondirectory buffer-file-name) ""))
            (branch . ,(or (neru-ml-branch) ""))
            (diagnostics . ,(if (bound-and-true-p flymake-mode)
@@ -119,7 +120,8 @@
   (pcase what
     ('diagnostics (neru-bar-in-window
                    (if (eq button 'right) #'flymake-goto-prev-error #'flymake-goto-next-error)))
-    ('position (neru-bar-in-window (lambda () (call-interactively #'goto-line)))))
+    ('position (neru-bar-in-window (lambda () (call-interactively #'goto-line))))
+    ('mode (neru-bar-in-window (lambda () (when (eq (bound-and-true-p hel-state) 'insert) (hel-normal-state))))))
   nil)
 
 (defun neru-bar-setup ()

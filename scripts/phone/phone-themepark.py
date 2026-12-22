@@ -4,10 +4,9 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import zipfile
 from pathlib import Path
-
-import tomllib
 
 ROOT = "/data/local/tmp/themepark"
 PKG = "com.samsung.android.themedesigner"

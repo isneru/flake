@@ -4,8 +4,7 @@ import "root:/store"
 
 Text {
     font.family: Style.family
-    font.pixelSize: Style.small
-    font.weight: Font.Medium
-    font.letterSpacing: 0.55
-    color: Style.muted
+    font.pixelSize: Style.body
+    font.weight: Font.DemiBold
+    color: Style.dim
 }

@@ -17,8 +17,24 @@ Item {
     }
 
     function submit(): void {
-        Chats.send(input.text);
+        if (Chats.editing)
+            Chats.commitEdit(input.text);
+        else
+            Chats.send(input.text);
         input.text = "";
+    }
+
+    function openFind(): void {
+        if (!Chats.chat)
+            return;
+        finding.open = true;
+        findField.forceActiveFocus();
+        findField.selectAll();
+    }
+
+    function toEnd(): void {
+        view.stick = true;
+        view.positionViewAtEnd();
     }
 
     readonly property bool linked: Chats.state !== "logged-out" && (Chats.state !== "" || Chats.chats.length > 0)
@@ -60,6 +76,37 @@ Item {
         function onJidChanged(): void {
             view.stick = true;
             input.text = "";
+            finding.open = false;
+        }
+        function onDividerChanged(): void {
+            if (!Chats.divider)
+                return;
+            view.stick = false;
+            Qt.callLater(() => {
+                const i = Chats.indexOf(Chats.divider);
+                if (i >= 0)
+                    view.positionViewAtIndex(i, ListView.Beginning);
+            });
+        }
+        function onSeek(key: string): void {
+            const i = Chats.indexOf(key);
+            if (i < 0)
+                return;
+            view.stick = false;
+            view.positionViewAtIndex(i, ListView.Center);
+        }
+        function onEditingChanged(): void {
+            if (Chats.editing) {
+                input.text = Chats.editing.text;
+                input.cursorPosition = input.length;
+                input.forceActiveFocus();
+            }
+        }
+        function onDoomedChanged(): void {
+            if (Chats.doomed)
+                confirm.forceActiveFocus();
+            else if (confirm.activeFocus)
+                root.leave();
         }
         function onSent(): void {
             view.stick = true;
@@ -92,7 +139,7 @@ Item {
             spacing: 14
 
             Empty {
-                glyph: root.linked ? "forum" : "link_off"
+                glyph: root.linked ? "messages-square" : "unlink"
                 title: !Chats.ready ? "" : root.linked ? "No chats yet" : "Not linked"
                 detail: root.linked ? "" : "Link this computer as a WhatsApp device"
             }
@@ -103,7 +150,7 @@ Item {
                 width: linkLabel.implicitWidth + 24
                 height: 30
                 radius: Style.r(8)
-                color: linkHover.hovered ? Theme.accent : Style.surfaceActive
+                color: linkHover.hovered ? Theme.accent : Style.picked
 
                 HoverHandler {
                     id: linkHover
@@ -142,18 +189,20 @@ Item {
 
             IconButton {
                 visible: !Chats.sidebar
-                glyph: "left_panel_open"
+                glyph: "panel-left-open"
                 onActivated: Chats.sidebar = true
             }
 
-            Icon {
-                text: Chats.chat && Chats.chat.group ? "group" : "person"
-                size: 20
-                color: Style.dim
+            Avatar {
+                size: 40
+                name: Chats.chat ? Chats.chat.name : ""
+                source: Chats.chat ? Chats.chat.avatar ?? "" : ""
+                group: !!Chats.chat && Chats.chat.group
             }
 
             Column {
                 Layout.fillWidth: true
+                spacing: 1
 
                 Text {
                     width: parent.width
@@ -166,23 +215,32 @@ Item {
                 }
 
                 Text {
-                    text: !Chats.chat ? "" : Chats.chat.group ? "group" : `+${Chats.jid.split("@")[0]}`
+                    width: parent.width
+                    text: Chats.seenLine(Chats.chat)
+                    elide: Text.ElideRight
                     font.family: Style.family
                     font.pixelSize: Style.small
-                    color: Style.muted
+                    font.italic: !!Chats.chat && !!Chats.chat.typing
+                    color: Chats.chat && (Chats.chat.typing || Chats.chat.online) ? Theme.accent : Style.muted
                 }
             }
 
             Icon {
                 visible: !!Chats.chat && Chats.chat.muted
-                text: "notifications_off"
+                text: "bell-off"
                 size: 16
                 color: Style.muted
             }
 
             IconButton {
-                glyph: "folder_open"
-                onActivated: Quickshell.execDetached(["xdg-open", `${Quickshell.env("HOME")}/.local/share/whatsapp/media/${Chats.jid.split("@")[0]}`])
+                glyph: "search"
+                active: finding.open
+                onActivated: finding.open ? (finding.open = false, Chats.find = "") : root.openFind()
+            }
+
+            IconButton {
+                glyph: "folder-open"
+                onActivated: Quickshell.execDetached(["sh", "-c", 'mkdir -p "$1" && xdg-open "$1"', "sh", `${Quickshell.env("XDG_RUNTIME_DIR")}/whatsapp-media/${Chats.jid.split("@")[0]}`])
             }
         }
 
@@ -192,11 +250,105 @@ Item {
             color: Theme.border
         }
 
+        Rectangle {
+            id: finding
+
+            property bool open: false
+
+            visible: finding.open
+            Layout.fillWidth: true
+            Layout.preferredHeight: 38
+            color: Theme.bgDim
+
+            onOpenChanged: if (!finding.open)
+                Chats.find = ""
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 18
+                anchors.rightMargin: 10
+                spacing: 8
+
+                Icon {
+                    text: "search"
+                    size: 16
+                    color: findField.activeFocus ? Theme.accent : Style.muted
+                }
+
+                TextInput {
+                    id: findField
+                    Layout.fillWidth: true
+                    text: Chats.find
+                    onTextChanged: Chats.find = text
+                    font.family: Style.family
+                    font.pixelSize: Style.body
+                    color: Style.text
+                    selectionColor: Theme.accent
+                    selectedTextColor: Style.onAccent
+                    clip: true
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_Escape) {
+                            finding.open = false;
+                            root.leave();
+                        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                            if (event.modifiers & Qt.ShiftModifier)
+                                Chats.step(-1);
+                            else
+                                root.leave();
+                        } else if (event.key === Qt.Key_Up || (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier))) {
+                            Chats.step(1);
+                        } else if (event.key === Qt.Key_Down || (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier))) {
+                            Chats.step(-1);
+                        } else {
+                            return;
+                        }
+                        event.accepted = true;
+                    }
+
+                    Text {
+                        anchors.fill: parent
+                        visible: !findField.text
+                        text: "Find in chat"
+                        font: findField.font
+                        color: Style.faint
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+
+                Text {
+                    visible: !!Chats.find
+                    text: Chats.hits.length ? `${Chats.hit + 1} of ${Chats.hits.length}` : "no matches"
+                    font.family: Style.family
+                    font.pixelSize: Style.small
+                    color: Chats.hits.length ? Style.muted : Theme.warning
+                }
+
+                IconButton {
+                    glyph: "chevron-up"
+                    onActivated: Chats.step(1)
+                }
+
+                IconButton {
+                    glyph: "chevron-down"
+                    onActivated: Chats.step(-1)
+                }
+
+                IconButton {
+                    glyph: "x"
+                    onActivated: {
+                        finding.open = false;
+                        root.leave();
+                    }
+                }
+            }
+        }
+
         ListView {
             id: view
 
             property bool stick: true
             property real lastY: 0
+            property int seenCount: 0
 
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -207,6 +359,7 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             model: Chats.thread
             cacheBuffer: 1200
+            reuseItems: true
 
             delegate: Bubble {}
 
@@ -222,30 +375,74 @@ Item {
                     view.stick = true;
                 view.lastY = view.contentY;
             }
+            onStickChanged: view.seenCount = view.count
+
+            Rectangle {
+                id: jump
+
+                readonly property int fresh: Math.max(0, view.count - view.seenCount)
+
+                visible: !view.stick && view.contentHeight > view.height
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: 16
+                width: jumpRow.implicitWidth + 16
+                height: 34
+                color: jumpHover.hovered ? Theme.accent : jump.fresh ? Theme.alpha(Theme.accent, 0.25) : Theme.bgAlt
+                border.width: 1
+                border.color: Theme.edge
+
+                HoverHandler {
+                    id: jumpHover
+                    cursorShape: Qt.PointingHandCursor
+                }
+
+                TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
+                    onTapped: root.toEnd()
+                }
+
+                Row {
+                    id: jumpRow
+                    anchors.centerIn: parent
+                    spacing: 6
+
+                    Text {
+                        visible: jump.fresh > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: jump.fresh === 1 ? "1 new" : `${jump.fresh} new`
+                        font.family: Style.family
+                        font.pixelSize: Style.small
+                        font.weight: Font.DemiBold
+                        color: jumpHover.hovered ? Style.onAccent : Theme.accent
+                    }
+
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "chevrons-down"
+                        size: 18
+                        color: jumpHover.hovered ? Style.onAccent : Style.text
+                    }
+                }
+            }
             onCountChanged: Qt.callLater(view.pin)
             onContentHeightChanged: Qt.callLater(view.pin)
         }
 
         Text {
-            visible: !!Chats.error
+            visible: !!Chats.error || !!Chats.notice
             Layout.fillWidth: true
             Layout.leftMargin: 18
             Layout.rightMargin: 18
-            text: Chats.error
+            text: Chats.notice || Chats.error
             elide: Text.ElideRight
             font.family: Style.family
             font.pixelSize: Style.small
-            color: Theme.error
+            color: Chats.notice ? Theme.accent : Theme.error
         }
 
         Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            color: Theme.border
-        }
-
-        Rectangle {
-            visible: !!Chats.reply
+            visible: !!Chats.editing
             Layout.fillWidth: true
             Layout.preferredHeight: 40
             color: Theme.bgDim
@@ -253,7 +450,7 @@ Item {
             Rectangle {
                 width: 2
                 height: parent.height
-                color: Theme.accent
+                color: Theme.warning
             }
 
             RowLayout {
@@ -263,27 +460,25 @@ Item {
                 spacing: 8
 
                 Icon {
-                    text: "reply"
+                    text: "pencil"
                     size: 16
-                    color: Theme.accent
+                    color: Theme.warning
                 }
 
                 Column {
                     Layout.fillWidth: true
 
                     Text {
-                        width: parent.width
-                        text: Chats.reply ? `Replying to ${Chats.reply.who}` : ""
-                        elide: Text.ElideRight
+                        text: "Editing"
                         font.family: Style.family
                         font.pixelSize: Style.tiny
                         font.weight: Font.DemiBold
-                        color: Theme.accent
+                        color: Theme.warning
                     }
 
                     Text {
                         width: parent.width
-                        text: Chats.reply ? Chats.reply.text.replace(/\s+/g, " ") : ""
+                        text: Chats.editing ? Chats.editing.text.replace(/\s+/g, " ") : ""
                         elide: Text.ElideRight
                         font.family: Style.family
                         font.pixelSize: Style.small
@@ -292,8 +487,69 @@ Item {
                 }
 
                 IconButton {
-                    glyph: "close"
-                    onActivated: Chats.reply = null
+                    glyph: "x"
+                    onActivated: {
+                        Chats.editing = null;
+                        input.text = "";
+                    }
+                }
+            }
+        }
+
+        Item {
+            visible: !!Chats.reply
+            Layout.fillWidth: true
+            Layout.preferredHeight: replyRow.implicitHeight + 6
+
+            Rectangle {
+                id: replyCard
+
+                readonly property color tint: Style.tint(Chats.reply ? Chats.reply.who : "")
+
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                anchors.topMargin: 6
+                radius: Style.r(14)
+                color: Style.surface
+
+                RowLayout {
+                    id: replyRow
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 6
+                    spacing: 8
+
+                    Column {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 7
+                        Layout.bottomMargin: 7
+                        spacing: 1
+
+                        Text {
+                            width: parent.width
+                            text: Chats.reply ? Chats.reply.who : ""
+                            elide: Text.ElideRight
+                            font.family: Style.family
+                            font.pixelSize: Style.tiny
+                            font.weight: Font.DemiBold
+                            color: replyCard.tint
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: Chats.reply ? Chats.reply.text.replace(/\s+/g, " ") : ""
+                            elide: Text.ElideRight
+                            font.family: Style.family
+                            font.pixelSize: Style.small
+                            color: Style.dim
+                        }
+                    }
+
+                    IconButton {
+                        glyph: "x"
+                        onActivated: Chats.reply = null
+                    }
                 }
             }
         }
@@ -319,7 +575,8 @@ Item {
 
                 width: tags.width
                 height: 32
-                color: tagRow.chosen ? Theme.accent : tagHover.hovered ? Style.surfaceHover : Theme.bgDim
+                radius: Style.r(9)
+                color: tagRow.chosen ? Theme.accent : tagHover.hovered ? Theme.bgAlt : Theme.bgDim
 
                 HoverHandler {
                     id: tagHover
@@ -361,83 +618,279 @@ Item {
         }
 
         Rectangle {
+            id: composer
+
+            readonly property bool ready: input.text.trim().length > 0
+
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(input.contentHeight, 120) + 24
-            color: input.activeFocus ? Theme.bg : Theme.bgDim
+            Layout.preferredHeight: Math.min(input.contentHeight, 120) + 38
+            color: Style.clear
 
-            IconButton {
-                anchors.left: parent.left
-                anchors.leftMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                glyph: "attach_file"
-                onActivated: Chats.pick()
-            }
-
-            Flickable {
-                id: scroller
+            Rectangle {
                 anchors.fill: parent
-                anchors.leftMargin: 46
-                anchors.rightMargin: 18
-                anchors.topMargin: 12
-                anchors.bottomMargin: 12
-                contentHeight: input.contentHeight
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
+                anchors.margins: 10
+                anchors.topMargin: 4
+                radius: Style.r(14)
+                color: input.activeFocus ? Style.picked : Style.well
 
-                TextEdit {
-                    id: input
-                    width: scroller.width
-                    wrapMode: TextEdit.Wrap
-                    font.family: Style.family
-                    font.pixelSize: Style.row
-                    color: Style.text
-                    selectionColor: Theme.accent
-                    selectedTextColor: Style.onAccent
-                    onCursorRectangleChanged: {
-                        if (cursorRectangle.y < scroller.contentY)
-                            scroller.contentY = cursorRectangle.y;
-                        else if (cursorRectangle.y + cursorRectangle.height > scroller.contentY + scroller.height)
-                            scroller.contentY = cursorRectangle.y + cursorRectangle.height - scroller.height;
+                IconButton {
+                    id: attach
+                    anchors.left: parent.left
+                    anchors.leftMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: "paperclip"
+                    onActivated: Chats.pick()
+                }
+
+                Rectangle {
+                    id: send
+                    anchors.right: parent.right
+                    anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 34
+                    height: 34
+                    radius: Style.r(10)
+                    color: composer.ready ? (sendHover.hovered ? Theme.alpha(Theme.accent, 0.8) : Theme.accent) : Style.clear
+
+                    HoverHandler {
+                        id: sendHover
+                        cursorShape: composer.ready ? Qt.PointingHandCursor : Qt.ArrowCursor
                     }
 
-                    Keys.onPressed: event => {
-                        if (root.tagging) {
-                            const n = root.matches.length;
-                            event.accepted = true;
-                            if (event.key === Qt.Key_Down || (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)))
-                                root.choice = (root.choice + 1) % n;
-                            else if (event.key === Qt.Key_Up || (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)))
-                                root.choice = (root.choice - 1 + n) % n;
-                            else if (event.key === Qt.Key_Tab || ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)))
-                                root.tag(root.matches[root.choice]);
-                            else if (event.key === Qt.Key_Escape)
-                                root.dismissed = root.token.start;
-                            else
-                                event.accepted = false;
-                            if (event.accepted)
-                                return;
-                        }
-                        if (event.key === Qt.Key_Escape) {
-                            root.leave();
-                            event.accepted = true;
-                        } else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
-                            Chats.paste();
-                            event.accepted = true;
-                        } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
-                            root.submit();
-                            event.accepted = true;
-                        }
+                    TapHandler {
+                        gesturePolicy: TapHandler.ReleaseWithinBounds
+                        onTapped: if (composer.ready)
+                            root.submit()
                     }
 
-                    Text {
-                        anchors.fill: parent
-                        visible: !input.text
-                        text: input.activeFocus ? "Message - Enter to send, Shift+Enter for a new line" : "i to write, o to attach a file, r to reply"
-                        font: input.font
-                        color: Style.faint
+                    Icon {
+                        anchors.centerIn: parent
+                        text: Chats.editing ? "check" : "send"
+                        size: 18
+                        color: composer.ready ? Style.onAccent : Style.faint
+                    }
+                }
+
+                Flickable {
+                    id: scroller
+                    anchors.fill: parent
+                    anchors.leftMargin: 46
+                    anchors.rightMargin: 50
+                    anchors.topMargin: 12
+                    anchors.bottomMargin: 12
+                    contentHeight: input.contentHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    TextEdit {
+                        id: input
+                        width: scroller.width
+                        wrapMode: TextEdit.Wrap
+                        font.family: Style.family
+                        font.pixelSize: Style.row
+                        color: Style.text
+                        selectionColor: Theme.accent
+                        selectedTextColor: Style.onAccent
+                        onCursorRectangleChanged: {
+                            if (cursorRectangle.y < scroller.contentY)
+                                scroller.contentY = cursorRectangle.y;
+                            else if (cursorRectangle.y + cursorRectangle.height > scroller.contentY + scroller.height)
+                                scroller.contentY = cursorRectangle.y + cursorRectangle.height - scroller.height;
+                        }
+                        onTextChanged: if (activeFocus && text && !Chats.editing)
+                            Chats.typing(true)
+
+                        Keys.onPressed: event => {
+                            if (root.tagging) {
+                                const n = root.matches.length;
+                                event.accepted = true;
+                                if (event.key === Qt.Key_Down || (event.key === Qt.Key_N && (event.modifiers & Qt.ControlModifier)))
+                                    root.choice = (root.choice + 1) % n;
+                                else if (event.key === Qt.Key_Up || (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)))
+                                    root.choice = (root.choice - 1 + n) % n;
+                                else if (event.key === Qt.Key_Tab || ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)))
+                                    root.tag(root.matches[root.choice]);
+                                else if (event.key === Qt.Key_Escape)
+                                    root.dismissed = root.token.start;
+                                else
+                                    event.accepted = false;
+                                if (event.accepted)
+                                    return;
+                            }
+                            if (event.key === Qt.Key_Escape) {
+                                if (Chats.editing) {
+                                    Chats.editing = null;
+                                    input.text = "";
+                                }
+                                root.leave();
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_Up && !input.text) {
+                                const last = Chats.lastEditable();
+                                if (last)
+                                    Chats.edit(last);
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
+                                Chats.paste();
+                                event.accepted = true;
+                            } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
+                                root.submit();
+                                event.accepted = true;
+                            }
+                        }
+
+                        Text {
+                            anchors.fill: parent
+                            visible: !input.text
+                            text: "Message"
+                            elide: Text.ElideRight
+                            font: input.font
+                            color: Style.faint
+                        }
                     }
                 }
             }
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: !!Chats.doomed
+        color: Theme.alpha(Theme.bg, 0.75)
+        z: 10
+
+        TapHandler {
+            onTapped: Chats.doomed = null
+        }
+
+        Rectangle {
+            id: confirm
+
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 60, 420)
+            height: confirmCard.implicitHeight + 36
+            color: Theme.bgAlt
+            border.color: Theme.edge
+            border.width: 1
+
+            TapHandler {
+                onTapped: {}
+            }
+
+            Keys.onPressed: event => {
+                event.accepted = true;
+                if (event.key === Qt.Key_Escape || event.text === "n")
+                    Chats.doomed = null;
+                else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.text === "y")
+                    Chats.remove();
+            }
+
+            ColumnLayout {
+                id: confirmCard
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 18
+                spacing: 12
+
+                Text {
+                    text: "Delete for everyone?"
+                    font.family: Style.family
+                    font.pixelSize: Style.row
+                    font.weight: Font.DemiBold
+                    color: Style.text
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: Chats.doomed ? Chats.doomed.text.replace(/\s+/g, " ") : ""
+                    maximumLineCount: 3
+                    wrapMode: Text.Wrap
+                    elide: Text.ElideRight
+                    font.family: Style.family
+                    font.pixelSize: Style.body
+                    color: Style.dim
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Repeater {
+                        model: [
+                            {
+                                label: "Delete - y",
+                                danger: true
+                            },
+                            {
+                                label: "Keep - n",
+                                danger: false
+                            }
+                        ]
+
+                        delegate: Rectangle {
+                            id: button
+
+                            required property var modelData
+
+                            Layout.fillWidth: true
+                            implicitHeight: 34
+                            radius: Style.r(9)
+                            color: buttonHover.hovered ? (button.modelData.danger ? Theme.error : Theme.accent) : Style.picked
+
+                            HoverHandler {
+                                id: buttonHover
+                                cursorShape: Qt.PointingHandCursor
+                            }
+
+                            TapHandler {
+                                gesturePolicy: TapHandler.ReleaseWithinBounds
+                                onTapped: button.modelData.danger ? Chats.remove() : (Chats.doomed = null)
+                            }
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: button.modelData.label
+                                font.family: Style.family
+                                font.pixelSize: Style.body
+                                font.weight: Font.Medium
+                                color: buttonHover.hovered ? Style.onAccent : button.modelData.danger ? Theme.error : Style.text
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    DropArea {
+        id: drop
+        anchors.fill: parent
+        enabled: !!Chats.chat
+        keys: ["text/uri-list"]
+        onDropped: event => {
+            for (const url of event.urls) {
+                const s = url.toString();
+                if (s.startsWith("file://"))
+                    Chats.attach(decodeURIComponent(s.slice(7)));
+            }
+            event.accept(Qt.CopyAction);
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: 12
+        visible: drop.containsDrag
+        z: 11
+        color: Theme.alpha(Theme.bg, 0.8)
+
+        Text {
+            anchors.centerIn: parent
+            text: `Drop to send to ${Chats.chat ? Chats.chat.name : ""}`
+            font.family: Style.family
+            font.pixelSize: Style.title
+            font.weight: Font.DemiBold
+            color: Theme.accent
         }
     }
 
@@ -484,7 +937,7 @@ Item {
             height: card.implicitHeight + 36
             radius: Style.r(12)
             color: Theme.bgAlt
-            border.color: Theme.border
+            border.color: Theme.edge
             border.width: 1
 
             Keys.onPressed: event => {
@@ -533,7 +986,7 @@ Item {
                     spacing: 8
 
                     Icon {
-                        text: "description"
+                        text: "file-text"
                         size: 22
                         color: Theme.accent
                     }
@@ -573,7 +1026,7 @@ Item {
                             Layout.fillWidth: true
                             implicitHeight: 34
                             radius: Style.r(8)
-                            color: choiceHover.hovered ? Theme.accent : Style.surfaceActive
+                            color: choiceHover.hovered ? Theme.accent : Style.picked
 
                             HoverHandler {
                                 id: choiceHover

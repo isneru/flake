@@ -4,6 +4,7 @@ local c = {
   bgDim = "{{bgDim}}",
   bgAlt = "{{bgAlt}}",
   border = "{{border}}",
+  line = "{{line}}",
   fg = "{{fg}}",
   fgDim = "{{fgDim}}",
   fgMuted = "{{fgMuted}}",
@@ -49,6 +50,7 @@ end
 local selection = mix(c.bg, c.accent, 0.3)
 local float = nudge(c.bgDim)
 local floatAlt = nudge(c.bgAlt)
+local escape = "{{escape}}"
 
 local groups = {
   Normal = { fg = c.fg, bg = "NONE" },
@@ -73,8 +75,8 @@ local groups = {
   SpecialKey = { fg = c.border },
   MatchParen = { fg = c.accent, bold = true },
   Title = { fg = c.accent, bold = true },
-  WinSeparator = { fg = c.border },
-  VertSplit = { fg = c.border },
+  WinSeparator = { fg = c.line },
+  VertSplit = { fg = c.line },
 
   Visual = { bg = selection },
   VisualNOS = { bg = selection },
@@ -170,7 +172,7 @@ local groups = {
   ["@string"] = { fg = c.success },
   ["@string.documentation"] = { fg = c.success },
   ["@string.regexp"] = { fg = c.brightRed },
-  ["@string.escape"] = { fg = c.brightWhite },
+  ["@string.escape"] = { fg = escape },
   ["@string.special"] = { fg = c.brightYellow },
   ["@character"] = { fg = c.success },
   ["@number"] = { fg = c.brightYellow },
@@ -285,14 +287,14 @@ local groups = {
 
   NeoTreeNormal = { fg = c.fg, bg = "NONE" },
   NeoTreeNormalNC = { fg = c.fg, bg = "NONE" },
-  NeoTreeWinSeparator = { fg = c.border, bg = "NONE" },
+  NeoTreeWinSeparator = { fg = c.line, bg = "NONE" },
   NeoTreeEndOfBuffer = { fg = c.bgAlt, bg = "NONE" },
   NeoTreeRootName = { fg = c.accent, bold = true },
   NeoTreeDirectoryName = { fg = c.fgDim },
   NeoTreeDirectoryIcon = { fg = c.fgDim },
   NeoTreeFileName = { fg = c.fg },
   NeoTreeFileIcon = { fg = c.fgDim },
-  NeoTreeIndentMarker = { fg = c.border },
+  NeoTreeIndentMarker = { fg = c.line },
   NeoTreeGitAdded = { fg = c.success },
   NeoTreeGitModified = { fg = c.warning },
   NeoTreeGitDeleted = { fg = c.error },
@@ -338,7 +340,7 @@ local groups = {
   BlinkCmpKindReference = { fg = c.fgDim },
   BlinkCmpDoc = { fg = c.fg, bg = float },
   BlinkCmpDocBorder = { fg = c.border, bg = float },
-  BlinkCmpDocSeparator = { fg = c.border, bg = float },
+  BlinkCmpDocSeparator = { fg = c.line, bg = float },
   BlinkCmpSignatureHelp = { fg = c.fg, bg = float },
   BlinkCmpSignatureHelpBorder = { fg = c.border, bg = float },
   BlinkCmpGhostText = { fg = c.fgMuted, italic = true },
@@ -346,7 +348,7 @@ local groups = {
   TroubleNormal = { fg = c.fg, bg = "NONE" },
   TroubleText = { fg = c.fg },
   TroubleCount = { fg = c.accent, bg = c.bgAlt },
-  TroubleIndent = { fg = c.border },
+  TroubleIndent = { fg = c.line },
 
   WhichKey = { fg = c.accent, bold = true },
   WhichKeyGroup = { fg = c.brightBlue },

@@ -1,5 +1,6 @@
 import QtQuick
 import "root:/singletons"
+import "root:/components"
 import "root:/store"
 
 Item {
@@ -260,12 +261,6 @@ Item {
         }
     }
 
-    Rectangle {
-        y: allDayRow.y + allDayRow.height
-        width: root.width
-        height: 1
-        color: Theme.border
-    }
 
     Flickable {
         id: flick
@@ -368,13 +363,15 @@ Item {
                         onCanceled: root.sweepIndex = -1
                     }
 
-                    Rectangle {
+                    Led {
                         visible: day.today
-                        y: Cal.hourOf(Cal.now) * root.hourH
+                        y: Math.round(Cal.hourOf(Cal.now) * root.hourH) - 1
                         width: parent.width
-                        height: 2
                         z: 2
-                        color: Theme.error
+                        rows: 1
+                        outline: false
+                        interactive: false
+                        segments: [{ start: 0, end: 1, color: Theme.error, density: 1, gain: 1 }]
                     }
 
                     Repeater {
@@ -393,8 +390,9 @@ Item {
                             width: block.laneW - (block.modelData.lane < block.modelData.lanes - 1 ? 6 : 0)
                             height: Math.max(20, (block.modelData.b - block.modelData.a) / 3600000 * root.hourH - 4)
                             clip: true
+                            radius: Style.r(8)
                             opacity: block.modelData.pending ? 0.5 : (block.over ? 0.55 : 1)
-                            color: Theme.alpha(block.modelData.tint, blockHover.hovered ? 0.32 : 0.2)
+                            color: Qt.tint(Theme.bgAlt, Theme.alpha(Qt.lighter(block.modelData.tint, 1), blockHover.hovered ? 0.5 : 0.38))
 
                             Behavior on color {
                                 ColorAnimation {
@@ -420,15 +418,9 @@ Item {
                                 font.weight: Font.DemiBold
                             }
 
-                            Rectangle {
-                                width: 3
-                                height: parent.height
-                                color: block.modelData.tint
-                            }
-
                             Column {
                                 anchors.fill: parent
-                                anchors.leftMargin: 11
+                                anchors.leftMargin: 9
                                 anchors.rightMargin: 6
                                 anchors.topMargin: block.height < 30 ? 3 : 7
                                 spacing: 1
@@ -450,7 +442,7 @@ Item {
                                     elide: Text.ElideRight
                                     font.family: Style.family
                                     font.pixelSize: Style.small
-                                    color: Style.dim
+                                    color: Qt.tint(Style.dim, Theme.alpha(Qt.lighter(block.modelData.tint, 1), 0.45))
                                 }
 
                                 Text {
@@ -478,8 +470,6 @@ Item {
                     width: root.widths[Math.max(0, root.sweepIndex)] - 10
                     height: (root.sweepB - root.sweepA) / 3600000 * root.hourH - 4
                     color: Theme.alpha(Theme.accent, 0.3)
-                    border.color: Theme.accent
-                    border.width: 1
 
                     Text {
                         x: 8
@@ -519,7 +509,7 @@ Item {
                         Rectangle {
                             anchors.fill: parent
                             color: root.activeTint
-                            border.color: Theme.alpha(Theme.fg, 0.5)
+                            border.color: Theme.edge
                             border.width: 1
                             clip: true
 

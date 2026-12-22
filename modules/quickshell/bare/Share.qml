@@ -3,21 +3,23 @@ import Quickshell
 import Quickshell.Wayland
 import "root:/singletons"
 
-Sheet {
+Drop {
     id: root
 
     readonly property bool open: Screencast.pending && !Screencast.picking
     readonly property int cols: 4
 
     shown: open
-    title: "Share your screen"
-    sub: "pick a screen or a window"
+    title: "share your screen"
+    readonly property int cellW: Math.floor(Math.min(1400, width * 0.72) / cols)
+    bodyWidth: Math.max(440, Math.min(rows.length, cols) * cellW - 28)
+    bodyHeight: Math.min(Math.ceil(rows.length / cols), 2) * grid.cellHeight
     WlrLayershell.namespace: "quickshell-bare-share"
 
     readonly property var rows: {
         const out = [];
         for (const s of Quickshell.screens)
-            out.push({ sel: "screen:" + s.name, label: s.name, right: `screen, ${s.width}×${s.height}`, source: s });
+            out.push({ sel: "screen:" + s.name, label: /^eDP/.test(s.name) ? "laptop screen" : (s.model || s.name), right: `${s.name}, ${s.width}×${s.height}`, source: s });
         for (const w of Screencast.windows) {
             const app = Menu.short(w.appId) || "unknown app";
             out.push({ sel: "window:" + w.handle, label: Menu.line(w.title) || "untitled", right: app, source: Screencast.toplevelFor(w) });
@@ -38,8 +40,9 @@ Sheet {
 
     GridView {
         id: grid
-        anchors.fill: parent
-        cellWidth: Math.floor(width / root.cols)
+        width: parent.width + 28
+        height: parent.height
+        cellWidth: root.cellW
         cellHeight: Math.round((cellWidth - 28) * 9 / 16) + Theme.themeSize * 3 + 28
         clip: true
         focus: true
@@ -76,7 +79,6 @@ Sheet {
             width: grid.cellWidth
             height: grid.cellHeight
             opacity: rise
-            transform: Translate { y: (1 - tile.rise) * Motion.shift }
 
             Component.onCompleted: if (root.t < 1) {
                 rise = 0;
@@ -85,7 +87,6 @@ Sheet {
 
             SequentialAnimation {
                 id: tileIn
-                PauseAnimation { duration: Motion.delay(tile.index) }
                 NumberAnimation { target: tile; property: "rise"; to: 1; duration: Motion.enter; easing.type: Motion.curve }
             }
 
@@ -94,22 +95,6 @@ Sheet {
                 width: parent.width - 28
                 height: Math.round(width * 9 / 16)
                 color: Theme.bgAlt
-                border.width: tile.picked ? 2 : 1
-                border.color: tile.picked ? Theme.accent : Theme.border
-
-                Behavior on border.color {
-                    ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    visible: !view.hasContent
-                    text: "no preview"
-                    color: Theme.fgMuted
-                    font.family: Theme.themeMono
-                    font.pixelSize: Theme.themeSize - 2
-                    renderType: Text.NativeRendering
-                }
 
                 ScreencopyView {
                     id: view
@@ -124,26 +109,39 @@ Sheet {
                 }
             }
 
-            Text {
+            Rectangle {
                 id: name
                 anchors.top: frame.bottom
-                anchors.topMargin: 10
                 width: frame.width
-                text: tile.modelData.label
-                elide: Text.ElideRight
-                color: tile.picked ? Theme.fg : Theme.fgDim
-                font.family: Theme.themeMono
-                font.pixelSize: Theme.themeSize
-                renderType: Text.NativeRendering
+                height: nameText.implicitHeight + 12
+                color: tile.picked ? Theme.accent : "transparent"
+
+                Behavior on color {
+                    ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
+                }
+
+                Text {
+                    id: nameText
+                    x: 8
+                    width: parent.width - 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: tile.modelData.label
+                    elide: Text.ElideRight
+                    color: tile.picked ? Theme.bg : Theme.fgDim
+                    font.family: Theme.themeMono
+                    font.pixelSize: Theme.themeSize
+                    renderType: Text.NativeRendering
+                }
             }
 
             Text {
                 anchors.top: name.bottom
-                anchors.topMargin: 2
-                width: frame.width
+                anchors.topMargin: 4
+                x: 8
+                width: frame.width - 16
                 text: tile.modelData.right
                 elide: Text.ElideRight
-                color: tile.picked ? Theme.accent : Theme.fgMuted
+                color: Theme.fgMuted
                 font.family: Theme.themeMono
                 font.pixelSize: Theme.themeSize - 2
                 renderType: Text.NativeRendering
@@ -160,23 +158,17 @@ Sheet {
     }
 
     footer: [
-        Hint {
-            key: "Enter"
+        TextButton {
             label: "share"
             primary: true
-            interactive: true
             onClicked: root.accept()
         },
-        Hint {
-            key: "R"
-            label: "share a region instead"
-            interactive: true
+        TextButton {
+            label: "share a region"
             onClicked: Screencast.pickRegion()
         },
-        Hint {
-            key: "Esc"
+        TextButton {
             label: "deny"
-            interactive: true
             onClicked: Screencast.cancel()
         }
     ]

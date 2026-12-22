@@ -11,13 +11,13 @@ Window {
     width: 1100
     height: 760
     color: Theme.bg
-    title: "devtools"
+    title: "DevTools"
 
     WebEngineView {
         anchors.fill: parent
-        inspectedView: tools.inspected
         profile: tools.inspected.profile
         onWindowCloseRequested: tools.close()
+        Component.onCompleted: inspectedView = tools.inspected
     }
 
     onClosing: Qt.callLater(() => tools.destroy())

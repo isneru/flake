@@ -1,5 +1,5 @@
-import { md } from "/.site/md.js"
-import { draw as render, reveal, terms } from "/.site/visual.js"
+import { md } from "./md.js"
+import { draw as render, reveal, terms } from "./visual.js"
 const src = document.getElementById("src")
 src.parentElement.innerHTML = md.render(src.textContent)
 const toc = document.getElementById("toc")
@@ -56,6 +56,76 @@ if (headings.length > 1) {
   if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView()
 }
 const article = document.querySelector("article")
+const course = decodeURIComponent(location.pathname.split("/")[1] || "")
+const hues = ["func", "keyword", "string", "number", "type"]
+const seed = [...course].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
+const tone = hues[seed % hues.length]
+article.parentElement.style.setProperty("--accent", `var(--${tone})`)
+const liveFrame = (src) => {
+  const frame = document.createElement("iframe")
+  frame.setAttribute("sandbox", "allow-scripts")
+  frame.title = "Figura ao vivo"
+  frame.src = new URL(src, location.href).href
+  frame.addEventListener("load", () => frame.contentWindow?.postMessage({ accent: tone }, "*"))
+  return frame
+}
+const inlines = new Map()
+for (const fig of article.querySelectorAll('.live-fig[data-mode="inline"]')) {
+  const box = document.createElement("figure")
+  box.className = "live-inline"
+  const frame = liveFrame(fig.dataset.src)
+  box.append(frame)
+  fig.replaceWith(box)
+  inlines.set(frame, box)
+}
+addEventListener("message", (e) => {
+  for (const [frame] of inlines)
+    if (e.source === frame.contentWindow && Number.isFinite(e.data?.liveHeight))
+      frame.style.height = `${Math.min(1600, Math.max(160, Math.ceil(e.data.liveHeight)))}px`
+})
+const fig = article.querySelector(".live-fig")
+if (fig) {
+  const main = article.closest("main")
+  const wrap = document.createElement("div")
+  wrap.className = "livewrap"
+  const col = document.createElement("div")
+  col.className = "livecol"
+  col.append(...main.childNodes)
+  wrap.append(col)
+  main.append(wrap)
+  const aside = document.createElement("aside")
+  aside.className = "live"
+  const frame = liveFrame(fig.dataset.src)
+  aside.append(frame)
+  wrap.append(aside)
+  fig.remove()
+  const marks = [...article.querySelectorAll(".live-at")]
+  let current
+  const follow = () => {
+    const line = innerHeight * 0.5
+    const mark = marks.findLast((m) => m.getBoundingClientRect().top < line) || marks[0]
+    if (!mark || mark === current) return
+    current = mark
+    try {
+      frame.contentWindow?.postMessage({ live: JSON.parse(mark.dataset.state) }, "*")
+    } catch {}
+  }
+  frame.addEventListener("load", () => {
+    current = undefined
+    follow()
+  })
+  addEventListener("scroll", follow, { passive: true })
+}
+const ticks = JSON.parse(localStorage.getItem("isep-ticks") || "{}")
+for (const [n, box] of [...article.querySelectorAll("input.task-list-item-checkbox")].entries()) {
+  const key = `${location.pathname}#${n}`
+  box.checked = !!ticks[key]
+  box.addEventListener("change", () => {
+    if (box.checked) ticks[key] = 1
+    else delete ticks[key]
+    localStorage.setItem("isep-ticks", JSON.stringify(ticks))
+  })
+}
 await render(article)
 reveal(article)
 if (article.querySelector(".cz, .cz-r, .oc")) {

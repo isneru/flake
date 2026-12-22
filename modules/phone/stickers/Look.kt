@@ -39,8 +39,6 @@ val THEME: Uri = Uri.parse("content://$LAUNCHER.theme")
 private val COLORS = listOf("bgDim", "bgAlt", "border", "fg", "fgDim", "fgMuted", "accent", "error", "success")
 private const val ENTER = 190L
 private const val GLIDE = 110L
-private const val STAGGER = 14L
-private const val CAP = 8
 
 fun blend(a: Int, b: Int, t: Float) = Color.rgb(
     (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
@@ -85,7 +83,7 @@ class Look(private val activity: Activity) {
             if (stroke != "border") setStroke(dp(2), color(stroke))
         } else {
             setColor(tint)
-            setStroke(dp(2), color(stroke))
+            if (stroke == "border") setStroke(dp(1), color(stroke))
         }
     }
 
@@ -204,10 +202,9 @@ class Look(private val activity: Activity) {
         }
     }
 
-    fun rise(view: View, index: Int) {
+    fun rise(view: View) {
         view.alpha = 0f
-        view.translationY = dp(14).toFloat()
-        view.animate().setStartDelay(minOf(index, CAP) * STAGGER).setDuration(ENTER).setInterpolator(ease).alpha(1f).translationY(0f).start()
+        view.animate().setDuration(ENTER).setInterpolator(ease).alpha(1f).start()
     }
 
     fun surface(title: String, close: String?, body: View, vararg actions: View) = if (oneui) headed(title, close, body, *actions) else LinearLayout(activity).apply {

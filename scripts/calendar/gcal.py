@@ -23,6 +23,7 @@ LOCK_FILE = STATE_FILE.with_name("deadlines.lock")
 AGENDA_LOCK = STATE_FILE.with_name("agenda.lock")
 NOTES = Path.home() / "notes" / "isep"
 DEADLINES = "Deadlines"
+KINDS = ("delivery", "presentation", "test", "exam")
 FRONT = re.compile(r"\A---\n(.*?)\n---\n?(.*)\Z", re.DOTALL)
 DUE = re.compile(r"\d{2}/\d{2}/\d{4} \d{2}:\d{2}")
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -565,6 +566,13 @@ def lesson(code, at):
     return None
 
 
+def deadline_label(kind, title):
+    """Return the display name: the kind, then the deadline's own short name."""
+    name = title if title[:2].isupper() else title[:1].lower() + title[1:]
+    word = kind.capitalize()
+    return word if name.lower() in ("", kind) else f"{word} {name}"
+
+
 def deadline(path):
     match = FRONT.match(path.read_text())
     if not match:
@@ -585,13 +593,14 @@ def deadline(path):
     key = str(path.relative_to(NOTES))
     parts = path.relative_to(NOTES).parts
     code = parts[1] if parts[0] == "archive" else parts[0]
+    kind = meta.get("kind") if meta.get("kind") in KINDS else "delivery"
     event = {
-        "summary": f"{code.upper()} - {title}",
+        "summary": f"{code.upper()} - {deadline_label(kind, title)}",
         "description": body[heading.end() :].strip() if heading else body,
         "start": {"dateTime": due.isoformat()},
         "end": {"dateTime": due.isoformat()},
     }
-    if meta.get("kind") in ("presentation", "test", "exam"):
+    if kind != "delivery":
         held = lesson(code, due)
         if held:
             event["end"] = {"dateTime": held["end"]}
@@ -745,6 +754,17 @@ def cmd_note(name, text):
     found = [
         i for i, line in enumerate(lines) if line.partition(":")[0].strip() == "due"
     ]
+    kind = next(
+        (
+            line.partition(":")[2].strip()
+            for line in lines
+            if line.partition(":")[0].strip() == "kind"
+        ),
+        "delivery",
+    )
+    first, _, rest = title.partition(" ")
+    if first.lower() == kind:
+        title = rest.strip() or kind
     if found:
         lines[found[0]] = f"due: {due}"
     else:

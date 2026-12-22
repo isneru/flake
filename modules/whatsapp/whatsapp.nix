@@ -17,6 +17,7 @@
         runtimeInputs = [
           # keep-sorted start
           pkgs.ffmpeg-headless
+          pkgs.imagemagick
           pkgs.libnotify
           pkgs.xdg-user-dirs
           # keep-sorted end
@@ -44,7 +45,10 @@
           quickshell
           # keep-sorted end
         ];
-        runtimeEnv.QT_PLUGIN_PATH = "${pkgs.qt6.qtimageformats}/lib/qt-6/plugins";
+        runtimeEnv = {
+          NIXPKGS_QT6_QML_IMPORT_PATH = "${pkgs.qt6.qtmultimedia}/lib/qt-6/qml";
+          QT_PLUGIN_PATH = "${pkgs.qt6.qtimageformats}/lib/qt-6/plugins:${pkgs.qt6.qtmultimedia}/lib/qt-6/plugins";
+        };
         text = builtins.readFile ../../scripts/whatsapp/whatsapp-app.sh;
       };
     in

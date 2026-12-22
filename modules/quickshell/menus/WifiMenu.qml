@@ -18,7 +18,7 @@ Scope {
             return [];
         const d = root.wifiDevice;
         if (!BareState.toggles.wifi || !d)
-            return [{ key: "info", label: "The radio is off. Press Up and Enter to turn it on.", info: true }];
+            return [{ key: "info", label: "the radio is off", info: true }];
         const seen = {};
         const nets = d.networks.values
             .filter(n => n.name && !seen[n.name] && (seen[n.name] = true))
@@ -38,8 +38,7 @@ Scope {
         if (lv.key !== "wifi")
             return [];
         const t = BareState.toggles;
-        return [{ type: "check", key: "wifi", label: "wifi", on: t.wifi },
-            { type: "text", label: !t.wifi ? "radio off" : BareState.ssid ? "connected to " + Menu.name(BareState.ssid) : "not connected" }];
+        return [{ type: "check", key: "wifi", label: "wifi", on: t.wifi }];
     }
 
     function headAct(lv, c) {

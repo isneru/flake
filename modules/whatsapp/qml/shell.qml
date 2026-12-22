@@ -23,6 +23,8 @@ ShellRoot {
     Connections {
         target: Quickshell
         function onLastWindowClosed(): void {
+            Chats.typing(false);
+            Chats.offline();
             Qt.quit();
         }
     }

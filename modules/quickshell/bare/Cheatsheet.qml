@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Wayland
 import "root:/singletons"
 
-Sheet {
+Drop {
     id: root
 
     readonly property var groups: Bindings.groups
@@ -31,7 +31,9 @@ Sheet {
 
     shown: open
     dismissable: true
-    title: "Keybindings"
+    bodyWidth: Math.min(1500, (screen ? screen.width : 1920) - pad * 4)
+    bodyHeight: Math.min(cols.implicitHeight, Math.round((screen ? screen.height : 1080) * 0.8) - Theme.themeSize * 7 - Mode.barHeight)
+    title: "keybindings"
     WlrLayershell.namespace: "quickshell-bare-keys"
 
     onDismissed: Mode.cheatsheet = false
@@ -113,7 +115,7 @@ Sheet {
 
                                     Text {
                                         width: column.width - keyWidth.advanceWidth * column.keyChars - 16
-                                        text: line.modelData[1]
+                                        text: line.modelData[1].charAt(0).toLowerCase() + line.modelData[1].slice(1)
                                         wrapMode: Text.Wrap
                                         color: Theme.fg
                                         font.family: Theme.themeMono
@@ -129,12 +131,4 @@ Sheet {
         }
     }
 
-    footer: [
-        Hint {
-            key: "Esc"
-            label: "close"
-            interactive: true
-            onClicked: Mode.cheatsheet = false
-        }
-    ]
 }

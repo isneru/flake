@@ -39,3 +39,6 @@ singleton Motion 1.0 Motion.qml
 singleton Fans 1.0 Fans.qml
 singleton Music 1.0 Music.qml
 singleton Peripherals 1.0 Peripherals.qml
+singleton Shot 1.0 Shot.qml
+singleton Desktop 1.0 Desktop.qml
+singleton Rebuild 1.0 Rebuild.qml

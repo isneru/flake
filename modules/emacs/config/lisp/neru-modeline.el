@@ -55,7 +55,7 @@
         (let ((s (flymake--lookup-type-property (flymake-diagnostic-type d) 'severity)))
           (cond ((>= s (warning-numeric-level :error)) (setq e (1+ e)))
                 ((>= s (warning-numeric-level :warning)) (setq w (1+ w))))))
-      (format "%s %d  %s %d" (nerd-icons-codicon "nf-cod-error") e (nerd-icons-codicon "nf-cod-warning") w))))
+      (format "%s %d  %s %d" (neru-lucide "circle-x") e (neru-lucide "triangle-alert") w))))
 
 (defun neru-ml-right ()
   (mapconcat #'identity

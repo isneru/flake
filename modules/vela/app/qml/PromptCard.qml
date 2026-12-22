@@ -88,7 +88,7 @@ Rectangle {
     radius: Theme.radius
     color: Theme.bgDim
     border.width: 1
-    border.color: held && held.kind === "yesno" ? Theme.warning : Theme.border
+    border.color: held && held.kind === "yesno" ? Theme.warning : Theme.edge
 
     Behavior on t {
         NumberAnimation {
@@ -464,7 +464,7 @@ Rectangle {
             spacing: 8
 
             Repeater {
-                model: !card.held ? [] : card.held.kind === "yesno" ? (card.held.alert ? [["return", "ok", "yes"]] : card.held.permission ? [["y", "yes", "yes"], ["n", "no", "no"], ["A", "always", "always"], ["N", "never", "never"]] : [["y", "yes", "yes"], ["n", "no", "no"]]) : card.isPath ? [["return", "save", ""], ["tab", "open folder", "tab"], ["escape", "cancel", null]] : [["return", "ok", ""], ["escape", "cancel", null]]
+                model: !card.held ? [] : card.held.kind === "yesno" ? (card.held.alert ? [["Return", "OK", "yes"]] : card.held.permission ? [["y", "Yes", "yes"], ["n", "No", "no"], ["A", "Always", "always"], ["N", "Never", "never"]] : [["y", "Yes", "yes"], ["n", "No", "no"]]) : card.isPath ? [["Return", "Save", ""], ["Tab", "Open folder", "tab"], ["Escape", "Cancel", null]] : [["Return", "OK", ""], ["Escape", "Cancel", null]]
 
                 Rectangle {
                     id: choice

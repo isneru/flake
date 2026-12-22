@@ -11,10 +11,9 @@ Rectangle {
     readonly property color tone: Board.tone(root.item.due)
     readonly property var steps: Board.progress(root.item)
 
-    implicitHeight: body.implicitHeight + 24
-    color: root.picked ? Style.surfaceHover : hover.hovered ? Theme.alpha(Theme.bgAlt, 0.8) : Style.surface
-    border.width: root.picked ? 1 : 0
-    border.color: Theme.alpha(root.tone, 0.7)
+    implicitHeight: body.implicitHeight + 28
+    radius: Style.r(12)
+    color: root.picked ? Style.picked : hover.hovered ? Theme.bgAlt : Style.well
 
     Behavior on color {
         ColorAnimation {
@@ -34,12 +33,6 @@ Rectangle {
             Board.detail = true;
         }
         onDoubleTapped: Board.edit(root.item)
-    }
-
-    Rectangle {
-        width: 3
-        height: parent.height
-        color: root.tone
     }
 
     Column {

@@ -1,7 +1,8 @@
-{ config, ... }:
+{ config, lib, ... }:
 let
   kernel = config.boot.kernelPackages.kernel;
   moduleDir = "lib/modules/${kernel.modDirVersion}";
+  makeFlags = lib.escapeShellArgs config.boot.kernelPackages.kernelModuleMakeFlags;
 in
 {
   boot.extraModulePackages = [
@@ -17,11 +18,12 @@ in
       '';
 
       buildPhase = ''
-        make -C ${kernel.dev}/${moduleDir}/build M=$PWD/drivers/platform/x86/hp modules
+        make -C ${kernel.dev}/${moduleDir}/build M=$PWD/drivers/platform/x86/hp ${makeFlags} modules
       '';
 
       installPhase = ''
-        install -Dm444 drivers/platform/x86/hp/hp-wmi.ko $out/${moduleDir}/updates/hp-wmi.ko
+        make -C ${kernel.dev}/${moduleDir}/build M=$PWD/drivers/platform/x86/hp ${makeFlags} \
+          INSTALL_MOD_PATH=$out INSTALL_MOD_DIR=updates DEPMOD=true modules_install
         mkdir -p $out/etc/depmod.d
         echo 'override hp_wmi * updates' > $out/etc/depmod.d/hp-wmi.conf
       '';

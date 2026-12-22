@@ -47,11 +47,15 @@ fit() {
 }
 
 convert() {
-  local frames
-  frames=$(ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$1" || true)
+  local frames src=$1
+  if [ "$(head -c 12 "$1" | tail -c 4)" = WEBP ]; then
+    src=$work/${2##*/}
+    magick "$1" -coalesce -define webp:lossless=true "$src" || src=$1
+  fi
+  frames=$(ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$src" || true)
   if ! [[ $frames =~ ^[0-9]+$ ]] || ((frames < 2)); then
     say "skipping $1, it is not animated"
-  elif ! fit "$1" "$2"; then
+  elif ! fit "$src" "$2"; then
     say "skipping $1, it does not fit under 500 KB"
   fi
 }

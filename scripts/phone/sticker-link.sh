@@ -18,8 +18,8 @@ fail() {
 work=$(mktemp -d "${TMPDIR:-$PREFIX/tmp}/sticker.XXXXXX") || fail "could not make a temporary directory"
 trap 'wait; send done; rm -rf "$work"' EXIT
 
-for tool in curl jq yt-dlp ffmpeg ffprobe; do
-  command -v "$tool" >/dev/null || fail "$tool is missing, run in Termux: pkg install curl jq yt-dlp ffmpeg"
+for tool in curl jq yt-dlp ffmpeg ffprobe magick; do
+  command -v "$tool" >/dev/null || fail "$tool is missing, run in Termux: pkg install curl jq yt-dlp ffmpeg imagemagick"
 done
 encoders=$(ffmpeg -hide_banner -encoders 2>&1) || fail "ffmpeg does not run ($(head -1 <<<"$encoders")), run in Termux: pkg upgrade"
 grep -q libwebp_anim <<<"$encoders" || fail "Termux's ffmpeg has no libwebp_anim encoder, run in Termux: pkg upgrade"
@@ -54,11 +54,15 @@ fit() {
 }
 
 convert() {
-  local frames
-  frames=$(ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$1" || true)
+  local frames src=$1
+  if [ "$(head -c 12 "$1" | tail -c 4)" = WEBP ]; then
+    src=$1.flat.webp
+    magick "$1" -coalesce -define webp:lossless=true "$src" || src=$1
+  fi
+  frames=$(ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$src" || true)
   if ! [[ $frames =~ ^[0-9]+$ ]] || ((frames < 2)); then
     send "status skipped one, it is not animated"
-  elif fit "$1" "$1.webp"; then
+  elif fit "$src" "$1.webp"; then
     send sticker "$1.webp"
   else
     send "status skipped one, it does not fit under 500 KB"

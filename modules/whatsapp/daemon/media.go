@@ -83,6 +83,17 @@ func thumbnail(path, dir string) []byte {
 	return data
 }
 
+func flatten(path, mimeType, dir string) string {
+	if mimeType != "image/webp" {
+		return path
+	}
+	out := filepath.Join(dir, "flat.webp")
+	if exec.Command("magick", path, "-coalesce", "-define", "webp:lossless=true", out).Run() != nil {
+		return path
+	}
+	return out
+}
+
 func sticker(path, dir string) (*outgoing, error) {
 	animated := frames(path) > 1
 	out := filepath.Join(dir, "sticker.webp")
@@ -191,9 +202,9 @@ func prepare(path, as, dir string) (*outgoing, error) {
 	}
 	switch as {
 	case "sticker":
-		return sticker(path, dir)
+		return sticker(flatten(path, mimeType, dir), dir)
 	case "photo":
-		return photo(path, mimeType, dir)
+		return photo(flatten(path, mimeType, dir), mimeType, dir)
 	case "video":
 		return video(path, dir)
 	}
