@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Services.UPower
 import "root:/singletons"
 
@@ -64,7 +63,7 @@ Scope {
         switch (arg) {
         case "lock": return Lock.lock();
         case "suspend": return Quickshell.execDetached(["systemctl", "suspend"]);
-        case "logout": return Hyprland.dispatch("hl.dsp.exit()");
+        case "logout": return Wm.logout();
         case "reboot": return Quickshell.execDetached(["systemctl", "reboot"]);
         case "windows": return Quickshell.execDetached(["systemctl", "reboot", "--boot-loader-entry=auto-windows"]);
         case "uefi": return Quickshell.execDetached(["systemctl", "reboot", "--firmware-setup"]);

@@ -8,15 +8,17 @@ layers (e.g. Hyprland: compositor enable at the NixOS level, config +
 theme registration at the Home Manager level) declares both in one file
 instead of being split across a system/user directory boundary.
 
-Hyprland under UWSM, SDDM wearing the same face as the lock screen, and a
-Quickshell shell that owns the desktop's notifications, lock screen, polkit
-prompts, credential prompts, screen-share picker and tray. It is deliberately
-plain: one status line along the bottom, one fuzzy palette for every choice, and
-flat cards only where something needs an answer. The Omen key switches the
-whole desktop between a **flat** look (square, translucent, blurred, still
-layers) and a **solid** one (square, opaque, animated layers). Colours are
-runtime, not build-time: `neru theme <name>` repaints almost everything without
-a rebuild.
+[driftwm](https://github.com/malbiruk/driftwm), an infinite canvas with zoom
+instead of workspaces, as the default session, with Hyprland under UWSM as the
+fallback on the login screen. Both run the same desktop: SDDM wearing the same
+face as the lock screen, and a Quickshell shell that owns the desktop's
+notifications, lock screen, polkit prompts, credential prompts, screen-share
+picker and tray. It is deliberately plain: one status line along the bottom,
+one fuzzy palette for every choice, and flat cards only where something needs
+an answer. The Omen key switches the whole desktop between a **flat** look
+(square, translucent, blurred, still layers) and a **solid** one (square,
+opaque, animated layers). Colours are runtime, not build-time: `neru theme
+<name>` repaints almost everything without a rebuild.
 
 ## Structure
 
@@ -29,9 +31,11 @@ modules/                                       # one directory per aspect: <name
                                                # plus whatever files it reads or symlinks
   flake/                                       # the flake's own assembly, not aspects
     system.nix                                 # nixosConfigurations.victus assembly
-    checks.nix                                 # theme-render and install-guide checks
-    formatter.nix                              # treefmt (nixfmt, deadnix, stylua, shfmt, keep-sorted)
+    checks.nix                                 # theme-render check
+    formatter.nix                              # treefmt (nixfmt, nib, stylua, shfmt, keep-sorted)
     apps.nix, lib.nix                          # nix run .#<app> standalone previews
+  installer/                                   # the USB installer and the list of modules it
+                                               # offers
   boot/, locales/, nix/, coredump/, secrets/   # nixos-only aspects
   desktop/                                     # portals, power, bluetooth
   networking/                                  # NetworkManager, BBR, wireshark
@@ -41,9 +45,11 @@ modules/                                       # one directory per aspect: <name
   auth/                                        # bare-askpass: ssh, git and sudo prompts
                                                # routed into the shell (nixos + homeManager)
   screencast/                                  # bare-share-picker: the screen-share
-                                               # picker xdg-desktop-portal-hyprland raises
-  hyprland/                                    # compositor: nixos enable + homeManager
-                                               # config (Lua, live-edited via symlink)
+                                               # picker the portal raises
+  driftwm/                                     # the main compositor: an infinite canvas, its
+                                               # keys, rules and our patches to it
+  hyprland/                                    # the fallback compositor: nixos enable +
+                                               # homeManager config (Lua, live-edited)
   system-manager/                              # the one command on PATH, named after
                                                # your user: `neru <command>` here
                                                # (`neru help`); scripts call it
@@ -76,7 +82,7 @@ scripts/                                       # every shell and Python script, 
 ## The shell
 
 `modules/quickshell/` is a Quickshell/QML shell with one status line along the
-bottom: workspaces, the focused app (or Vela's and yazi's own status
+bottom: workspaces (on Hyprland), the focused app (or Vela's and yazi's own status
 line while they have focus), and on the right whatever is going on - a
 recording, a transfer, a download, the next event, the timer, muted, do not
 disturb, night light - then weather, battery, network and the
@@ -84,7 +90,7 @@ clock. Every segment is clickable. It owns the desktop's notification server,
 lock screen, polkit agent, screen-share picker and system tray, and every part
 of it is backed by a real service - PipeWire, MPRIS, UPower, NetworkManager,
 bluez, cliphist, StatusNotifier, open-meteo, PAM, polkit, xdg-desktop-portal,
-Hyprland's IPC - with nothing mocked.
+the IPC of driftwm or Hyprland - with nothing mocked.
 
 - **Choices live in one palette.** `SUPER+space` opens a fuzzy command palette
   with aliases ("dnd" finds do not disturb): windows, clipboard, wallpaper,
@@ -121,7 +127,7 @@ Driven by keybinds or over IPC:
 | `SUPER+A`                   | wallpaper                       |
 | `SUPER+T`                   | timer                           |
 | `SUPER+M` / `SUPER+TAB`     | media controls / windows        |
-| `SUPER+O`                   | overview of every workspace     |
+| `SUPER+O`                   | every window at once            |
 | `SUPER+Escape`              | power and profiles              |
 | `SUPER+?`                   | keybinding cheatsheet           |
 | `SUPER+ALT+Escape`          | lock                            |
@@ -140,7 +146,7 @@ QML is symlinked from the repo, so edits apply on save with no rebuild.
 ## Theming
 
 The theme engine (`neru theme <name>`) renders each app's config from a
-template and reloads it in place. Hyprland, kitty, Neovim, vesktop,
+template and reloads it in place. driftwm, Hyprland, kitty, Neovim, vesktop,
 GTK, Qt, SDDM and the shell all follow it without a rebuild.
 
 A theme is a palette and a font, nothing else - no wallpaper, no radius, no
@@ -190,10 +196,47 @@ of the reusable ones leans on:
 - **`neovim`** and **`emacs`** need `theme-engine`, `utils` and, for Neovim, the
   `nixvim` input.
 
+## The installer
+
+A USB drive that installs this system on another computer, for someone who has never
+installed NixOS. It asks who you are, where to put the system and what to put in it,
+and does the rest.
+
+| | |
+| --- | --- |
+| ![Choosing where on the disk](assets/installer/disk.png) | ![Choosing what to install](assets/installer/modules.png) |
+| ![Choosing a theme, shown as you move](assets/installer/theme.png) | ![Checking the answers](assets/installer/summary.png) |
+| ![Installing](assets/installer/progress.png) | ![The installed system](assets/installer/desktop.png) |
+
+```sh
+nix build github:isneru/flake#installer
+sudo dd if=result/iso/flake-installer.iso of=/dev/<usb drive> bs=4M status=progress oflag=sync
+```
+
+- **On the disk** it takes free space, one partition or the whole disk, with or without
+  encryption. It never shrinks a partition, so to keep Windows, make 31 GB or more of
+  free space in Windows first. Windows and most Linux systems on the same disk show up in the
+  boot menu (tried with Debian 13).
+- **Beside Windows, back up first.** It was tested next to a copy of Windows' disk layout,
+  whose files stayed byte for byte the same, not next to a real Windows. If Windows uses
+  BitLocker, have its recovery key at hand.
+- **Before touching the disk** it builds the configuration in memory and evaluates it, so
+  a mistake there costs nothing.
+- **Secure Boot** is offered when the firmware is in setup mode (its Secure Boot keys
+  cleared). With it, the new system gets a boot partition of its own, and Windows starts
+  from the firmware's boot menu.
+- **What it leaves out** is everything that belongs to one person here (`personal` in
+  `modules/installer/catalogue.toml`), and every module you do not pick.
+- **The result is yours**: `~/flake` on the new computer is a new git repository with
+  your names in it and no link to this one.
+- **It needs** UEFI, 4 GB of memory, 31 GB of disk and the internet. Games are offered only on laptops
+  with both an NVIDIA card and an Intel or AMD one.
+
 ## Installing on a new machine
 
-The flake describes one machine (`victus`) and one user (`neru`). To install it
-somewhere else, rename those and delete the parts that only make sense here.
+What the installer does, by hand. The flake describes one machine (`victus`) and one user
+(`neru`). To install it somewhere else, rename those and delete the parts that only make
+sense here.
 
 1. Boot the NixOS installer, partition, and mount the target at `/mnt`.
 2. Clone into the new user's home - **it has to be `~/flake`**, because the shell,
@@ -205,7 +248,7 @@ somewhere else, rename those and delete the parts that only make sense here.
 3. Delete what is personal to this machine's owner - each is one directory, plus its
    scripts under `scripts/`:
    ```sh
-   git rm -r modules/{calendar,deadlines,isep-site,phone,moodle,sc,sessions,vela-phone,mic,wireguard} modules/packages/personal.nix scripts/{calendar,deadlines,isep-site,phone,moodle,sc,sessions,vela-phone,mic,packages}
+   git rm -r modules/{assistant,calendar,deadlines,isep-site,phone,moodle,sc,sessions,vela-phone,mic,wireguard} modules/packages/personal.nix scripts/{assistant,calendar,deadlines,isep-site,phone,moodle,sc,sessions,vela-phone,mic,packages} hosts/victus/hp-wmi.nix
    ```
    and, unless you set them up, `modules/secureboot` (needs `sbctl create-keys` and the
    keys enrolled in firmware) and `modules/gaming` (needs NVIDIA hybrid graphics).
@@ -222,6 +265,7 @@ somewhere else, rename those and delete the parts that only make sense here.
      modules/nix/nix.nix modules/gaming/gaming.nix
    sed -i 's/\bvictus\b/<host>/g' hosts/<host>/default.nix modules/flake/system.nix \
      modules/neovim/neovim.nix modules/emacs/emacs.nix
+   sed -i '/hp-wmi/d; s/Diogo Nogueira/<full name>/' hosts/<host>/default.nix
    ```
    If you kept `calendar`, `isep-site` or `phone`, rename in `modules/calendar/calendar.nix`,
    `modules/isep-site/isep-site.nix` and `modules/phone/phone.nix` too. Other matches
@@ -231,7 +275,9 @@ somewhere else, rename those and delete the parts that only make sense here.
    them: it follows the username on its own, so it becomes `<user>`.
 5. Replace the hardware file, and edit `hosts/<host>/default.nix`: timezone, keyboard
    layout, and drop what belongs to this laptop (the `hardware.nvidia.prime` bus IDs,
-   the `i915` initrd module, the `nouveau` blacklist):
+   the `i915` initrd module, the `nouveau` blacklist). The compositors keep their own
+   keyboard layout, `pt` in `modules/driftwm/config.toml.tmpl` and
+   `modules/hyprland/hyprland.lua`:
    ```sh
    nixos-generate-config --root /mnt --show-hardware-config > hosts/<host>/hardware.nix
    ```
@@ -270,8 +316,9 @@ Run `just` with no arguments to list all recipes.
 - The dGPU is opt-in per launcher: prefix a game with `gamerun` (or
   `gamerun %command%` in Steam). Nothing infers "this is a game", and the
   launcher deliberately wraps nothing.
-- Screen sharing is the shell's too: `xdg-desktop-portal-hyprland` is pointed at
-  a picker that draws in the shell. It also absorbs the burst - a Chromium app
+- Screen sharing is the shell's too: the portal (`xdg-desktop-portal-wlr` on
+  driftwm, `xdg-desktop-portal-hyprland` on Hyprland) is pointed at a picker that
+  draws in the shell. It also absorbs the burst - a Chromium app
   opens two or three portal sessions for one share, so picking a source used to
   mean answering the picker two or three times over.
 - Vesktop uses a custom Vencord build patched at build time with userplugins

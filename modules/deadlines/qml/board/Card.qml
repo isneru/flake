@@ -52,7 +52,7 @@ Rectangle {
                 font.family: Style.monoFamily
                 font.pixelSize: Style.tiny
                 font.weight: Font.Bold
-                color: root.tone
+                color: Theme.named
             }
 
             Text {
@@ -61,7 +61,7 @@ Rectangle {
                 font.family: Style.family
                 font.pixelSize: Style.tiny
                 font.weight: Font.Medium
-                color: Theme.info
+                color: Theme.kind
             }
         }
 
@@ -88,7 +88,7 @@ Rectangle {
                 elide: Text.ElideRight
                 font.family: Style.family
                 font.pixelSize: Style.small
-                color: Style.muted
+                color: Theme.time
             }
 
             Text {

@@ -18,6 +18,18 @@
         text = builtins.readFile ../../scripts/bare/wall-thumbs.sh;
       };
 
+      wallhaven = pkgs.writeShellApplication {
+        name = "wallhaven";
+        runtimeInputs = with pkgs; [
+          coreutils
+          curl
+          findutils
+          gawk
+          imagemagick
+        ];
+        text = builtins.readFile ../../scripts/bare/wallhaven.sh;
+      };
+
       note = pkgs.writeShellApplication {
         name = "note";
         runtimeInputs = with pkgs; [
@@ -37,6 +49,10 @@
         note = {
           package = note;
           desc = "open a note";
+        };
+        wallhaven = {
+          package = wallhaven;
+          desc = "save a Wallhaven wallpaper at 1920x1080, or read the hues of some";
         };
         wall-thumbs = {
           package = wall-thumbs;

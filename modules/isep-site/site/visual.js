@@ -1,5 +1,6 @@
 const OCCLUDE = "#ffc9c9"
-const kinds = { mermaid: "mermaid", plantuml: "plantuml", puml: "plantuml", dot: "dot", graphviz: "dot", typst: "typst" }
+const kinds = { mermaid: "mermaid", plantuml: "plantuml", puml: "plantuml", dot: "dot", graphviz: "dot", typst: "typst", sketch: "sketch" }
+const SCALE = { typst: 4 / 3, sketch: 5 / 3 }
 const SVGNS = "http://www.w3.org/2000/svg"
 
 const strip = (src) => {
@@ -170,7 +171,7 @@ export const draw = async (root) => {
         try {
           const svg = clean(await server(j.kind, j.text, j.fig))
           delete j.fig.dataset.wait
-          fit(svg, j.kind === "typst" ? 4 / 3 : 1)
+          fit(svg, SCALE[j.kind] ?? 1)
           j.fig.append(svg)
         } catch (e) {
           failed(j, `This ${j.kind} diagram could not be drawn (${e.message}).`)
@@ -229,7 +230,7 @@ export const terms = async (article, md) => {
     const found = await Promise.all(
       links.map(async (href) => {
         const res = await fetch(`${href}?download`)
-        return res.ok ? parseDefs(await res.text(), href) : []
+        return res.ok ? parseDefs(await res.text(), href.replace(/\/index\.md$/i, "/")) : []
       }),
     )
     defs = found.flat()
@@ -288,7 +289,7 @@ export const terms = async (article, md) => {
     clearTimeout(hide)
     const d = byTerm.get(span.dataset.term.toLowerCase())
     const here = d.href === location.pathname
-    card.innerHTML = `<div class="co co-def"><div class="co-head"><span>${md.renderInline(d.title)}</span></div><div class="co-body">${md.render(d.body)}</div></div>${here ? "" : `<a href="${d.href}">${decodeURIComponent(d.href.split("/").pop())}</a>`}`
+    card.innerHTML = `<div class="co co-def"><div class="co-head"><span>${md.renderInline(d.title)}</span></div><div class="co-body">${md.render(d.body)}</div></div>${here ? "" : `<a href="${d.href}">${decodeURIComponent(d.href.split("/").filter(Boolean).pop())}</a>`}`
     card.hidden = false
     const r = span.getBoundingClientRect()
     const w = Math.min(420, innerWidth - 16)

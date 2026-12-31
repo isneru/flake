@@ -115,12 +115,11 @@ PanelWindow {
                     track: Theme.alpha(Theme.fg, 0.07)
                 }
 
-                Item {
+                Rounded {
                     visible: !!root.spec.art
                     anchors.verticalCenter: parent.verticalCenter
                     width: 64
                     height: 64
-                    clip: true
 
                     Image {
                         readonly property bool letterboxed: /ytimg\.com\/vi\/[^/]+\/hqdefault/.test(root.spec.art)

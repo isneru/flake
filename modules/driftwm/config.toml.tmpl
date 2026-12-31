@@ -1,0 +1,112 @@
+autostart = ["~/.config/driftwm/start.sh"]
+focus_follows_mouse = true
+
+[session]
+restore_windows = false
+restore_camera = false
+
+[input.keyboard]
+layout = "pt"
+options = "ctrl:nocaps,custom:shift_numlock_capslock"
+repeat_rate = 25
+repeat_delay = 200
+num_lock = true
+
+[input.trackpad]
+natural_scroll = true
+
+[input.mouse]
+accel_profile = "adaptive"
+
+[cursor]
+theme = "Bibata-Modern-Accent"
+
+[zoom]
+interact_min = 0.5
+
+[snap]
+gap = 8.0
+outer_gap = 8.0
+
+[decorations]
+default_mode = "minimal"
+corner_radius = 0
+shadow = true
+border_width = 1
+border_color = "#00000000"
+border_color_focused = "{{accentLine}}"
+
+[effects]
+blur_brightness = {{blurBrightness}}
+
+[background]
+type = "none"
+
+[bindings]
+disable_defaults = ["keys"]
+
+[mouse.on-window]
+"mod+left" = "move-window"
+"mod+shift+left" = "move-snapped-windows"
+"mod+right" = "resize-window-snapped"
+"mod+shift+right" = "resize-window"
+
+[gestures.anywhere]
+"4-finger-swipe" = "center-nearest"
+"mod+3-finger-swipe" = "center-nearest"
+
+[[window_rules]]
+app_id = "*"
+fill = true
+
+[[window_rules]]
+app_id = "/^(kitty|kitty-phone|swayimg|steam|steam_app_.*)$/"
+fill = false
+
+[[window_rules]]
+title = "/^Picture.in.[Pp]icture$/"
+fill = false
+float = true
+
+[[window_rules]]
+app_id = "/^(swayimg|filepicker|xdg-desktop-portal-gtk|steam)$/"
+float = true
+
+[[window_rules]]
+app_id = "steam"
+title = "Steam"
+float = false
+
+[[window_rules]]
+app_id = "/^(kitty|kitty-phone|yazi|filepicker|org\\.pwmt\\.zathura|[Ee]macs|vesktop|calendar|deadlines|moodle|outlook|vela|whatsapp)$/"
+blur = true
+
+[[window_rules]]
+app_id = "quickshell-bare-bar"
+blur = true
+
+[[window_rules]]
+app_id = "yazi"
+size = [1200, 760]
+
+[[window_rules]]
+app_id = "filepicker"
+size = [1100, 650]
+
+[[window_rules]]
+app_id = "xdg-desktop-portal-gtk"
+size = [800, 500]
+
+[[window_rules]]
+app_id = "kitty-phone"
+focus_on_open = false
+
+[[window_rules]]
+app_id = "vesktop"
+position = [0, 1200]
+focus_on_open = false
+
+[[window_rules]]
+app_id = "/^(gcr.*|org\\.gnome\\.keyring.*|.*ssh-askpass|polkit-.*)$/"
+fill = false
+pinned_to_screen = true

@@ -57,12 +57,13 @@ PanelWindow {
             readonly property int pad: 10
 
             x: Math.round(Math.max(4, Math.min(parent.width - width - 4, root.anchor - width / 2)))
-            y: parent.height - height
+            y: parent.height - height - 4
             implicitWidth: col.implicitWidth + box.pad * 2
             implicitHeight: col.implicitHeight + box.pad
             width: implicitWidth
             height: implicitHeight
-            color: Mode.alpha(Theme.bgDim, 0.94)
+            radius: Mode.roundCard
+            color: Theme.bg
             border.width: 1
             border.color: Theme.edge
 

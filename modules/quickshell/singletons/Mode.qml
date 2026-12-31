@@ -11,6 +11,11 @@ Singleton {
     readonly property int barHeight: barFont + 12
     readonly property int barIcon: Math.round(barFont * 0.8)
 
+    readonly property int inset: 8
+    readonly property int round: 14
+    readonly property int roundCard: 10
+    readonly property int roundRow: 7
+
     property bool solid: false
 
     function alpha(c, a) {

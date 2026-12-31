@@ -22,12 +22,14 @@ Drop {
             out.push({ sel: "screen:" + s.name, label: /^eDP/.test(s.name) ? "laptop screen" : (s.model || s.name), right: `${s.name}, ${s.width}×${s.height}`, source: s });
         for (const w of Screencast.windows) {
             const app = Menu.short(w.appId) || "unknown app";
-            out.push({ sel: "window:" + w.handle, label: Menu.line(w.title) || "untitled", right: app, source: Screencast.toplevelFor(w) });
+            out.push({ sel: "window:" + w.handle, label: Menu.line(w.title) || "untitled", right: app, source: Screencast.toplevelFor(w), still: Wm.canvas ? Wm.stillFor(w) : "" });
         }
         return out;
     }
 
     onOpenChanged: if (open) {
+        if (Wm.canvas)
+            Wm.captureStills();
         grid.currentIndex = 0;
         grid.forceActiveFocus();
     }
@@ -56,7 +58,8 @@ Drop {
         Keys.onPressed: event => {
             const k = event.key;
             if (k === Qt.Key_R)
-                Screencast.pickRegion();
+                if (!Wm.canvas)
+                    Screencast.pickRegion();
             else if (k === Qt.Key_H)
                 grid.moveCurrentIndexLeft();
             else if (k === Qt.Key_L)
@@ -90,29 +93,47 @@ Drop {
                 NumberAnimation { target: tile; property: "rise"; to: 1; duration: Motion.enter; easing.type: Motion.curve }
             }
 
-            Rectangle {
-                id: frame
+            Rounded {
+                id: shape
                 width: parent.width - 28
                 height: Math.round(width * 9 / 16)
-                color: Theme.bgAlt
 
-                ScreencopyView {
-                    id: view
-                    readonly property real ar: sourceSize.height > 0 ? sourceSize.width / sourceSize.height : 16 / 9
-                    anchors.centerIn: parent
-                    width: Math.min(parent.width - 8, (parent.height - 8) * ar)
-                    height: width / ar
-                    captureSource: tile.modelData.source ?? null
-                    live: false
-                    paintCursor: false
-                    visible: hasContent
+                Rectangle {
+                    id: frame
+                    width: parent.width
+                    height: parent.height
+                    color: Theme.bgAlt
+
+                    ScreencopyView {
+                        id: view
+                        readonly property real ar: sourceSize.height > 0 ? sourceSize.width / sourceSize.height : 16 / 9
+                        anchors.centerIn: parent
+                        width: Math.min(parent.width - 8, (parent.height - 8) * ar)
+                        height: width / ar
+                        captureSource: tile.modelData.still ? null : tile.modelData.source ?? null
+                        live: false
+                        paintCursor: false
+                        visible: hasContent
+                    }
+
+                    Image {
+                        readonly property string path: tile.modelData.still ?? ""
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        source: Wm.stills[path] ? "file://" + path : ""
+                        cache: false
+                        fillMode: Image.PreserveAspectFit
+                        visible: status === Image.Ready
+                    }
                 }
             }
 
             Rectangle {
                 id: name
-                anchors.top: frame.bottom
-                width: frame.width
+                anchors.top: shape.bottom
+                anchors.topMargin: 4
+                width: shape.width
+                radius: Mode.roundRow
                 height: nameText.implicitHeight + 12
                 color: tile.picked ? Theme.accent : "transparent"
 
@@ -136,12 +157,12 @@ Drop {
 
             Text {
                 anchors.top: name.bottom
-                anchors.topMargin: 4
+                anchors.topMargin: 2
                 x: 8
-                width: frame.width - 16
+                width: shape.width - 16
                 text: tile.modelData.right
                 elide: Text.ElideRight
-                color: Theme.fgMuted
+                color: Theme.named
                 font.family: Theme.themeMono
                 font.pixelSize: Theme.themeSize - 2
                 renderType: Text.NativeRendering
@@ -160,15 +181,19 @@ Drop {
     footer: [
         TextButton {
             label: "share"
+            key: "Enter"
             primary: true
             onClicked: root.accept()
         },
         TextButton {
             label: "share a region"
+            visible: !Wm.canvas
+            key: "R"
             onClicked: Screencast.pickRegion()
         },
         TextButton {
             label: "deny"
+            key: "Esc"
             onClicked: Screencast.cancel()
         }
     ]

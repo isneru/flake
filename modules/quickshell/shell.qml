@@ -22,6 +22,7 @@ ShellRoot {
     WlSessionLock {
         id: sessionLock
         locked: Lock.locked
+        onSecureChanged: if (secure) Lock.secured()
 
         WlSessionLockSurface {
             id: lockSurface
@@ -43,8 +44,10 @@ ShellRoot {
     Auth {}
     Share {}
     Transfer {}
+    CallCard {}
     Cheatsheet {}
     Overview {}
+    Edges {}
     PaletteWindow {}
     ShotEditor {}
 
@@ -52,7 +55,12 @@ ShellRoot {
         target: "bare"
         function pop(kind: string): void { Mode.popRequested(kind); }
         function keys(): void { Mode.cheatsheet = !Mode.cheatsheet; }
-        function overview(): void { Mode.overview = !Mode.overview; }
+        function overview(): void {
+            if (Wm.canvas)
+                Wm.send({ Action: "zoom-to-fit" });
+            else
+                Mode.overview = !Mode.overview;
+        }
         function close(): void {
             BareState.close();
             Mode.popRequested("");
@@ -95,15 +103,6 @@ ShellRoot {
         delegate: Living {}
     }
 
-    IpcHandler {
-        target: "desktop"
-        function led(): string {
-            Desktop.toggleLed();
-            BareState.showOsd("msg", { label: "dot shader line", sub: Desktop.ledLine ? "on" : "off" });
-            return Desktop.ledLine ? "on" : "off";
-        }
-    }
-
     Loader {
         active: true
         asynchronous: true
@@ -111,6 +110,13 @@ ShellRoot {
         sourceComponent: ScreencopyView {
             captureSource: Quickshell.screens[0]
         }
+    }
+
+    IpcHandler {
+        target: "wm"
+        function pad(): void { Wm.togglePad(); }
+        function pin(): void { Wm.togglePin(); }
+        function full(): void { Wm.toggleFullscreen(); }
     }
 
     IpcHandler {
@@ -225,10 +231,10 @@ ShellRoot {
     IpcHandler {
         target: "localsend"
         function send(path: string): string {
-            if (!LocalSend.stage([path]))
-                return "not a local file";
-            PaletteState.show("send");
-            return "staged " + LocalSend.outbox.length;
+            if (!Shelf.add([path]))
+                return "not added";
+            PaletteState.show("share");
+            return "on the shelf";
         }
         function to(device: string): string {
             const p = LocalSend.peers.find(x => x.alias === device || x.ip === device);
@@ -287,6 +293,14 @@ ShellRoot {
                 return t.dir + " " + t.name + " " + Math.floor(100 * t.sent / Math.max(1, t.total)) + "%";
             return LocalSend.ask ? "asking: " + LocalSend.ask.alias : "idle";
         }
+    }
+
+    IpcHandler {
+        target: "call"
+        function answer(): void { Calls.answer(); }
+        function hangup(): void { Calls.hangup(); }
+        function mute(): void { Calls.muted = !Calls.muted; }
+        function status(): string { return Calls.busy ? Calls.call.state : Calls.connected ? "idle" : "phone not connected"; }
     }
 
     IpcHandler {

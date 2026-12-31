@@ -1,0 +1,215 @@
+diff --git a/src/input/motion.rs b/src/input/motion.rs
+index ded8df0..3e1be65 100644
+--- a/src/input/motion.rs
++++ b/src/input/motion.rs
+@@ -4,7 +4,9 @@
+ 
+ use smithay::backend::input::{Event, InputBackend, InputTime, PointerMotionEvent};
+ use smithay::desktop::{WindowSurfaceType, layer_map_for_output};
++use smithay::input::dnd::DnDGrab;
+ use smithay::input::pointer::RelativeMotionEvent;
++use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+ use smithay::utils::{Logical, Point, SERIAL_COUNTER, Serial};
+ use smithay::wayland::compositor::RegionAttributes;
+ use smithay::wayland::shell::wlr_layer::Layer as WlrLayer;
+@@ -16,6 +18,10 @@ use crate::state::{DriftWm, FocusTarget, cursor_edge_pan_velocity, layer_map_out
+ use driftwm::canvas::{CanvasPos, ScreenPos, canvas_to_screen, clamp_to_output, screen_to_canvas};
+ use driftwm::config::HotCorner;
+ 
++/// How close to the edge a drag-and-drop pans the view, in screen px. Narrow, so
++/// that dragging a tab along the top of a filled window doesn't.
++const DRAG_ZONE: f64 = 8.0;
++
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub(crate) enum PointerMotionKind {
+     Relative,
+@@ -546,6 +552,14 @@ impl DriftWm {
+         self.cursor_edge_pan = enabled;
+     }
+ 
++    /// Whether the pointer carries a drag-and-drop another window can take.
++    pub(crate) fn pointer_drags_data(&self) -> bool {
++        self.seat.get_pointer().is_some_and(|pointer| {
++            pointer.with_grab(|_, grab| grab.is::<DnDGrab<DriftWm, WlDataSource, FocusTarget>>())
++                == Some(true)
++        })
++    }
++
+     /// Cursor edge-pan: recompute the velocity from the cursor's *current*
+     /// position every frame, rather than latching it on pointer-motion events.
+     ///
+@@ -584,7 +598,8 @@ impl DriftWm {
+         if pointer_grab == Some(true) || touch_grab == Some(true) {
+             return;
+         }
+-        if pointer_grab.is_some() || touch_grab.is_some() || !self.cursor_edge_pan {
++        let dragging = self.pointer_drags_data();
++        if (pointer_grab.is_some() || !self.cursor_edge_pan) && !dragging || touch_grab.is_some() {
+             // Anything still armed is the bare cursor's. Any other grab (a held
+             // click, a menu, a canvas drag, a pinned window's move) stops it,
+             // or it would slide the canvas on under the press until release.
+@@ -651,7 +666,11 @@ impl DriftWm {
+             screen_pos,
+             layer_map_output_size(&output),
+             usable,
+-            self.config.edge_pan_cursor_zone,
++            if dragging {
++                DRAG_ZONE
++            } else {
++                self.config.edge_pan_cursor_zone
++            },
+             self.config.edge_pan_min,
+             self.config.edge_pan_max,
+         );
+diff --git a/src/state/edge_pan.rs b/src/state/edge_pan.rs
+index 4f72d6f..0eb71d4 100644
+--- a/src/state/edge_pan.rs
++++ b/src/state/edge_pan.rs
+@@ -324,7 +324,12 @@ impl DriftWm {
+         if self.is_output_fullscreen(output) {
+             return None;
+         }
+-        let monitor_edges = self.monitor_facing_edges_at(output, screen_pos);
++        // A drag-and-drop waits at every edge: it may only be crossing to a bar.
++        let monitor_edges = if self.pointer_drags_data() {
++            Self::EDGE_LEFT | Self::EDGE_RIGHT | Self::EDGE_TOP | Self::EDGE_BOTTOM
++        } else {
++            self.monitor_facing_edges_at(output, screen_pos)
++        };
+         let mut os = output_state(output);
+         let mut immediate = requested;
+         let mut delayed_edges = 0;
+diff --git a/src/tests/pointer_drag.rs b/src/tests/pointer_drag.rs
+index 0a81520..f9a5735 100644
+--- a/src/tests/pointer_drag.rs
++++ b/src/tests/pointer_drag.rs
+@@ -1,12 +1,19 @@
+ //! Drag-and-drop started with the mouse.
+ 
+-use smithay::utils::Point;
++use std::time::{Duration, Instant};
++
++use smithay::utils::{Logical, Point};
+ 
+ use driftwm::config::BTN_LEFT;
+ 
++use super::client::ClientId;
+ use super::client::{DataDeviceEvent, DataSourceEvent};
+ use super::input_backend::{FakeDevice, pointer_to, press, release};
+-use super::{Fixture, PositionOfI32, map_window, pointer_focus, window_by_app_id};
++use super::{
++    Fixture, PositionOfI32, TICK, canvas_loc, map_window, park_view, pointer_focus,
++    window_by_app_id,
++};
++use crate::state::StageWindow;
+ 
+ /// kitty cancels a drag no event has answered within a few roundtrips, and the
+ /// pointer may rest that long. So the pointer leaves the client at once.
+@@ -19,7 +26,8 @@ fn a_mouse_drag_is_confirmed_before_the_pointer_moves() {
+     f.client(id).get_data_device();
+     f.double_roundtrip(id);
+     let window = window_by_app_id(&mut f, "a").unwrap();
+-    let at = f.state().stage.position_of_i32(&window).unwrap().to_f64() + Point::from((100.0, 100.0));
++    let at =
++        f.state().stage.position_of_i32(&window).unwrap().to_f64() + Point::from((100.0, 100.0));
+     let mouse = FakeDevice::mouse();
+     pointer_to(&mut f, &mouse, at);
+     press(&mut f, &mouse, BTN_LEFT);
+@@ -38,5 +46,96 @@ fn a_mouse_drag_is_confirmed_before_the_pointer_moves() {
+     f.double_roundtrip(id);
+     let state = &f.client(id).state;
+     assert!(state.data_device_events.contains(&DataDeviceEvent::Drop));
+-    assert!(!state.data_source_events.contains(&DataSourceEvent::Cancelled));
++    assert!(
++        !state
++            .data_source_events
++            .contains(&DataSourceEvent::Cancelled)
++    );
++}
++
++/// Window `a` around the origin with a drag started out of it, and window `b`
++/// past the left edge of the 1920x1080 view.
++fn dragging_out_of_a() -> (
++    Fixture,
++    FakeDevice,
++    ClientId,
++    wayland_client::protocol::wl_surface::WlSurface,
++) {
++    let mut f = Fixture::new();
++    f.add_output(1, (1920, 1080));
++    let a = f.add_client();
++    let b = f.add_client();
++    let a_surface = map_window(&mut f, a, "a", (400, 300));
++    let b_surface = map_window(&mut f, b, "b", (400, 300));
++    for (app_id, at) in [("a", (400, 300)), ("b", (-600, 300))] {
++        let window = window_by_app_id(&mut f, app_id).unwrap();
++        f.state()
++            .map_window(StageWindow::Client(window), canvas_loc(at.into()), false);
++    }
++    park_view(&mut f, Point::from((0.0, 0.0)), 1.0);
++    for id in [a, b] {
++        f.client(id).get_data_device();
++        f.double_roundtrip(id);
++    }
++    let mouse = FakeDevice::mouse();
++    pointer_to(&mut f, &mouse, Point::from((500.0, 400.0)));
++    press(&mut f, &mouse, BTN_LEFT);
++    f.double_roundtrip(a);
++    let serial = f.client(a).state.pointer_button_serial.unwrap();
++    f.client(a).start_drag(&a_surface, serial);
++    f.double_roundtrip(a);
++    (f, mouse, b, b_surface)
++}
++
++/// Camera travel over `ticks` production frames, each a real [`TICK`] long.
++fn travel(f: &mut Fixture, ticks: u32) -> Point<f64, Logical> {
++    let before = f.state().camera();
++    for _ in 0..ticks {
++        std::thread::sleep(TICK);
++        f.state().last_animation_tick = Instant::now() - TICK;
++        f.state().tick_all_animations();
++    }
++    f.state().camera() - before
++}
++
++#[test]
++fn a_drag_held_at_the_edge_pans_to_a_window_out_of_view() {
++    let (mut f, mouse, b, b_surface) = dragging_out_of_a();
++    pointer_to(&mut f, &mouse, Point::from((1.0, 400.0)));
++    assert_eq!(travel(&mut f, 1).x, 0.0, "the pan waits first");
++
++    std::thread::sleep(Duration::from_millis(130));
++    for _ in 0..200 {
++        travel(&mut f, 1);
++        if f.state().camera().x < -500.0 {
++            break;
++        }
++    }
++    assert!(f.state().camera().x < -500.0);
++    f.double_roundtrip(b);
++    assert!(
++        f.client(b)
++            .state
++            .data_device_events
++            .contains(&DataDeviceEvent::Enter { surface: b_surface }),
++        "the window that slid under the pointer is offered the drop"
++    );
++
++    release(&mut f, &mouse, BTN_LEFT);
++    f.double_roundtrip(b);
++    assert!(
++        f.client(b)
++            .state
++            .data_device_events
++            .contains(&DataDeviceEvent::Drop)
++    );
++    assert_eq!(travel(&mut f, 12).x, 0.0, "the pan ends with the drag");
++}
++
++#[test]
++fn a_drag_short_of_the_edge_does_not_pan() {
++    let (mut f, mouse, ..) = dragging_out_of_a();
++    pointer_to(&mut f, &mouse, Point::from((12.0, 400.0)));
++    std::thread::sleep(Duration::from_millis(130));
++    assert_eq!(travel(&mut f, 12).x, 0.0);
+ }

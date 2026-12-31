@@ -10,12 +10,13 @@ Rectangle {
     property bool active: false
     property bool spinning: false
     property color tint: Style.dim
+    property color hoverFill: Style.hover
     signal activated
 
     implicitWidth: 28
     implicitHeight: 28
     radius: Style.r(9)
-    color: root.active ? Style.picked : (hover.hovered ? Style.hover : Style.clear)
+    color: root.active ? Style.picked : (hover.hovered ? root.hoverFill : Style.clear)
 
     Behavior on color {
         ColorAnimation {

@@ -31,10 +31,16 @@ QtObject {
     readonly property color magenta: colors.magenta ?? "#e294d2"
     readonly property color cyan: colors.cyan ?? "#5fc9d8"
 
+    readonly property color number: readable(cyan)
+    readonly property color time: readable(fgDim)
+    readonly property color named: readable(blue)
+    readonly property color kind: readable(green)
+
     readonly property var groupColors: [blue, green, yellow, magenta, cyan, red]
 
     readonly property string mono: colors.mono || "monospace"
     readonly property string sans: colors.sans || "Outfit"
+    readonly property string icons: "lucide"
     readonly property int size: parseInt(colors.size ?? "0") || 16
     readonly property int sizeSmall: parseInt(colors.sizeSmall ?? "0") || Math.round(size * 0.9)
     readonly property int sizeTiny: Math.round(sizeSmall * 0.8)
@@ -49,6 +55,22 @@ QtObject {
 
     function raw(c, a) {
         return Qt.rgba(c.r, c.g, c.b, a);
+    }
+
+    function luminance(c) {
+        const f = v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    }
+
+    function readable(c) {
+        const paper = luminance(bg);
+        for (let t = 0; t < 1; t += 0.1) {
+            const out = Qt.tint(c, raw(fg, t));
+            const ink = luminance(out);
+            if ((Math.max(ink, paper) + 0.05) / (Math.min(ink, paper) + 0.05) >= 4.5)
+                return out;
+        }
+        return fg;
     }
 
     function groupColor(name) {

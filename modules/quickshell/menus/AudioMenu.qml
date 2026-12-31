@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Services.Pipewire
 import "root:/singletons"
 
@@ -50,6 +49,7 @@ Scope {
     function mixerRows() {
         const level = (key, label, n, section) => ({ key: key, label: label, cat: "", section: section, menu: "audiolevel", title: label, args: { node: key }, adjust: true,
             meter: n?.audio?.volume ?? 0, muted: !!n?.audio?.muted,
+            tint: { right: n?.audio?.muted ? "warning" : "number" },
             right: n?.audio?.muted ? "muted" : Math.round((n?.audio?.volume ?? 0) * 100) + "%" });
         const devs = Menu.audioNodes.filter(n => !n.isStream);
         const device = (list, current, section) => {
@@ -60,7 +60,7 @@ Scope {
                 .map((r, i) => i === 0 ? Object.assign(r, { section: section }) : r);
         };
         const streams = Menu.audioNodes.filter(n => n.isStream && n.isSink);
-        const external = Hyprland.monitors.values.some(m => !m.name.startsWith("eDP"));
+        const external = Wm.api.monitors.values.some(m => !m.name.startsWith("eDP"));
         return [level("volume", "volume", Audio.sink, "levels"), level("mic", "microphone", Audio.micNode)]
             .concat(device(devs.filter(n => n.isSink && (external || n === Pipewire.defaultAudioSink || !/HDMI|DisplayPort/.test(n.description ?? ""))), Pipewire.defaultAudioSink, "outputs"))
             .concat(device(devs.filter(n => !n.isSink), Pipewire.defaultAudioSource, "inputs"))

@@ -16,7 +16,12 @@ CACHE = Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "phone-walls"
 STATE = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local" / "state"))
 SOURCE = STATE / "quickshell" / "wallpaper-source"
 SIZE = (180, 390)
-SESSION = ("WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE", "DISPLAY")
+SESSION = (
+    "WAYLAND_DISPLAY",
+    "HYPRLAND_INSTANCE_SIGNATURE",
+    "XDG_CURRENT_DESKTOP",
+    "DISPLAY",
+)
 SAFE = re.compile(r"[A-Za-z0-9._+-]+")
 
 

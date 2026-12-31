@@ -1,0 +1,192 @@
+core = [
+  "appearance",
+  "audio",
+  "auth",
+  "bare",
+  "boot",
+  "cli",
+  "coredump",
+  "cursor",
+  "desktop",
+  "driftwm",
+  "files",
+  "flake",
+  "gtk",
+  "icons",
+  "kitty",
+  "locales",
+  "networking",
+  "nix",
+  "packages",
+  "packages/core.nix",
+  "qt",
+  "quickshell",
+  "rebuild",
+  "screencast",
+  "scripts",
+  "sddm",
+  "starship",
+  "system-manager",
+  "theme-engine",
+  "utils",
+]
+
+personal = [
+  "assistant",
+  "calendar",
+  "deadlines",
+  "installer",
+  "isep-site",
+  "mic",
+  "moodle",
+  "outlook",
+  "packages/personal.nix",
+  "phone",
+  "sc",
+  "secrets",
+  "sessions",
+  "vela-phone",
+  "wireguard",
+]
+
+hardware = ["gaming", "secureboot"]
+
+[[module]]
+name = "vela"
+group = "Everyday"
+label = "Vela"
+desc = "Web browser driven by the keyboard"
+default = true
+
+[[module]]
+name = "mpv"
+group = "Everyday"
+label = "mpv"
+desc = "Video player"
+default = true
+
+[[module]]
+name = "zathura"
+group = "Everyday"
+label = "Zathura"
+desc = "PDF reader"
+default = true
+
+[[module]]
+name = "music"
+group = "Everyday"
+label = "YouTube Music"
+desc = "Plays from the palette, with your own account"
+default = false
+
+[[module]]
+name = "vesktop"
+group = "Chat"
+label = "Vesktop"
+desc = "Discord, in the colours of the theme"
+default = true
+
+[[module]]
+name = "whatsapp"
+group = "Chat"
+label = "WhatsApp"
+desc = "A client you link to your phone"
+default = false
+
+[[module]]
+name = "office"
+group = "Work"
+label = "Office"
+desc = "Office documents and the Microsoft fonts"
+default = false
+
+[[module]]
+name = "oleafly"
+group = "Work"
+label = "Oleafly"
+desc = "LaTeX and Typst editor"
+default = false
+
+[[module]]
+name = "excalidraw"
+group = "Work"
+label = "Excalidraw"
+desc = "Whiteboard for drawings and diagrams"
+default = false
+
+[[module]]
+name = "neovim"
+group = "Code"
+label = "Neovim"
+desc = "Editor in the terminal"
+default = true
+
+[[module]]
+name = "emacs"
+group = "Code"
+label = "Emacs"
+desc = "Editor in a window, with VS Code's shortcuts"
+default = false
+
+[[module]]
+name = "packages/optional.nix"
+group = "Code"
+label = "Developer tools"
+desc = "Compilers, Node, GitHub CLI and diagram tools"
+default = false
+
+[[module]]
+name = "claude"
+group = "Code"
+label = "Claude Code extras"
+desc = "Theme and skills for Claude Code"
+default = false
+
+[[module]]
+name = "blood"
+group = "Code"
+label = "Blood"
+desc = "The Blood language and its compiler"
+default = false
+
+[[module]]
+name = "virtualisation"
+group = "Code"
+label = "Virtual machines"
+desc = "virt-manager and Docker"
+default = false
+
+[[module]]
+name = "bluetooth"
+group = "System"
+label = "Bluetooth"
+desc = "Headphones, controllers and other devices"
+default = true
+
+[[module]]
+name = "localsend"
+group = "System"
+label = "LocalSend"
+desc = "Send files to phones and computers nearby"
+default = true
+
+[[module]]
+name = "hyprland"
+group = "System"
+label = "Hyprland"
+desc = "A second desktop to pick on the login screen"
+default = true
+
+[[module]]
+name = "replay"
+group = "System"
+label = "Instant replay"
+desc = "Save the last seconds of the screen as a clip"
+default = false
+
+[[module]]
+name = "mouse"
+group = "System"
+label = "SteelSeries mouse"
+desc = "Battery level of a wireless SteelSeries mouse"
+default = false

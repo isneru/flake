@@ -139,9 +139,9 @@ Item {
             spacing: 14
 
             Empty {
-                glyph: root.linked ? "messages-square" : "unlink"
+                glyph: !Chats.ready ? "" : root.linked ? "messages-square" : "unlink"
                 title: !Chats.ready ? "" : root.linked ? "No chats yet" : "Not linked"
-                detail: root.linked ? "" : "Link this computer as a WhatsApp device"
+                detail: root.linked || !Chats.ready ? "" : "Link this computer as a WhatsApp device"
             }
 
             Rectangle {
@@ -221,7 +221,7 @@ Item {
                     font.family: Style.family
                     font.pixelSize: Style.small
                     font.italic: !!Chats.chat && !!Chats.chat.typing
-                    color: Chats.chat && (Chats.chat.typing || Chats.chat.online) ? Theme.accent : Style.muted
+                    color: Chats.chat && (Chats.chat.typing || Chats.chat.online) ? Theme.success : Style.muted
                 }
             }
 
@@ -320,7 +320,7 @@ Item {
                     text: Chats.hits.length ? `${Chats.hit + 1} of ${Chats.hits.length}` : "no matches"
                     font.family: Style.family
                     font.pixelSize: Style.small
-                    color: Chats.hits.length ? Style.muted : Theme.warning
+                    color: Chats.hits.length ? Theme.number : Theme.warning
                 }
 
                 IconButton {
@@ -376,6 +376,14 @@ Item {
                 view.lastY = view.contentY;
             }
             onStickChanged: view.seenCount = view.count
+
+            Skeleton {
+                parent: view
+                y: 8
+                width: Math.min(view.width, 560)
+                face: true
+                loading: Chats.jid !== "" && !Chats.threadReady
+            }
 
             Rectangle {
                 id: jump
@@ -611,7 +619,7 @@ Item {
                         elide: Text.ElideLeft
                         font.family: Style.family
                         font.pixelSize: Style.small
-                        color: tagRow.chosen ? Style.onAccent : Style.muted
+                        color: tagRow.chosen ? Style.onAccent : Theme.number
                     }
                 }
             }
@@ -988,7 +996,7 @@ Item {
                     Icon {
                         text: "file-text"
                         size: 22
-                        color: Theme.accent
+                        color: Theme.kind
                     }
 
                     Text {

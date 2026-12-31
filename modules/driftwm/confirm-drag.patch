@@ -1,0 +1,75 @@
+diff --git a/src/handlers/mod.rs b/src/handlers/mod.rs
+index 9c6957e..086da1e 100644
+--- a/src/handlers/mod.rs
++++ b/src/handlers/mod.rs
+@@ -158,7 +158,9 @@ impl WaylandDndGrabHandler for DriftWm {
+                 let pointer = seat.get_pointer().unwrap();
+                 let start_data = pointer.grab_start_data().unwrap();
+                 let grab = DnDGrab::new_pointer(&self.display_handle, start_data, source, seat);
+-                pointer.set_grab(self, grab, serial, Focus::Keep);
++                // The leave tells the client its drag began: kitty cancels one
++                // that no event answers within a few roundtrips.
++                pointer.set_grab(self, grab, serial, Focus::Clear);
+                 None
+             }
+             dnd::GrabType::Touch => {
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+index 6abfb3b..1a5e115 100644
+--- a/src/tests/mod.rs
++++ b/src/tests/mod.rs
+@@ -120,6 +120,7 @@ mod pinned_phantom;
+ mod pinned_scroll;
+ mod places;
+ mod pointer_constraints;
++mod pointer_drag;
+ mod pointer_motion_dedup;
+ mod pointer_pull;
+ mod popup_membership;
+diff --git a/src/tests/pointer_drag.rs b/src/tests/pointer_drag.rs
+new file mode 100644
+index 0000000..0a81520
+--- /dev/null
++++ b/src/tests/pointer_drag.rs
+@@ -0,0 +1,42 @@
++//! Drag-and-drop started with the mouse.
++
++use smithay::utils::Point;
++
++use driftwm::config::BTN_LEFT;
++
++use super::client::{DataDeviceEvent, DataSourceEvent};
++use super::input_backend::{FakeDevice, pointer_to, press, release};
++use super::{Fixture, PositionOfI32, map_window, pointer_focus, window_by_app_id};
++
++/// kitty cancels a drag no event has answered within a few roundtrips, and the
++/// pointer may rest that long. So the pointer leaves the client at once.
++#[test]
++fn a_mouse_drag_is_confirmed_before_the_pointer_moves() {
++    let mut f = Fixture::new();
++    f.add_output(1, (1920, 1080));
++    let id = f.add_client();
++    let surface = map_window(&mut f, id, "a", (400, 300));
++    f.client(id).get_data_device();
++    f.double_roundtrip(id);
++    let window = window_by_app_id(&mut f, "a").unwrap();
++    let at = f.state().stage.position_of_i32(&window).unwrap().to_f64() + Point::from((100.0, 100.0));
++    let mouse = FakeDevice::mouse();
++    pointer_to(&mut f, &mouse, at);
++    press(&mut f, &mouse, BTN_LEFT);
++    f.double_roundtrip(id);
++    let serial = f.client(id).state.pointer_button_serial.unwrap();
++
++    f.client(id).start_drag(&surface, serial);
++    f.double_roundtrip(id);
++
++    assert!(f.state().seat.get_pointer().unwrap().is_grabbed());
++    assert_eq!(pointer_focus(&mut f), None);
++
++    pointer_to(&mut f, &mouse, at + Point::from((20.0, 0.0)));
++    f.double_roundtrip(id);
++    release(&mut f, &mouse, BTN_LEFT);
++    f.double_roundtrip(id);
++    let state = &f.client(id).state;
++    assert!(state.data_device_events.contains(&DataDeviceEvent::Drop));
++    assert!(!state.data_source_events.contains(&DataSourceEvent::Cancelled));
++}

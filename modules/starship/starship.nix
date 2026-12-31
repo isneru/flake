@@ -6,7 +6,7 @@
       enableZshIntegration = true;
       settings = {
         add_newline = true;
-        format = "$time$username$hostname$directory$character";
+        format = "$time$username$hostname$character$directory ";
 
         time = {
           disabled = false;
@@ -31,8 +31,8 @@
         directory = {
           truncation_length = 3;
           truncation_symbol = "";
-          style = "bg:240 fg:253";
-          format = "[ $path ]($style)";
+          style = "bg:prev_bg fg:prev_fg";
+          format = "[$path ]($style)";
         };
 
         git_branch = {
@@ -48,8 +48,9 @@
         };
 
         character = {
-          success_symbol = "[ ❯ ](fg:253)";
-          error_symbol = "[ ❯ ](fg:red)";
+          success_symbol = "[ ](bg:240 fg:253)";
+          error_symbol = "[ ](bg:234 fg:19)";
+          format = "$symbol";
         };
       };
     };

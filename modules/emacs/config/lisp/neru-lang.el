@@ -40,7 +40,8 @@
       eldoc-echo-area-use-multiline-p nil
       eldoc-box-max-pixel-width 640
       flymake-fringe-indicator-position nil
-      flymake-margin-indicator-position nil)
+      flymake-margin-indicator-position nil
+      flymake-autoresize-margins nil)
 
 (define-derived-mode neru-vue-mode web-mode "Vue")
 (add-to-list 'auto-mode-alist '("\\.vue\\'" . neru-vue-mode))
@@ -55,8 +56,12 @@
 (defvar neru-emmet '("emmet-language-server" "--stdio"))
 (defvar neru-tsdk-options `(:initializationOptions (:typescript (:tsdk ,(bound-and-true-p neru-nix-tsdk)))))
 
+(defun neru-java-server (_interactive project)
+  (let ((source (if (file-directory-p (expand-file-name "src" (project-root project))) "src" "")))
+    `("jdtls" :initializationOptions (:settings (:java (:project (:sourcePaths [,source])))))))
+
 (dolist (server
-         `((nix-ts-mode . ("nixd"))
+         `((nix-ts-mode . ,(neru-rass '("nib" "lsp") '("nixd")))
            ((python-ts-mode python-mode) . ,(neru-rass '("pyright-langserver" "--stdio") '("ruff" "server")))
            (((js-ts-mode :language-id "javascript") (typescript-ts-mode :language-id "typescript")
              (tsx-ts-mode :language-id "typescriptreact"))
@@ -68,6 +73,8 @@
            (svelte-mode . ,(neru-rass '("svelteserver" "--stdio") neru-tailwind neru-emmet))
            (((neru-vue-mode :language-id "vue")) . ,(append (neru-rass '("vue-language-server" "--stdio") '("vtsls" "--stdio") neru-tailwind neru-emmet)
                                                      neru-tsdk-options))
+           ((java-mode java-ts-mode)
+            . neru-java-server)
            (prisma-ts-mode . ("prisma-language-server" "--stdio"))
            (typst-ts-mode . ("tinymist"))
            ((LaTeX-mode latex-mode) . ("texlab"))
@@ -75,7 +82,8 @@
   (add-to-list 'eglot-server-programs server))
 
 (setq-default eglot-workspace-configuration
-              `(:nixd ,(bound-and-true-p neru-nix-nixd)
+              `(:nib (:configurationPreference "editorFirst")
+                :nixd ,(bound-and-true-p neru-nix-nixd)
                 :vtsls (:tsserver (:globalPlugins
                                    [(:name "@vue/typescript-plugin"
                                      :location ,(bound-and-true-p neru-nix-vue-plugin)

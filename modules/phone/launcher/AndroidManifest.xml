@@ -58,28 +58,13 @@
         android:authorities="dev.neru.bare.key"
         android:exported="true" />
     <activity
-        android:name=".Clip"
-        android:exported="false"
-        android:excludeFromRecents="true"
-        android:noHistory="true"
-        android:taskAffinity=""
-        android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-    <activity
         android:name=".ToClip"
         android:exported="true"
         android:excludeFromRecents="true"
         android:noHistory="true"
         android:taskAffinity=""
-        android:label="PC clipboard"
-        android:icon="@drawable/portal"
-        android:theme="@android:style/Theme.Translucent.NoTitleBar">
-      <intent-filter>
-        <action android:name="android.intent.action.SEND" />
-        <category android:name="android.intent.category.DEFAULT" />
-        <data android:mimeType="image/*" />
-        <data android:mimeType="text/plain" />
-      </intent-filter>
-    </activity>
+        android:permission="dev.neru.bare.permission.THEME"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     <activity
         android:name=".Approve"
         android:exported="false"
@@ -88,16 +73,6 @@
         android:taskAffinity=""
         android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     <receiver android:name=".ApproveReceiver" android:exported="true" />
-    <service
-        android:name=".ClipTile"
-        android:exported="true"
-        android:icon="@drawable/portal"
-        android:label="Copy to PC"
-        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-      <intent-filter>
-        <action android:name="android.service.quicksettings.action.QS_TILE" />
-      </intent-filter>
-    </service>
     <receiver android:name=".InboxReceiver" android:exported="false" />
     <receiver android:name=".SessionReceiver" android:exported="true" />
     <receiver android:name=".WallReceiver" android:exported="true" />

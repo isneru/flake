@@ -18,10 +18,14 @@ Singleton {
     Process {
         id: ctl
         onExited: code => {
-            if (root.enabled && code !== 0 && !daemon.running) {
-                daemon.command = ["hyprsunset", "-t", String(root.temperature)];
+            if (!root.enabled || code === 0)
+                return;
+            if (!daemon.running) {
+                daemon.command = Wm.canvas ? ["wl-gammarelay-rs", "run"] : ["hyprsunset", "-t", String(root.temperature)];
                 daemon.running = true;
             }
+            if (Wm.canvas)
+                settle.restart();
         }
     }
 
@@ -49,6 +53,8 @@ Singleton {
     }
 
     function apply() {
+        if (Wm.canvas)
+            return run(["busctl", "--user", "set-property", "rs.wl-gammarelay", "/", "rs.wl.gammarelay", "Temperature", "q", String(enabled ? temperature : 6500)]);
         run(enabled ? ["hyprctl", "hyprsunset", "temperature", String(temperature)] : ["hyprctl", "hyprsunset", "identity"]);
     }
 

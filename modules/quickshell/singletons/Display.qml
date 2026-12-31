@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 
 Singleton {
     id: root
@@ -19,7 +18,7 @@ Singleton {
         onFileChanged: reload()
         onLoaded: root.rules = root.parse(text())
         onLoadFailed: root.rules = ({})
-        onSaved: Quickshell.execDetached(["hyprctl", "reload"])
+        onSaved: Quickshell.execDetached(Wm.canvas ? ["system-manager", "monitors"] : ["hyprctl", "reload"])
     }
 
     function parse(t) {
@@ -54,7 +53,7 @@ Singleton {
     }
 
     function enabledCount() {
-        return Hyprland.monitors.values.filter(m => (root.ruleFor(m.name).disabled ?? "") !== "1").length;
+        return Wm.api.monitors.values.filter(m => (root.ruleFor(m.name).disabled ?? "") !== "1").length;
     }
 
     function set(name, key, value) {

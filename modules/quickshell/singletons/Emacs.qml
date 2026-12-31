@@ -1,13 +1,12 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 
 Singleton {
     id: root
 
-    readonly property var focused: Hyprland.activeToplevel
+    readonly property var focused: Wm.api.activeToplevel
     readonly property bool watching: (root.focused?.wayland?.appId ?? "").toLowerCase() === "emacs"
     readonly property int pid: root.watching ? (root.focused?.lastIpcObject?.pid ?? 0) : 0
     readonly property string title: root.watching ? (root.focused?.title ?? "") : ""
@@ -17,15 +16,17 @@ Singleton {
 
     readonly property bool running: root.pid > 0 && root.state.server !== undefined
     readonly property string mode: state.mode ?? ""
+    readonly property string message: state.message ?? ""
+    readonly property string hint: state.hint ?? ""
     readonly property color modeColor: root.mode === "INSERT" ? Theme.success : root.mode === "SELECT" ? Theme.ansiBrightMagenta : Theme.accent
 
     onFocusedChanged: {
         if (root.watching)
-            Hyprland.refreshToplevels();
+            Wm.api.refreshToplevels();
     }
     onWatchingChanged: {
         if (root.watching)
-            Hyprland.refreshToplevels();
+            Wm.api.refreshToplevels();
     }
     onPidChanged: {
         root.state = {};

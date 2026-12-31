@@ -27,12 +27,12 @@ get() {
   local url
   url=$(jq -rn --arg p "$1" '$p | split("/") | map(@uri) | join("/")')
   mkdir -p "$pages/_page/$1"
-  [[ -f $1/index.md && -n $1 ]] && url+=/
+  [[ -n $1 && -d $1 ]] && url+=/
   curl -fsS --path-as-is -o "$pages/_page/$1/index.html" "http://127.0.0.1:$PORT/$url"
 }
 
 get ""
-while IFS= read -r -d '' p; do get "$p"; done < <(walk \( -type d -o -type f -name '*.md' \) -print0)
+while IFS= read -r -d '' p; do get "$p"; done < <(walk \( -type d -o -type f -name '*.md' ! -path '*/*/index.md' \) -print0)
 
 status=$(curl -sS -o "$pages/_missing.html" -w '%{http_code}' "http://127.0.0.1:$PORT/_offline")
 [[ $status == 404 ]] || {

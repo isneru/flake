@@ -8,7 +8,8 @@ Column {
 
     property double month: Cal.monthOf(Cal.day)
     readonly property double first: Cal.monday(root.month)
-    readonly property real cell: width / 7
+    readonly property int gap: 4
+    readonly property real cell: (width - 6 * gap) / 7
 
     function shift(n: int): void {
         const d = new Date(root.month);
@@ -51,6 +52,8 @@ Column {
     }
 
     Row {
+        spacing: root.gap
+
         Repeater {
             model: ["M", "T", "W", "T", "F", "S", "S"]
 
@@ -63,13 +66,14 @@ Column {
                 text: modelData
                 font.family: Style.family
                 font.pixelSize: Style.tiny
-                color: Style.faint
+                color: Theme.kind
             }
         }
     }
 
     Grid {
         columns: 7
+        spacing: root.gap
 
         Repeater {
             model: 42
@@ -82,7 +86,7 @@ Column {
                 readonly property bool inMonth: new Date(day.start).getMonth() === new Date(root.month).getMonth()
                 readonly property bool today: Cal.midnight(Cal.now) === day.start
                 readonly property bool picked: Cal.view !== "agenda" && Cal.view !== "month" && day.start >= Cal.first && day.start < Cal.last
-                readonly property bool busy: Cal.within(Cal.shown, day.start, Cal.addDays(day.start, 1)).length > 0
+                readonly property bool busy: Cal.on(day.start).length > 0
 
                 width: root.cell
                 height: 28

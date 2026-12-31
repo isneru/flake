@@ -1,7 +1,4 @@
-{ config, ... }:
-let
-  inherit (config.flake.lib) lucide-term;
-in
+{ ... }:
 {
   flake.modules.nixos.neovim =
     { pkgs, ... }:
@@ -123,38 +120,33 @@ in
           titlestring = "%{%get(b:, 'scratch') ? 'scratch' : get(b:, 'term') ? 'term' : '%t'%}";
         };
 
-        extraFiles =
-          builtins.listToAttrs (
-            map
-              (n: {
-                name = "lua/neru/${n}.lua";
-                value.source = ./lua/neru + "/${n}.lua";
-              })
-              [
-                # keep-sorted start
-                "align"
-                "bar"
-                "buffers"
-                "callouts"
-                "colors"
-                "cursors"
-                "emmet"
-                "icons"
-                "init"
-                "lsp"
-                "numbers"
-                "read"
-                "scratch"
-                "statusline"
-                "term"
-                "tree"
-                "ui"
-                # keep-sorted end
-              ]
-          )
-          // {
-            "lua/lucide.lua".source = "${lucide-term pkgs}/share/lucide-term/lucide.lua";
-          };
+        extraFiles = builtins.listToAttrs (
+          map
+            (n: {
+              name = "lua/neru/${n}.lua";
+              value.source = ./lua/neru + "/${n}.lua";
+            })
+            [
+              # keep-sorted start
+              "align"
+              "bar"
+              "buffers"
+              "callouts"
+              "colors"
+              "cursors"
+              "emmet"
+              "init"
+              "lsp"
+              "numbers"
+              "read"
+              "scratch"
+              "statusline"
+              "term"
+              "tree"
+              "ui"
+              # keep-sorted end
+            ]
+        );
 
         extraPackages = with pkgs; [
           # keep-sorted start
@@ -174,8 +166,24 @@ in
 
         diagnostic.settings.signs = false;
 
+        lsp.servers.nib = {
+          enable = true;
+          package = inputs.nib.packages.${pkgs.stdenv.hostPlatform.system}.default;
+          config = {
+            cmd = [
+              "nib"
+              "lsp"
+            ];
+            filetypes = [ "nix" ];
+            root_markers = [
+              "flake.nix"
+              ".git"
+            ];
+          };
+        };
+
         plugins = {
-          web-devicons.enable = false;
+          web-devicons.enable = true;
           treesitter = {
             enable = true;
             settings.highlight.enable = true;
@@ -189,7 +197,6 @@ in
                 breadcrumb = "";
                 mappings = false;
                 separator = "";
-                keys.__raw = ''require("neru.icons").keys'';
               };
               show_help = false;
             };
@@ -275,7 +282,6 @@ in
                 enable = true;
                 settings = {
                   nixpkgs.expr = "(builtins.getFlake \"${flake}\").inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}";
-                  formatting.command = [ "nixfmt" ];
                   options = {
                     nixos.expr = "(builtins.getFlake \"${flake}\").nixosConfigurations.victus.options";
                     home-manager.expr = "(builtins.getFlake \"${flake}\").nixosConfigurations.victus.options.home-manager.users.type.getSubOptions [ ]";
@@ -307,7 +313,33 @@ in
               keymap.preset = "super-tab";
               signature.enabled = true;
 
-              appearance.kind_icons.__raw = ''require("neru.icons").kinds'';
+              appearance.kind_icons = {
+                Text = "";
+                Method = "";
+                Function = "";
+                Constructor = "";
+                Field = "";
+                Variable = "";
+                Property = "";
+                Class = "";
+                Interface = "";
+                Struct = "";
+                Module = "";
+                Unit = "";
+                Value = "";
+                Enum = "";
+                EnumMember = "";
+                Keyword = "";
+                Constant = "";
+                Snippet = "";
+                Color = "";
+                File = "";
+                Reference = "";
+                Folder = "";
+                Event = "";
+                Operator = "";
+                TypeParameter = "";
+              };
 
               completion = {
                 ghost_text.enabled = true;
@@ -415,15 +447,20 @@ in
               default_component_configs.container = {
                 enable_character_fade = false;
               };
-              default_component_configs.diagnostics.symbols.__raw = ''require("neru.icons").diagnostics'';
+              default_component_configs.diagnostics.symbols = {
+                error = "";
+                warn = "";
+                info = "";
+                hint = "";
+              };
               default_component_configs.modified.symbol = "*";
               default_component_configs.indent.with_markers = false;
               default_component_configs.icon = {
-                folder_closed.__raw = ''require("neru.icons").tree.folder_closed'';
-                folder_open.__raw = ''require("neru.icons").tree.folder_open'';
-                folder_empty.__raw = ''require("neru.icons").tree.folder_empty'';
-                folder_empty_open.__raw = ''require("neru.icons").tree.folder_empty_open'';
-                default.__raw = ''require("neru.icons").tree.default'';
+                folder_closed = "";
+                folder_open = "";
+                folder_empty = "";
+                folder_empty_open = "";
+                default = "󰧟";
                 provider.__raw = "function() end";
               };
               filesystem = {
@@ -633,20 +670,10 @@ in
             };
           };
 
-          trouble = {
-            enable = true;
-            settings.icons = {
-              folder_closed.__raw = ''require("neru.icons").tree.folder_closed .. " "'';
-              folder_open.__raw = ''require("neru.icons").tree.folder_open .. " "'';
-              kinds.__raw = ''vim.tbl_map(function(i) return i .. " " end, require("neru.icons").kinds)'';
-            };
-          };
+          trouble.enable = true;
 
           neogit.enable = true;
-          diffview = {
-            enable = true;
-            settings.use_icons = false;
-          };
+          diffview.enable = true;
 
           typst-preview.enable = true;
           vimtex = {
@@ -916,7 +943,7 @@ in
           ];
           text = ''
             export MD_READ_MATH=${../../scripts/neovim/md-math.mjs}
-            export MD_READ_UNICODE_MATH=${../claude/readable/hooks/unicode-math.ts}
+            ${lib.optionalString (builtins.pathExists ../claude) "export MD_READ_UNICODE_MATH=${../claude/readable/hooks/unicode-math.ts}"}
             exec python3 ${../../scripts/neovim/md-read.py} "$@"
           '';
         })
@@ -932,8 +959,8 @@ in
       };
 
       xdg.mimeApps.defaultApplications = lib.genAttrs textTypes (_: [
+        "emacs.desktop"
         "nvim-kitty.desktop"
-        "micro.desktop"
       ]);
 
       theme-engine.apps.nvim = {

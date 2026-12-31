@@ -37,10 +37,10 @@
         name = "calendar-app";
         runtimeInputs = [
           # keep-sorted start
-          pkgs.hyprland
           quickshell
           # keep-sorted end
         ];
+        runtimeEnv.__EGL_VENDOR_LIBRARY_FILENAMES = "/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json";
         text = builtins.readFile ../../scripts/calendar/calendar-app.sh;
       };
     in
@@ -52,8 +52,16 @@
 
       system-manager.commands.deadline = {
         package = deadline;
-        desc = "course deadlines: add from a template, open in nvim";
+        desc = "course deadlines: add from a template, open in Emacs";
       };
+
+      driftwm.binds = [
+        {
+          key = "mod+c";
+          action = "spawn ${app}/bin/calendar-app";
+          desc = "Calendar";
+        }
+      ];
 
       xdg.configFile = {
         "hypr/extra.lua".text = ''

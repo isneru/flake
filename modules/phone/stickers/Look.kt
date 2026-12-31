@@ -6,10 +6,13 @@ import android.animation.StateListAnimator
 import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.content.Context
 import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.PorterDuff
+import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Handler
@@ -31,8 +34,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import dev.neru.bare.Glyph
-import org.json.JSONObject
 import kotlin.math.pow
+import org.json.JSONObject
 
 const val LAUNCHER = "dev.neru.bare"
 val THEME: Uri = Uri.parse("content://$LAUNCHER.theme")
@@ -46,6 +49,24 @@ fun blend(a: Int, b: Int, t: Float) = Color.rgb(
     (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt(),
 )
 
+fun readable(ink: Int, paper: Int, fg: Int): Int {
+    val back = Color.luminance(paper)
+    for (step in 0..9) {
+        val out = blend(ink, fg, step / 10f)
+        val front = Color.luminance(out)
+        if ((maxOf(front, back) + 0.05f) / (minOf(front, back) + 0.05f) >= 4.5f) return out
+    }
+    return fg
+}
+
+class Emblem(context: Context) : DrawableWrapper(context.getDrawable(context.resources.getIdentifier("glyph", "drawable", context.packageName))) {
+    override fun onBoundsChange(bounds: Rect) {
+        val out = Rect(bounds)
+        out.inset(-bounds.width() * 5 / 8, -bounds.height() * 5 / 8)
+        drawable?.bounds = out
+    }
+}
+
 class Look(private val activity: Activity) {
     private val theme = runCatching {
         activity.contentResolver.query(THEME, null, null, null, null)?.use { if (it.moveToFirst()) JSONObject(it.getString(0)) else null }
@@ -54,37 +75,31 @@ class Look(private val activity: Activity) {
         val fallback = if (it.startsWith("bg")) Color.BLACK else if (it == "border") Color.DKGRAY else Color.WHITE
         runCatching { Color.parseColor(theme.getString(it)) }.getOrDefault(fallback)
     }
-    private val solid = theme.optString("look") == "solid"
-    val oneui = theme.optString("design", "oneui") != "bare"
     private val dark = Color.luminance(colors.getValue("bgDim")) < 0.5f
-    private val card = runCatching { Color.parseColor(theme.getString("bg")) }.getOrDefault(blend(colors.getValue("bgDim"), colors.getValue("bgAlt"), 0.5f)).let {
+    val card = runCatching { Color.parseColor(theme.getString("bg")) }.getOrDefault(blend(colors.getValue("bgDim"), colors.getValue("bgAlt"), 0.5f)).let {
         if (dark) blend(it, colors.getValue("bgAlt"), 0.35f) else it
     }
     private val assets = runCatching { activity.createPackageContext(LAUNCHER, 0).assets }.getOrNull()
-    val face: Typeface = if (oneui) Typeface.DEFAULT else assets?.let { runCatching { Typeface.createFromAsset(it, "fonts/${theme.optString("font")}.ttf") }.getOrNull() } ?: Typeface.MONOSPACE
-    val heavy: Typeface = if (oneui) Typeface.create(Typeface.DEFAULT, 600, false) else face
+    val face: Typeface = Typeface.DEFAULT
+    val heavy: Typeface = Typeface.create(Typeface.DEFAULT, 600, false)
     private val symbols = assets?.let { runCatching { Typeface.createFromAsset(it, "icons.ttf") }.getOrNull() }
-    private val ease = TimeInterpolator { 1f - (1f - it).pow(5) }
+    val ease = TimeInterpolator { 1f - (1f - it).pow(5) }
 
     fun dp(value: Int) = (value * activity.resources.displayMetrics.density).toInt()
 
-    fun color(key: String) = colors.getValue(key)
+    private val roles = mapOf("number" to "cyan", "named" to "blue", "kind" to "green").mapValues {
+        readable(runCatching { Color.parseColor(theme.getString(it.value)) }.getOrDefault(colors.getValue("fgMuted")), card, colors.getValue("fg"))
+    }
+
+    fun color(key: String) = roles[key] ?: colors.getValue(key)
 
     fun fill(key: String, alpha: Int) = color(key) and 0xffffff or (alpha shl 24)
 
-    fun veil(alpha: Int) = fill("bgDim", if (solid || oneui) 0xff else alpha)
+    fun cap(value: String) = if (value.isNotEmpty()) value[0].titlecase() + value.substring(1) else value
 
-    fun cap(value: String) = if (oneui && value.isNotEmpty()) value[0].titlecase() + value.substring(1) else value
-
-    fun frame(stroke: String = "border", tint: Int = veil(0xe0)) = GradientDrawable().apply {
-        if (oneui) {
-            setColor(if (stroke == "border") card else tint)
-            cornerRadius = dp(20).toFloat()
-            if (stroke != "border") setStroke(dp(2), color(stroke))
-        } else {
-            setColor(tint)
-            if (stroke == "border") setStroke(dp(1), color(stroke))
-        }
+    fun frame() = GradientDrawable().apply {
+        setColor(card)
+        cornerRadius = dp(20).toFloat()
     }
 
     fun pill(key: String) = GradientDrawable().apply {
@@ -92,7 +107,10 @@ class Look(private val activity: Activity) {
         cornerRadius = dp(999).toFloat()
     }
 
-    fun marked() = frame("accent", fill("accent", 0x26))
+    fun marked() = frame().apply {
+        setColor(fill("accent", 0x26))
+        setStroke(dp(2), color("accent"))
+    }
 
     fun text(size: Float, key: String, value: CharSequence = "") = TextView(activity).apply {
         textSize = size
@@ -114,7 +132,7 @@ class Look(private val activity: Activity) {
 
     fun mark(view: ImageView, name: String, key: String) {
         view.setColorFilter(color(key), PorterDuff.Mode.SRC_IN)
-        view.setImageDrawable(symbols?.let { Glyph(name, it) })
+        view.setImageDrawable(if (name == "sticker") Emblem(activity) else symbols?.let { Glyph(name, it) })
     }
 
     fun field(hint: String) = EditText(activity).apply {
@@ -146,7 +164,7 @@ class Look(private val activity: Activity) {
 
     fun tile(vararg children: View) = column(*children).apply {
         background = frame()
-        if (oneui) setPadding(dp(18), dp(16), dp(18), dp(16)) else setPadding(dp(14), dp(12), dp(14), dp(12))
+        setPadding(dp(18), dp(16), dp(18), dp(16))
     }
 
     fun <T : View> T.grow(): T = apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
@@ -207,23 +225,7 @@ class Look(private val activity: Activity) {
         view.animate().setDuration(ENTER).setInterpolator(ease).alpha(1f).start()
     }
 
-    fun surface(title: String, close: String?, body: View, vararg actions: View) = if (oneui) headed(title, close, body, *actions) else LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        setBackgroundColor(veil(0xf0))
-        val head = strip()
-        if (close != null) {
-            head.addView(button(glyph(close, "fg", 22)) { activity.finish() }.apply { layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = -dp(11) } })
-        } else {
-            head.addView(glyph("sticker", "accent", 22).apply { layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(5) } })
-        }
-        head.addView(line(20f, "fg", title).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(6) } })
-        actions.forEach(head::addView)
-        head.minimumHeight = dp(44)
-        addView(head)
-        addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
-    }
-
-    private fun headed(title: String, close: String?, body: View, vararg actions: View) = LinearLayout(activity).apply {
+    fun surface(title: String, close: String?, body: View, vararg actions: View, foot: View? = null) = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(color("bgDim"))
         val small = line(20f, "fg", cap(title)).apply {
@@ -258,6 +260,7 @@ class Look(private val activity: Activity) {
             small.alpha = 1f
         }
         addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        foot?.let(::addView)
     }
 
     fun scroll(content: View) = ScrollView(activity).apply {

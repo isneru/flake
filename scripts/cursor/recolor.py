@@ -10,7 +10,29 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 CANVAS = 256
-ROLES = {"#00FF00": "fill", "#0000FF": "outline", "#FF0000": "fill"}
+ROLES = {
+    "#00FF00": "fill",
+    "#0000FF": "outline",
+    "#FF0000": "fill",
+    "black": "fill",
+    "white": "outline",
+    "#4FADDF": "fill",
+    "#F1613A": "fill",
+    "#96C865": "fill",
+    "#FDBE2A": "fill",
+    "#F05024": "error",
+    "#FCB813": "warning",
+    "#7EBA41": "success",
+    "#32A0DA": "info",
+    "#FE0000": "error",
+    "#F27400": "warning",
+    "#06B231": "success",
+    "#0A6857": "success",
+    "#5F3BE4": "info",
+    "#179DD8": "info",
+    "#606060": "muted",
+    "#2C2C2C": "muted",
+}
 SCALES = (1, 1.5, 2)
 
 
@@ -173,6 +195,13 @@ def apply(slot: str, size: int) -> None:
         ["dconf", "write", "/org/gnome/desktop/interface/cursor-theme", f"'{slot}'"],
         check=False,
     )
+    if os.environ.get("XDG_CURRENT_DESKTOP") == "driftwm":
+        subprocess.run(
+            ["driftwm", "msg", "action", "reload-config"],
+            stdout=subprocess.DEVNULL,
+            check=False,
+        )
+        return
     if not shutil.which("hyprctl"):
         return
     subprocess.run(

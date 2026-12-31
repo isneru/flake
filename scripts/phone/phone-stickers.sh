@@ -2,7 +2,6 @@ src=${1:-}
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/phone-stickers"
 key="${XDG_DATA_HOME:-$HOME/.local/share}/phone-launcher/key.jks"
 frame="scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000"
-tray="scale=96:96:force_original_aspect_ratio=decrease,format=rgba,pad=96:96:(ow-iw)/2:(oh-ih)/2:color=0x00000000"
 threads=$(nproc)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -57,6 +56,9 @@ convert() {
     say "skipping $1, it is not animated"
   elif ! fit "$src" "$2"; then
     say "skipping $1, it does not fit under 500 KB"
+  elif ! grep -qa ANMF "$2"; then
+    rm -f "$2"
+    say "skipping $1, it converts to a single frame"
   fi
 }
 
@@ -122,13 +124,9 @@ else
   wait
   printf '\r\033[K' >&2
 
-  sources=()
   stickers=()
-  for i in "${!outs[@]}"; do
-    if [ -s "${outs[i]}" ]; then
-      sources+=("${candidates[i]}")
-      stickers+=("${outs[i]}")
-    fi
+  for out in "${outs[@]}"; do
+    [ -s "$out" ] && stickers+=("$out")
   done
 
   count=${#stickers[@]}
@@ -136,24 +134,13 @@ else
     say "a pack needs at least 3 animated stickers, found $count"
     exit 1
   fi
-  packs=$(((count + 29) / 30))
-  per=$(((count + packs - 1) / packs))
-
-  json=
-  for ((p = 0; p < packs; p++)); do
-    id="discord$((p + 1))"
-    mkdir "$work/assets/$id"
-    files=
-    for ((i = p * per; i < count && i < (p + 1) * per; i++)); do
-      cp "${stickers[i]}" "$work/assets/$id/$i.webp"
-      files+="${files:+,}\"$i.webp\""
-    done
-    ffmpeg -v error -i "${sources[p * per]}" -frames:v 1 -vf "$tray" "$work/assets/$id/tray.png"
-    json+="${json:+,}{\"id\":\"$id\",\"name\":\"Discord $((p + 1))\",\"stickers\":[$files]}"
-  done
+  mkdir "$work/assets/stickers"
+  cp "${stickers[@]}" "$work/assets/stickers/"
+  json=$(printf '"%s",' "${stickers[@]##*/}")
+  json=${json//.webp/}
   version=$(cat "${stickers[@]}" | sha1sum | cut -c1-16)
-  say "$count stickers in $packs pack(s)"
-  printf '{"version":"%s","packs":[%s]}\n' "$version" "$json" >"$work/assets/contents.json"
+  say "$count stickers"
+  printf '{"version":"%s","stickers":[%s]}\n' "$version" "${json%,}" >"$work/assets/contents.json"
   rm -rf "$saved"
   cp -r "$work/assets" "$saved"
 fi
@@ -188,31 +175,30 @@ add_packs() {
       sleep 1
     done
     if locked; then
-      say "still locked, open Stickers on the phone to add new packs"
+      say "still locked, open Stickers on the phone and tap Update WhatsApp"
       return
     fi
   fi
-  adb shell am start -S -W -n dev.neru.stickers/.Main >/dev/null
+  adb shell am start -S -W -n dev.neru.stickers/.Main --ez publish true >/dev/null
   while ((quiet < 5)); do
     ui=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null || true)
     node=$(grep -o 'resource-id="com.whatsapp:id/\(download\|update\)_btn"[^>]*' <<<"$ui" || true)
-    if [ -z "$node" ]; then
-      if grep -q 'resource-id="com.whatsapp:id/delete_btn"' <<<"$ui"; then
-        adb shell input keyevent KEYCODE_BACK
-        quiet=0
-      else
-        quiet=$((quiet + 1))
-      fi
+    if ! grep -q 'resource-id="com.whatsapp:id/\(download\|update\|delete\)_btn"' <<<"$ui"; then
+      quiet=$((quiet + 1))
       continue
     fi
     quiet=0
-    pack=$(grep -o -m1 'text="\(Discord\|Links\) [0-9]*"' <<<"$ui" || true)
+    pack=$(grep -o -m1 'text="[^"][^"]*"' <<<"$ui" | head -1 || true)
     if [ "$pack" = "$last" ] && ((stale < 4)); then
       stale=$((stale + 1))
       sleep 1
       continue
     fi
     stale=0
+    if [ -z "$node" ]; then
+      adb shell input keyevent KEYCODE_BACK
+      continue
+    fi
     read -r x1 y1 x2 y2 < <(sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' <<<"$node")
     adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
     last=$pack
@@ -233,7 +219,7 @@ if [ "$(adb get-state 2>/dev/null)" = device ]; then
   adb install -r --no-incremental "$work/stickers.apk"
   add_packs
 elif what=apk file=$work/stickers.apk && online && send phone -o ConnectTimeout=20 -o ProxyCommand="tailscale nc %h %p"; then
-  say "sent over the tailnet, install it and open Stickers to add any new pack"
+  say "sent over the tailnet, install it, then open Stickers and tap Update WhatsApp"
 else
   say "no adb device, and the phone is not reachable on the tailnet"
   exit 1

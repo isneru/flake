@@ -1,0 +1,114 @@
+diff --git a/src/input/actions.rs b/src/input/actions.rs
+index b813f7f..bd5843b 100644
+--- a/src/input/actions.rs
++++ b/src/input/actions.rs
+@@ -90,7 +90,7 @@ impl DriftWm {
+         let windows = self
+             .stage
+             .windows()
+-            .filter(|w| self.is_canvas_window(*w))
++            .filter(|w| self.is_shown_on_canvas(w))
+             .map(|w| {
+                 let closest = self.element_closest_point(origin, w);
+                 // A directional search needs a direction vector, and a
+@@ -179,7 +179,7 @@ impl DriftWm {
+                 let closest = self
+                     .stage
+                     .windows()
+-                    .filter(|w| self.is_canvas_window(*w))
++                    .filter(|w| self.is_shown_on_canvas(w))
+                     .min_by(|a, b| {
+                         let dist = |w: &StageWindow| {
+                             let c = self.nav_center(w);
+@@ -584,7 +584,7 @@ impl DriftWm {
+                     let windows = self
+                         .stage
+                         .windows()
+-                        .filter(|w| self.is_canvas_window(*w))
++                        .filter(|w| self.is_shown_on_canvas(w))
+                         .map(|w| {
+                             let loc = self.stage.position_of(w).unwrap_or_default();
+                             let size = w.geometry().size;
+diff --git a/src/state/navigation.rs b/src/state/navigation.rs
+index a7b2563..764c059 100644
+--- a/src/state/navigation.rs
++++ b/src/state/navigation.rs
+@@ -789,7 +789,7 @@ impl DriftWm {
+         driftwm::canvas::dynamic_min_zoom(
+             self.stage
+                 .windows()
+-                .filter(|w| self.is_canvas_window(*w))
++                .filter(|w| self.is_shown_on_canvas(w))
+                 .map(|w| {
+                     let loc = self.stage.position_of(w).unwrap_or_default();
+                     let size = w.geometry().size;
+@@ -1129,6 +1129,13 @@ impl DriftWm {
+             && !self.hidden_by_deferred_adopt(window)
+     }
+ 
++    /// [`Self::is_canvas_window`] for a window there is something to see of. One
++    /// that has yet to draw is parked where the view was when it was made, and
++    /// a helper that never draws stays there.
++    pub fn is_shown_on_canvas(&self, window: &StageWindow) -> bool {
++        self.is_canvas_window(window) && !self.awaiting_placement(window)
++    }
++
+     /// [`Self::is_canvas_window`] with the widget immunity lifted where
+     /// `widget = "movable"` says so: a movable widget is still canvas furniture —
+     /// below windows, out of navigation and alt-tab — but its geometry is the
+diff --git a/src/tests/unpainted_window.rs b/src/tests/unpainted_window.rs
+index 48517d9..81bdee0 100644
+--- a/src/tests/unpainted_window.rs
++++ b/src/tests/unpainted_window.rs
+@@ -2,8 +2,12 @@
+ 
+ use wayland_client::protocol::wl_surface::WlSurface;
+ 
++use driftwm::config::{Action, Direction};
++use smithay::utils::Point;
++
+ use super::client::ClientId;
+-use super::{Fixture, map_window, window_by_app_id};
++use super::{Fixture, map_window, park_view, settle, window_by_app_id};
++use crate::state::StageWindow;
+ 
+ /// Answer each new configure with a commit that attaches nothing, `rounds`
+ /// times at most.
+@@ -58,3 +62,37 @@ fn a_window_that_draws_late_is_still_placed() {
+     assert!(f.state().map_pending.is_empty());
+     map_window(&mut f, client, "next", (400, 300));
+ }
++
++#[test]
++fn a_window_that_never_draws_is_not_a_place_to_go() {
++    let mut f = Fixture::new();
++    f.add_output(1, (1920, 1080));
++    let client = f.add_client();
++    let window = f.client(client).create_window();
++    let surface = window.surface.clone();
++    window.set_app_id("steam_app_250900");
++    window.commit();
++    f.double_roundtrip(client);
++    acknowledge(&mut f, client, &surface, 3);
++    map_window(&mut f, client, "editor", (400, 300));
++    let editor = window_by_app_id(&mut f, "editor").unwrap();
++    f.state()
++        .map_window(StageWindow::Client(editor), (3000, 0), true);
++    park_view(&mut f, Point::from((2400.0, -400.0)), 1.0);
++    let camera = f.state().camera();
++    for dir in [
++        Direction::Up,
++        Direction::Down,
++        Direction::Left,
++        Direction::Right,
++    ] {
++        f.state().execute_action(&Action::FocusNearest(dir.clone()));
++        f.state().execute_action(&Action::CenterNearest(dir));
++        settle(&mut f);
++        assert_eq!(f.state().camera(), camera);
++    }
++    // Every window in view is the editor alone, close up.
++    f.state().execute_action(&Action::ZoomToFit);
++    settle(&mut f);
++    assert!(f.state().zoom() > 0.99, "{}", f.state().zoom());
++}

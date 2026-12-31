@@ -28,9 +28,9 @@ add)
   else
     [ -e "$file" ] || printf -- '---\nkind: delivery\ndue: %s\n---\n# %s\n\n## Entregar\n\n- [ ] \n\n## Enunciado\n\n## Repo\n\n## Grupo\n' "$when" "$title" >"$file"
   fi
-  exec kitty --directory "$ISEP/$course" -e nvim +"$line" "$file"
+  exec emacs +"$line" "$file"
   ;;
-open) exec kitty --directory "${2%/deadlines/*}" -e nvim "$2" ;;
+open) exec emacs "$2" ;;
 *)
   echo "usage: deadline add <course> <title> <due> [delivery | presentation <for> | test | exam] | open <file>" >&2
   exit 1

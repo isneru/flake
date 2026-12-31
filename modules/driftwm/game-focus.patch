@@ -1,0 +1,368 @@
+diff --git a/src/input/actions.rs b/src/input/actions.rs
+index 503e18c..b813f7f 100644
+--- a/src/input/actions.rs
++++ b/src/input/actions.rs
+@@ -76,6 +76,15 @@ impl DriftWm {
+             )
+         };
+ 
++        self.nearest_from(origin, skip, dir)
++    }
++
++    fn nearest_from(
++        &self,
++        origin: Point<f64, Logical>,
++        skip: Option<NavTarget>,
++        dir: &Direction,
++    ) -> Option<NavTarget> {
+         // Candidates are every canvas element, stand-ins included, so a
+         // directional swipe can land on one and Enter relaunches it.
+         let windows = self
+@@ -103,6 +112,35 @@ impl DriftWm {
+         canvas::find_nearest(origin, dir, windows.chain(anchors), skip.as_ref())
+     }
+ 
++    /// Whether `action` would take `window` out of fullscreen for nothing: a
++    /// step with nothing that way, or an arrangement of a game, which belongs to
++    /// the whole screen.
++    fn is_idle_in_fullscreen(&self, action: &Action, window: &Window) -> bool {
++        match action {
++            Action::CenterNearest(dir) | Action::FocusNearest(dir) => {
++                let Some(rect) = self.fullscreen_restore_rect(window) else {
++                    return false;
++                };
++                let bar = self.window_ssd_bar(window) as f64;
++                let origin = crate::state::visual_frame_center(rect.loc, rect.size, bar);
++                let skip = NavTarget::Window(StageWindow::Client(window.clone()));
++                self.nearest_from(origin, Some(skip), dir).is_none()
++            }
++            Action::NudgeWindow(_)
++            | Action::MoveToSnap(_)
++            | Action::GrowWindow(_)
++            | Action::ShrinkWindow(_)
++            | Action::ResizeToSnap(_)
++            | Action::CenterWindow
++            | Action::FitWindow
++            | Action::FitWindowSnapped
++            | Action::FillWindow
++            | Action::ZoomIn
++            | Action::ZoomReset => crate::state::is_game(window),
++            _ => false,
++        }
++    }
++
+     /// Land the camera on a bare anchor point. Unfocuses so the next
+     /// directional step searches from the viewport center — which is now the
+     /// anchor.
+@@ -194,6 +232,13 @@ impl DriftWm {
+             .active_fullscreen_window()
+             .or_else(|| self.pre_exited_fullscreen.take());
+ 
++        if self
++            .active_fullscreen_window()
++            .is_some_and(|w| self.is_idle_in_fullscreen(action, &w))
++        {
++            return;
++        }
++
+         // A suspend of a fullscreen window must record the windowed rect, not
+         // the fullscreen buffer the client still reports until it acks the exit
+         // configure the prelude below sends. Capture it before the exit.
+diff --git a/src/input/pointer.rs b/src/input/pointer.rs
+index ce0532c..9a8cddf 100644
+--- a/src/input/pointer.rs
++++ b/src/input/pointer.rs
+@@ -675,6 +675,14 @@ impl DriftWm {
+                 if !is_widget {
+                     // Normal window: raise + focus (with modal redirect)
+                     self.raise_and_focus(window, serial);
++                    // The press only asks for the game back, so the game does
++                    // not get it.
++                    if self.is_left_game(window) {
++                        self.swallowed_buttons.insert(button);
++                        let window = window.clone();
++                        self.enter_fullscreen(&window, None);
++                        return;
++                    }
+                     // Arm auto-navigate; resolved on this button's release so a
+                     // click-drag inside the client never slides the canvas. No
+                     // defer: content clicks pan immediately (protecting a client's
+@@ -1224,7 +1232,7 @@ impl DriftWm {
+     ) -> bool {
+         match drag {
+             BindingDrag::Move { window, cluster } => {
+-                self.raise_and_focus(&window, serial);
++                self.raise_for_drag(&window, serial);
+                 let window = StageWindow::Client(window);
+                 // Only MoveSnappedWindows captures the cluster;
+                 // plain MoveWindow stays strictly single-window.
+@@ -1235,7 +1243,7 @@ impl DriftWm {
+                 cluster,
+                 edge,
+             } => {
+-                self.raise_and_focus(&window, serial);
++                self.raise_for_drag(&window, serial);
+                 self.start_compositor_resize_with_edge(
+                     pointer, &window, pos, button, serial, edge, cluster,
+                 )
+diff --git a/src/input/pointer_focus.rs b/src/input/pointer_focus.rs
+index 1094627..f9517af 100644
+--- a/src/input/pointer_focus.rs
++++ b/src/input/pointer_focus.rs
+@@ -252,7 +252,9 @@ impl DriftWm {
+             .wl_surface()
+             .and_then(|s| driftwm::config::applied_rule(&s))
+             .is_some_and(|r| r.is_widget());
+-        if is_widget {
++        // A game takes the whole screen with the focus, which a pointer passing
++        // over it did not ask for.
++        if is_widget || crate::state::is_game(&window) {
+             return;
+         }
+ 
+diff --git a/src/state/fullscreen.rs b/src/state/fullscreen.rs
+index 79caa1d..ebd8078 100644
+--- a/src/state/fullscreen.rs
++++ b/src/state/fullscreen.rs
+@@ -16,7 +16,7 @@ use crate::surface_tree::focus_belongs_to_toplevel;
+ use driftwm::canvas::CanvasLoc;
+ use driftwm::window_ext::WindowExt;
+ 
+-fn is_game(window: &Window) -> bool {
++pub(crate) fn is_game(window: &Window) -> bool {
+     window
+         .app_id_or_class()
+         .is_some_and(|id| id.starts_with("steam_app_"))
+@@ -410,6 +410,12 @@ impl DriftWm {
+             })
+     }
+ 
++    /// Whether `window` is a game the user stepped out of, waiting on the canvas
++    /// to be asked back into fullscreen.
++    pub(crate) fn is_left_game(&self, window: &Window) -> bool {
++        self.keeps_fullscreen_size(window) && !self.stage.is_fullscreen(window)
++    }
++
+     /// Whether `window` is a game opening about as large as `output`, which is
+     /// about to go fullscreen by itself: a launcher opens smaller.
+     pub(super) fn game_opens_fullscreen(&self, window: &Window, size: Size<i32, Logical>) -> bool {
+diff --git a/src/state/keyboard_focus.rs b/src/state/keyboard_focus.rs
+index b83f20c..780ab2f 100644
+--- a/src/state/keyboard_focus.rs
++++ b/src/state/keyboard_focus.rs
+@@ -71,6 +71,17 @@ impl DriftWm {
+         self.set_window_focus(focus_surface, serial);
+     }
+ 
++    /// [`Self::raise_and_focus`] for a window about to be dragged. A game is
++    /// only raised: focused, it would go fullscreen under the drag.
++    pub(crate) fn raise_for_drag(&mut self, window: &Window, serial: smithay::utils::Serial) {
++        if super::is_game(window) {
++            self.raise_with_children(&StageWindow::Client(window.clone()));
++            self.enforce_below_windows();
++        } else {
++            self.raise_and_focus(window, serial);
++        }
++    }
++
+     /// Raise + focus a stage element — the element-generic form of
+     /// `raise_and_focus` / `focus_and_raise_suspended`.
+     pub fn raise_and_focus_element(
+diff --git a/src/state/mod.rs b/src/state/mod.rs
+index b9bc203..e29fa71 100644
+--- a/src/state/mod.rs
++++ b/src/state/mod.rs
+@@ -63,6 +63,7 @@ use edge_pan::EdgePanDelay;
+ pub(crate) use edge_pan::{cursor_edge_pan_velocity, edge_pan_velocity, layer_map_output_size};
+ pub use errors::ErrorSource;
+ pub use focus::{FocusIntent, FocusTarget, PointerMute};
++pub(crate) use fullscreen::is_game;
+ pub use layers::CanvasLayer;
+ pub(crate) use layers::{
+     layer_awaits_initial_commit, layer_counts_for_exclusive_focus, layer_is_mapped,
+diff --git a/src/tests/game_fullscreen.rs b/src/tests/game_fullscreen.rs
+index f408ee1..fd9dfcb 100644
+--- a/src/tests/game_fullscreen.rs
++++ b/src/tests/game_fullscreen.rs
+@@ -1,21 +1,30 @@
+ //! A game the view leaves keeps the screen's size on the canvas, so it has
+ //! nothing to redraw on the way out or back in.
+ 
+-use driftwm::config::Action;
+-use smithay::utils::{Logical, Point, Size};
++use driftwm::config::{Action, BTN_LEFT, Direction};
++use driftwm::window_ext::WindowExt;
++use smithay::utils::{Logical, Point, SERIAL_COUNTER, Size};
+ use wayland_client::protocol::wl_surface::WlSurface;
+ 
+ use super::client::ClientId;
++use super::input_backend::{FakeDevice, key_press, key_release, pointer_to, press, release};
+ use super::{
+-    Fixture, PositionOfI32, adopt_last_configure, map_window, server_surface, window_by_app_id,
++    Fixture, PositionOfI32, adopt_last_configure, config, map_window, server_surface,
++    window_by_app_id,
+ };
+ use crate::state::StageWindow;
+ 
+ const GAME: &str = "steam_app_250900";
+ const SCREEN: (i32, i32) = (1920, 1080);
++/// Held for the default `alt+left` move binding.
++const KEY_LEFTALT: u32 = 56;
+ 
+ fn playing(app_id: &str, size: (u16, u16)) -> (Fixture, ClientId, WlSurface) {
+-    let mut f = Fixture::new();
++    playing_with("", app_id, size)
++}
++
++fn playing_with(toml: &str, app_id: &str, size: (u16, u16)) -> (Fixture, ClientId, WlSurface) {
++    let mut f = Fixture::with_config(config(toml));
+     f.add_output(1, (1920, 1080));
+     let id = f.add_client();
+     let surface = map_window(&mut f, id, app_id, size);
+@@ -126,3 +135,146 @@ fn a_game_opening_about_as_large_as_the_screen_opens_fullscreen() {
+         assert_eq!(on.is_some(), fullscreen, "{app_id} {size:?}");
+     }
+ }
++
++/// The game, left for the canvas, with an ordinary window to its right that
++/// holds the focus and the pointer.
++fn away_with_neighbour(toml: &str) -> (Fixture, ClientId, WlSurface, FakeDevice) {
++    let (mut f, id, surface) = playing_with(toml, GAME, (900, 600));
++    f.state().exit_fullscreen();
++    f.double_roundtrip(id);
++    map_window(&mut f, id, "editor", (400, 300));
++    let editor = window_by_app_id(&mut f, "editor").unwrap();
++    f.state()
++        .map_window(StageWindow::Client(editor.clone()), (1600, 100), true);
++    f.state().with_output_state(|os| {
++        os.zoom = 1.0;
++        os.camera = Point::from((200.0, -200.0));
++        os.camera_target = None;
++        os.zoom_target = None;
++    });
++    let mouse = FakeDevice::mouse();
++    pointer_to(&mut f, &mouse, Point::from((1700.0, 200.0)));
++    f.state()
++        .raise_and_focus(&editor, SERIAL_COUNTER.next_serial());
++    assert_eq!(focused(&mut f).as_deref(), Some("editor"));
++    (f, id, surface, mouse)
++}
++
++fn focused(f: &mut Fixture) -> Option<String> {
++    f.state().focused_window()?.app_id_or_class()
++}
++
++fn is_fullscreen(f: &mut Fixture, app_id: &str) -> bool {
++    let window = window_by_app_id(f, app_id).unwrap();
++    f.state().stage.is_fullscreen(&window)
++}
++
++const HOVER: &str = "focus_follows_mouse = true\n";
++
++#[test]
++fn a_pointer_passing_over_a_left_game_leaves_the_focus_alone() {
++    let (mut f, id, surface, mouse) = away_with_neighbour(HOVER);
++    let before = configures(&mut f, id, &surface);
++    pointer_to(&mut f, &mouse, Point::from((800.0, 200.0)));
++    assert_eq!(focused(&mut f).as_deref(), Some("editor"));
++    assert!(!is_fullscreen(&mut f, GAME));
++    assert_eq!(configures(&mut f, id, &surface), before);
++}
++
++#[test]
++fn other_windows_still_take_the_focus_from_a_passing_pointer() {
++    let (mut f, id, _, mouse) = away_with_neighbour(HOVER);
++    map_window(&mut f, id, "notes", (300, 200));
++    let notes = window_by_app_id(&mut f, "notes").unwrap();
++    f.state()
++        .map_window(StageWindow::Client(notes), (1700, 500), false);
++    pointer_to(&mut f, &mouse, Point::from((1750.0, 550.0)));
++    assert_eq!(focused(&mut f).as_deref(), Some("notes"));
++}
++
++#[test]
++fn a_click_brings_a_left_game_back_without_reaching_it() {
++    let (mut f, _, _, mouse) = away_with_neighbour(HOVER);
++    pointer_to(&mut f, &mouse, Point::from((800.0, 200.0)));
++    press(&mut f, &mouse, BTN_LEFT);
++    assert!(f.state().swallowed_buttons.contains(&BTN_LEFT));
++    release(&mut f, &mouse, BTN_LEFT);
++    assert_eq!(focused(&mut f).as_deref(), Some(GAME));
++    assert!(is_fullscreen(&mut f, GAME));
++}
++
++#[test]
++fn dragging_a_left_game_moves_it_without_focusing_it() {
++    let (mut f, _, _, mouse) = away_with_neighbour(HOVER);
++    let from = rect(&mut f, GAME).0;
++    key_press(&mut f, KEY_LEFTALT);
++    pointer_to(&mut f, &mouse, Point::from((800.0, 200.0)));
++    press(&mut f, &mouse, BTN_LEFT);
++    pointer_to(&mut f, &mouse, Point::from((900.0, 260.0)));
++    release(&mut f, &mouse, BTN_LEFT);
++    key_release(&mut f, KEY_LEFTALT);
++    assert_ne!(rect(&mut f, GAME).0, from);
++    assert_eq!(focused(&mut f).as_deref(), Some("editor"));
++    assert!(!is_fullscreen(&mut f, GAME));
++}
++
++#[test]
++fn a_step_with_nothing_that_way_leaves_fullscreen_alone() {
++    let everywhere = [
++        Direction::Up,
++        Direction::Down,
++        Direction::Left,
++        Direction::Right,
++    ];
++    for app_id in [GAME, "player"] {
++        let (mut f, id, surface) = playing(app_id, (900, 600));
++        let before = configures(&mut f, id, &surface);
++        let view = (f.state().camera(), f.state().zoom());
++        for dir in everywhere.clone() {
++            for action in [
++                Action::FocusNearest(dir.clone()),
++                Action::CenterNearest(dir),
++            ] {
++                f.state().execute_action(&action);
++                assert!(is_fullscreen(&mut f, app_id), "{app_id} {action:?}");
++            }
++        }
++        assert_eq!(configures(&mut f, id, &surface), before);
++        assert_eq!((f.state().camera(), f.state().zoom()), view);
++    }
++}
++
++#[test]
++fn a_step_towards_a_window_still_leaves_the_game() {
++    let (mut f, id, _) = playing(GAME, (900, 600));
++    map_window(&mut f, id, "editor", (400, 300));
++    let editor = window_by_app_id(&mut f, "editor").unwrap();
++    f.state()
++        .map_window(StageWindow::Client(editor), (2600, 100), false);
++    let game = window_by_app_id(&mut f, GAME).unwrap();
++    f.state().enter_fullscreen(&game, None);
++    f.state()
++        .execute_action(&Action::FocusNearest(Direction::Left));
++    assert!(is_fullscreen(&mut f, GAME));
++    f.state()
++        .execute_action(&Action::FocusNearest(Direction::Right));
++    assert!(!is_fullscreen(&mut f, GAME));
++    assert_eq!(focused(&mut f).as_deref(), Some("editor"));
++}
++
++#[test]
++fn arranging_keys_leave_a_fullscreen_game_alone_and_still_move_other_apps() {
++    for (app_id, stays) in [(GAME, true), ("player", false)] {
++        for action in [
++            Action::NudgeWindow(Direction::Right),
++            Action::GrowWindow(Direction::Right),
++            Action::CenterWindow,
++            Action::FitWindow,
++            Action::ZoomReset,
++        ] {
++            let (mut f, _, _) = playing(app_id, (900, 600));
++            f.state().execute_action(&action);
++            assert_eq!(is_fullscreen(&mut f, app_id), stays, "{app_id} {action:?}");
++        }
++    }
++}

@@ -180,7 +180,7 @@ Item {
                     font.family: Style.family
                     font.pixelSize: Style.tiny
                     font.weight: Font.Medium
-                    color: Style.muted
+                    color: Theme.kind
                 }
             }
         }
@@ -229,6 +229,8 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
+                anchors.leftMargin: Style.inset
+                anchors.rightMargin: Style.inset
                 anchors.topMargin: -2
                 anchors.bottomMargin: -2
                 radius: Style.r(9)
@@ -256,7 +258,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 font.family: Style.monoFamily
                 font.pixelSize: Style.tiny
-                color: Style.muted
+                color: Theme.time
             }
 
             Rectangle {
@@ -292,7 +294,7 @@ Item {
                             text: Qt.formatDateTime(new Date(root.ts), "HH:mm")
                             font.family: Style.family
                             font.pixelSize: Style.tiny
-                            color: Style.muted
+                            color: Theme.time
                         }
 
                         Icon {
@@ -300,7 +302,7 @@ Item {
                             Layout.topMargin: 4
                             text: Chats.tick(root.status)
                             size: 13
-                            color: root.status === "read" ? Theme.accent : root.status === "failed" ? Theme.error : Style.muted
+                            color: root.status === "read" ? Theme.named : root.status === "failed" ? Theme.error : Style.muted
                         }
                     }
 
@@ -437,7 +439,7 @@ Item {
                                         text: root.loading || root.file ? "Loading" : root.size > 0 ? Chats.bytes(root.size) : "View"
                                         font.family: Style.family
                                         font.pixelSize: Style.tiny
-                                        color: Style.muted
+                                        color: Theme.number
                                     }
                                 }
                             }
@@ -517,7 +519,7 @@ Item {
                             Icon {
                                 text: Chats.glyph(root.kind)
                                 size: 20
-                                color: Theme.accent
+                                color: Theme.kind
                             }
 
                             Column {
@@ -537,7 +539,7 @@ Item {
                                     text: [root.secs > 0 ? Style.duration(root.secs) : "", root.size > 0 ? Chats.bytes(root.size) : ""].filter(s => s).join("  ")
                                     font.family: Style.family
                                     font.pixelSize: Style.tiny
-                                    color: Style.muted
+                                    color: Theme.number
                                 }
                             }
 
@@ -606,7 +608,7 @@ Item {
                             visible: root.me
                             text: Chats.tick(root.status)
                             size: 13
-                            color: root.status === "read" ? Theme.accent : root.status === "failed" ? Theme.error : Style.muted
+                            color: root.status === "read" ? Theme.named : root.status === "failed" ? Theme.error : Style.muted
                         }
                     }
 
@@ -671,46 +673,54 @@ Item {
                 x: parent.width - width - 14
 
                 sourceComponent: Rectangle {
-                    width: tools.implicitWidth + 4
-                    height: tools.implicitHeight + 4
+                    width: tools.implicitWidth + 6
+                    height: tools.implicitHeight + 6
+                    radius: Style.r(12)
                     color: Theme.bgAlt
                     border.width: 1
                     border.color: Theme.edge
 
                     Row {
                         id: tools
-                        x: 2
-                        y: 2
+                        x: 3
+                        y: 3
+                        spacing: 2
 
                         IconButton {
+                            hoverFill: Style.surfaceActive
                             glyph: "smile-plus"
                             onActivated: root.react()
                         }
 
                         IconButton {
+                            hoverFill: Style.surfaceActive
                             glyph: "reply"
                             onActivated: root.reply()
                         }
 
                         IconButton {
+                            hoverFill: Style.surfaceActive
                             visible: root.can("copy")
                             glyph: "copy"
                             onActivated: root.copy()
                         }
 
                         IconButton {
+                            hoverFill: Style.surfaceActive
                             visible: root.can("edit")
                             glyph: "pencil"
                             onActivated: root.edit()
                         }
 
                         IconButton {
+                            hoverFill: Style.surfaceActive
                             visible: root.can("remove")
                             glyph: "trash-2"
                             onActivated: root.remove()
                         }
 
                         IconButton {
+                            hoverFill: Style.surfaceActive
                             visible: root.media
                             glyph: "download"
                             onActivated: root.save()

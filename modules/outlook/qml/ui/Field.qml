@@ -33,14 +33,13 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        spacing: 12
+        spacing: 10
 
         Text {
-            Layout.preferredWidth: 56
             text: root.label
             font.family: Style.family
             font.pixelSize: Style.body
-            color: Style.muted
+            color: Theme.kind
         }
 
         TextInput {
@@ -82,9 +81,9 @@ Item {
 
     Rectangle {
         visible: root.hits.length > 0
-        x: 68
+        x: field.x
         y: parent.height + 2
-        width: Math.min(460, parent.width - 68)
+        width: Math.min(460, parent.width - field.x)
         height: hitList.implicitHeight + 8
         radius: Style.r(10)
         color: Theme.bgAlt
@@ -108,6 +107,7 @@ Item {
 
                     width: hitList.width
                     height: 40
+                    radius: Style.r(6)
                     color: hit.index === root.pick ? Style.picked : (hitHover.hovered ? Style.hover : Style.clear)
 
                     HoverHandler {

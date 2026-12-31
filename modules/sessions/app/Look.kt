@@ -8,6 +8,7 @@ import android.app.Activity
 import android.content.Context
 import android.database.ContentObserver
 import android.graphics.Color
+import android.graphics.Insets
 import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -61,14 +62,12 @@ class Look(private val activity: Activity) {
     private val colors = COLORS.associateWith {
         shade(theme, it, if (it.startsWith("bg")) Color.BLACK else if (it == "border") Color.DKGRAY else Color.WHITE)
     }
-    private val solid = theme.optString("look") == "solid"
-    val oneui = theme.optString("design", "oneui") != "bare"
     private val card = shade(theme, "bg", blend(colors.getValue("bgDim"), colors.getValue("bgAlt"), 0.5f)).let {
         if (Color.luminance(colors.getValue("bgDim")) < 0.5f) blend(it, colors.getValue("bgAlt"), 0.35f) else it
     }
     val mono: Typeface = face(activity, theme)
-    val face: Typeface = if (oneui) Typeface.DEFAULT else mono
-    val heavy: Typeface = if (oneui) Typeface.create(Typeface.DEFAULT, 600, false) else mono
+    val face: Typeface = Typeface.DEFAULT
+    val heavy: Typeface = Typeface.create(Typeface.DEFAULT, 600, false)
     private val symbols = runCatching { Typeface.createFromAsset(activity.createPackageContext(LAUNCHER, 0).assets, "icons.ttf") }.getOrNull()
     private val ease = TimeInterpolator { 1f - (1f - it).pow(5) }
 
@@ -78,26 +77,11 @@ class Look(private val activity: Activity) {
 
     fun fill(key: String, alpha: Int) = color(key) and 0xffffff or (alpha shl 24)
 
-    fun veil(alpha: Int) = fill("bgDim", if (solid || oneui) 0xff else alpha)
-
-    fun say(value: String) = if (oneui) value else value.lowercase()
-
-    fun frame(stroke: String = "border", tint: Int = veil(0xe0)) = GradientDrawable().apply {
-        if (oneui) {
-            setColor(if (stroke == "border" && tint == veil(0xe0)) card else tint)
-            cornerRadius = dp(20).toFloat()
-            if (stroke != "border") setStroke(dp(2), color(stroke))
-        } else {
-            setColor(tint)
-            if (stroke == "border") setStroke(dp(1), color(stroke))
-        }
-    }
-
-    fun marked() = frame("accent", fill("accent", 0x26))
+    fun frame() = round(card, 20)
 
     fun round(tint: Int, radius: Int = 999) = GradientDrawable().apply {
         setColor(tint)
-        if (oneui) cornerRadius = dp(radius).toFloat()
+        cornerRadius = dp(radius).toFloat()
     }
 
     fun text(size: Float, key: String, value: CharSequence = "") = TextView(activity).apply {
@@ -126,7 +110,7 @@ class Look(private val activity: Activity) {
     fun field(hint: String) = EditText(activity).apply {
         background = null
         this.hint = hint
-        textSize = if (oneui) 16f else 15f
+        textSize = 16f
         typeface = face
         setTextColor(color("fg"))
         setHintTextColor(color("fgMuted"))
@@ -136,7 +120,7 @@ class Look(private val activity: Activity) {
         }
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         maxLines = 6
-        setPadding(dp(if (oneui) 14 else 10), dp(12), dp(10), dp(12))
+        setPadding(dp(14), dp(12), dp(10), dp(12))
     }
 
     fun strip(vararg children: View) = LinearLayout(activity).apply {
@@ -151,16 +135,14 @@ class Look(private val activity: Activity) {
 
     fun tile(vararg children: View) = column(*children).apply {
         background = frame()
-        if (oneui) setPadding(dp(18), dp(16), dp(18), dp(16)) else setPadding(dp(14), dp(12), dp(14), dp(12))
+        setPadding(dp(18), dp(16), dp(18), dp(16))
     }
 
-    fun group(vararg children: View) = tile(*children).apply {
-        setPadding(dp(if (oneui) 18 else 14), dp(2), dp(if (oneui) 18 else 14), dp(2))
-    }
+    fun group(vararg children: View) = column(*children)
 
-    fun section(label: String) = text(if (oneui) 14f else 12f, "fgMuted", say(label)).apply {
-        if (oneui) typeface = heavy
-        setPadding(dp(if (oneui) 18 else 2), dp(if (oneui) 22 else 16), 0, dp(if (oneui) 10 else 6))
+    fun section(label: String) = text(14f, "fgMuted", label).apply {
+        typeface = heavy
+        setPadding(dp(12), dp(22), 0, dp(10))
     }
 
     fun <T : View> T.grow(): T = apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
@@ -190,23 +172,19 @@ class Look(private val activity: Activity) {
     }
 
     fun word(value: String, key: String = "fg", act: () -> Unit) = press(
-        text(14f, if (oneui && key == "accent") "bgDim" else key, value).apply {
+        text(14f, if (key == "accent") "bgDim" else key, value).apply {
             gravity = Gravity.CENTER
             minWidth = dp(44)
             minHeight = dp(40)
-            setPadding(dp(if (oneui) 16 else 12), 0, dp(if (oneui) 16 else 12), 0)
-            if (oneui) {
-                typeface = heavy
-                background = round(
-                    when (key) {
-                        "accent" -> color("accent")
-                        "fg" -> color("bgAlt")
-                        else -> fill(key, 0x26)
-                    },
-                )
-            } else {
-                background = frame(if (key == "fg") "border" else key)
-            }
+            setPadding(dp(16), 0, dp(16), 0)
+            typeface = heavy
+            background = round(
+                when (key) {
+                    "accent" -> color("accent")
+                    "fg" -> color("bgAlt")
+                    else -> fill(key, 0x26)
+                },
+            )
         },
         0.9f,
         act,
@@ -231,6 +209,18 @@ class Look(private val activity: Activity) {
         act,
     )
 
+    fun title(value: String, size: Float = 18f) = line(size, "fg", value).apply {
+        typeface = heavy
+        layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(8); marginEnd = dp(8) }
+    }
+
+    fun well(body: View) = FrameLayout(activity).apply {
+        background = round(color("card"), 22)
+        clipToOutline = true
+        addView(body, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)
+    }
+
     fun rise(view: View) {
         view.alpha = 0f
         view.translationY = dp(10).toFloat()
@@ -243,44 +233,13 @@ class Look(private val activity: Activity) {
         addView(content)
     }
 
-    fun page(title: TextView, body: ScrollView, start: View?, vararg actions: View): LinearLayout {
-        val small = line(20f, "fg", title.text).apply {
-            typeface = heavy
-            alpha = if (oneui) 0f else 1f
-        }
-        val bar = strip().apply { minimumHeight = dp(if (oneui) 56 else 44) }
-        start?.let { bar.addView(it.apply { layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = -dp(8) } }) }
-        bar.addView(small.apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(if (start == null) 4 else 4) } })
-        actions.forEach(bar::addView)
-        if (!oneui) return column(bar, body.apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) } })
-        title.apply {
-            textSize = 34f
-            typeface = heavy
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            setTextColor(color("fg"))
-            setPadding(dp(8), dp(4), dp(8), dp(18))
-        }
-        val header = FrameLayout(activity).apply { addView(title, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM)) }
-        val inner = body.getChildAt(0)
-        body.removeView(inner)
-        body.addView(column(header, inner))
-        header.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-        body.setOnScrollChangeListener { _, _, y, _, _ ->
-            val progress = (y / maxOf(1f, header.height * 0.6f)).coerceIn(0f, 1f)
-            title.alpha = 1 - progress
-            small.alpha = progress
-        }
-        return column(bar, body.apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f) })
-    }
-
-    fun show(root: View) {
+    fun show(root: View, place: ((Insets) -> Unit)? = null) {
         val window = activity.window
         window.setDecorFitsSystemWindows(false)
-        root.setBackgroundColor(veil(0xf0))
+        root.setBackgroundColor(color("bgDim"))
         root.setOnApplyWindowInsetsListener { view, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
-            view.setPadding(bars.left + dp(12), bars.top + dp(if (oneui) 4 else 12), bars.right + dp(12), bars.bottom + dp(12))
+            if (place != null) place(bars) else view.setPadding(bars.left + dp(12), bars.top + dp(4), bars.right + dp(12), bars.bottom + dp(12))
             insets
         }
         activity.setContentView(root)

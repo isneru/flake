@@ -1,10 +1,12 @@
-{ config, ... }:
-let
-  inherit (config.flake.lib) lucide-term;
-in
+{ ... }:
 {
   flake.modules.homeManager.emacs =
-    { pkgs, utils, ... }:
+    {
+      inputs,
+      pkgs,
+      utils,
+      ...
+    }:
     let
       flake = dirOf utils.dotfiles;
 
@@ -45,7 +47,10 @@ in
 
       tools = pkgs.buildEnv {
         name = "emacs-tools";
-        paths = with pkgs; [
+        paths = [
+          inputs.nib.packages.${pkgs.stdenv.hostPlatform.system}.default
+        ]
+        ++ (with pkgs; [
           # keep-sorted start
           astro-language-server
           bash-language-server
@@ -82,7 +87,7 @@ in
           vue-language-server
           yaml-language-server
           # keep-sorted end
-        ];
+        ]);
       };
 
       flakeExpr = "(builtins.getFlake \\\"${flake}\\\")";
@@ -137,6 +142,9 @@ in
             markdown-mode
             move-text
             multiple-cursors
+            nerd-icons
+            nerd-icons-completion
+            nerd-icons-dired
             nix-ts-mode
             orderless
             prisma-ts-mode
@@ -147,6 +155,7 @@ in
             typst-ts-mode
             undo-fu-session
             vertico
+            vertico-posframe
             web-mode
             wgrep
             yasnippet
@@ -160,14 +169,12 @@ in
       xdg.configFile."emacs-nix.el".text = ''
         ;;; -*- lexical-binding: t -*-
         (setq neru-nix-grammars "${grammars}/lib")
-        (setq neru-nix-lucide "${lucide-term pkgs}/share/lucide-term/lucide.el")
         (setq neru-nix-tools "${tools}/bin")
         (setq neru-nix-friendly-snippets "${pkgs.vimPlugins.friendly-snippets}")
         (setq neru-nix-vue-plugin "${pkgs.vue-language-server}/lib/language-tools/packages/language-server")
         (setq neru-nix-tsdk "${pkgs.typescript_5}/lib/node_modules/typescript/lib")
         (setq neru-nix-nixd
               '(:nixpkgs (:expr "${flakeExpr}.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}")
-                :formatting (:command ["nixfmt"])
                 :options (:nixos (:expr "${flakeExpr}.nixosConfigurations.victus.options")
                           :home-manager (:expr "${flakeExpr}.nixosConfigurations.victus.options.home-manager.users.type.getSubOptions [ ]"))))
       '';

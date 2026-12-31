@@ -92,55 +92,84 @@
         border-color: var(--accent);
       }
       #tree ul {
-        margin: 0 0 0 1rem;
-        padding: 0 0 0 0.3rem;
-        border-left: 1px solid var(--line);
-        list-style: none;
-      }
-      #tree > ul {
+        position: relative;
         margin: 0;
         padding: 0;
-        border: 0;
+        list-style: none;
+      }
+      #tree ul ul::before {
+        content: "";
+        position: absolute;
+        z-index: 1;
+        top: 0;
+        bottom: 0.3rem;
+        left: calc(var(--depth) * 1rem - 0.275rem - 0.5px);
+        border-left: 1px solid var(--line);
+        pointer-events: none;
+      }
+      #tree ul:has(> li > a[aria-current], > li > details > summary > a[aria-current])::before,
+      #tree summary:has(> a[aria-current]) + ul::before {
+        border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
       }
       #tree summary,
-      #tree a {
-        display: block;
-        padding: 0.15rem 0.5rem;
-        border-left: 2px solid transparent;
+      #tree li > a {
+        display: flex;
+        padding: 0.2rem 0.5rem 0.2rem calc(var(--depth) * 1rem + 0.3rem);
         color: var(--soft);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        line-height: 1.4;
+        list-style: none;
         cursor: pointer;
       }
-      #tree summary {
-        list-style: none;
+      #tree > ul > li > details > summary {
+        color: var(--fg);
       }
       #tree summary::-webkit-details-marker {
         display: none;
       }
-      #tree summary::before {
-        content: "\e0d7";
-        margin-right: 1ch;
+      #tree summary::before,
+      #tree .leaf::before {
+        flex: 0 0 1.3rem;
         color: var(--muted);
+        font-size: 0.85rem;
+        line-height: 1.33rem;
+      }
+      #tree summary::before {
+        content: "\e06f";
+      }
+      #tree .leaf::before {
+        margin: 0;
+      }
+      #tree .leaf[aria-current]::before {
+        color: inherit;
       }
       #tree details[open] > summary::before {
-        content: "\e247";
+        content: "\e06d";
+      }
+      #tree summary:hover::before {
         color: var(--accent);
       }
-      #tree a {
-        color: var(--soft);
+      #tree summary > a,
+      #tree li > a > span {
+        flex: 1;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        min-width: 0;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        color: inherit;
       }
-      #tree summary:hover,
-      #tree a:hover {
+      #tree :is(summary, li > a):hover {
         background: var(--raise);
         color: var(--fg);
+      }
+      #tree a:hover {
         text-decoration: none;
       }
-      #tree a[aria-current] {
-        border-left-color: var(--accent);
+      #tree li > a[aria-current],
+      #tree summary:has(> a[aria-current]) {
         background: var(--raise);
-        color: var(--fg);
+        color: var(--accent);
       }
       main {
         width: 100%;
@@ -358,7 +387,7 @@
         color: var(--accent);
         text-decoration: none;
       }
-      .name::before {
+      :is(.name, .leaf)::before {
         content: "\e0c0";
         margin-right: 1.5ch;
         color: var(--muted);
@@ -367,34 +396,38 @@
         content: "\e0d7";
         color: var(--accent);
       }
-      .name:is([href$=".md" i], [href$=".txt" i], [href$=".rtf" i])::before {
+      li:not(.dir) > :is(.name, .leaf)[href$="/"]::before {
+        content: "\e0cc";
+        color: var(--muted);
+      }
+      :is(.name, .leaf):is([href$=".md" i], [href$=".txt" i], [href$=".rtf" i])::before {
         content: "\e0cc";
       }
-      .name[href$=".pdf" i]::before {
+      :is(.name, .leaf)[href$=".pdf" i]::before {
         content: "\e0cc";
       }
-      .name:is([href$=".doc" i], [href$=".docx" i], [href$=".odt" i])::before {
+      :is(.name, .leaf):is([href$=".doc" i], [href$=".docx" i], [href$=".odt" i])::before {
         content: "\e0cc";
       }
-      .name:is([href$=".xls" i], [href$=".xlsx" i], [href$=".xlsm" i], [href$=".csv" i])::before {
+      :is(.name, .leaf):is([href$=".xls" i], [href$=".xlsx" i], [href$=".xlsm" i], [href$=".csv" i])::before {
         content: "\e326";
       }
-      .name:is([href$=".ppt" i], [href$=".pptx" i])::before {
+      :is(.name, .leaf):is([href$=".ppt" i], [href$=".pptx" i])::before {
         content: "\e4ae";
       }
-      .name:is([href$=".png" i], [href$=".jpg" i], [href$=".jpeg" i], [href$=".gif" i], [href$=".svg" i], [href$=".webp" i], [href$=".ico" i])::before {
+      :is(.name, .leaf):is([href$=".png" i], [href$=".jpg" i], [href$=".jpeg" i], [href$=".gif" i], [href$=".svg" i], [href$=".webp" i], [href$=".ico" i])::before {
         content: "\e31c";
       }
-      .name:is([href$=".zip" i], [href$=".xz" i], [href$=".gz" i], [href$=".tar" i], [href$=".7z" i], [href$=".rar" i])::before {
+      :is(.name, .leaf):is([href$=".zip" i], [href$=".xz" i], [href$=".gz" i], [href$=".tar" i], [href$=".7z" i], [href$=".rar" i])::before {
         content: "\e30d";
       }
-      .name:is([href$=".mp3" i], [href$=".ogg" i], [href$=".m4a" i], [href$=".wav" i])::before {
+      :is(.name, .leaf):is([href$=".mp3" i], [href$=".ogg" i], [href$=".m4a" i], [href$=".wav" i])::before {
         content: "\e55e";
       }
-      .name:is([href$=".mp4" i], [href$=".mkv" i], [href$=".webm" i])::before {
+      :is(.name, .leaf):is([href$=".mp4" i], [href$=".mkv" i], [href$=".webm" i])::before {
         content: "\e32b";
       }
-      .name:is([href$=".html" i], [href$=".js" i], [href$=".ts" i], [href$=".sh" i], [href$=".sql" i], [href$=".json" i], [href$=".xml" i], [href$=".py" i], [href$=".java" i], [href$=".c" i])::before {
+      :is(.name, .leaf):is([href$=".html" i], [href$=".js" i], [href$=".ts" i], [href$=".sh" i], [href$=".sql" i], [href$=".json" i], [href$=".xml" i], [href$=".py" i], [href$=".java" i], [href$=".c" i])::before {
         content: "\e0c3";
       }
       .open > .name::before {
@@ -1693,7 +1726,7 @@
           margin-top: 1rem;
         }
         #tree summary,
-        #tree a {
+        #tree li > a {
           padding-block: 0.4rem;
         }
         main {
@@ -1737,7 +1770,7 @@
       <details id="side" open>
         <summary>Files</summary>
         <input id="filter" type="search" placeholder="Filter files  /" autocomplete="off" />
-        <nav id="tree">{{template "tree" (dict "dir" "" "href" "" "cur" $cur)}}</nav>
+        <nav id="tree">{{template "tree" (dict "dir" "" "href" "" "cur" $cur "depth" 0)}}</nav>
       </details>
     </aside>
     <main>
@@ -1745,7 +1778,7 @@
         {{- if $missing}}
         <h1 class="path">not found</h1>
         {{- else if $dir}}
-        <h1 class="path">{{template "path" $cur}}</h1>
+        <h1 class="path">{{template "path" (dict "cur" $cur "end" "/")}}</h1>
         <div class="acts">
           <input id="here" type="search" placeholder="Filter  /" aria-label="Filter this folder" autocomplete="off" />
           {{- if $cur}}
@@ -1753,7 +1786,7 @@
           {{- end}}
         </div>
         {{- else}}
-        <nav class="path">{{template "path" $cur}}</nav>
+        <nav class="path">{{template "path" (dict "cur" $cur "end" (ternary "/" "" $bundle))}}</nav>
         <div class="acts">
           <a class="save" href="{{html $here}}{{if $bundle}}/index.md{{end}}?download">Download</a>
         </div>
@@ -1818,13 +1851,14 @@
       <article lang="pt"><pre id="src">{{html $doc.Body}}</pre></article>
       {{- if $bundle}}
       {{- $extra := list}}
-      {{- range listFiles $cur}}{{if not (or (hasPrefix "." .) (eq . "index.md") (eq . "assets") (fileStat (print $cur "/" .)).IsDir)}}{{$extra = append $extra .}}{{end}}{{end}}
+      {{- range listFiles $cur}}{{if not (or (hasPrefix "." .) (eq . "index.md") (eq . "assets") (eq . "node_modules"))}}{{$extra = append $extra .}}{{end}}{{end}}
       {{- if $extra}}
       <section class="attach" aria-label="Anexos">
         <h2>Anexos</h2>
         <ul>
           {{- range $extra}}
-          <li><a href="{{html (print $here "/" (pathEscape .))}}">{{html .}}</a><span>{{humanize "size" (toString (fileStat (print $cur "/" .)).Size)}}</span></li>
+          {{- $s := fileStat (print $cur "/" .)}}
+          <li><a href="{{html (print $here "/" (pathEscape .))}}{{if $s.IsDir}}/{{end}}">{{html .}}{{if $s.IsDir}}/{{end}}</a>{{if not $s.IsDir}}<span>{{humanize "size" (toString $s.Size)}}</span>{{end}}</li>
           {{- end}}
         </ul>
       </section>
@@ -1855,8 +1889,9 @@
 </html>
 {{- define "path"}}<a href="/">isep</a>
 {{- $acc := ""}}
-{{- range rest (splitList "/" .)}}
-{{- $acc = print $acc "/" (pathEscape .)}}<span>/</span><a href="{{html $acc}}">{{html .}}</a>
+{{- $names := rest (splitList "/" .cur)}}
+{{- range $i, $name := $names}}
+{{- $acc = print $acc "/" (pathEscape $name)}}<span>/</span><a href="{{html $acc}}{{if eq (add1 $i) (len $names)}}{{$.end}}{{else}}/{{end}}">{{html $name}}</a>
 {{- end}}
 {{- end}}
 {{- define "tree"}}
@@ -1864,15 +1899,15 @@
 {{- range listFiles .dir}}{{$keyed = append $keyed (print (regexReplaceAll `^([0-9]{2})\.([0-9]{2})\.([0-9]{4})$` . "${3}.${2}.${1}") "/" .)}}{{end}}
 {{- $names := list}}
 {{- range sortAlpha $keyed}}{{$names = append $names (regexReplaceAll `^[^/]*/` . "")}}{{end}}
-<ul>
+<ul style="--depth: {{.depth}}">
   {{- range $names}}
   {{- if or (hasPrefix "." .) (eq . "node_modules") (eq . "assets")}}{{continue}}{{end}}
   {{- $path := print $.dir "/" .}}
   {{- if and (fileStat $path).IsDir (not (and $.dir (fileExists (print $path "/index.md"))))}}
   <li>
     <details{{if hasPrefix (print $path "/") (print $.cur "/")}} open{{end}}>
-      <summary>{{html .}}</summary>
-      {{- template "tree" (dict "dir" $path "href" (print $.href "/" (pathEscape .)) "cur" $.cur)}}
+      <summary><a href="{{html (print $.href "/" (pathEscape .))}}/" title="{{html .}}"{{if eq $path $.cur}} aria-current="page"{{end}}>{{html .}}</a></summary>
+      {{- template "tree" (dict "dir" $path "href" (print $.href "/" (pathEscape .)) "cur" $.cur "depth" (add1 $.depth))}}
     </details>
   </li>
   {{- end}}
@@ -1883,10 +1918,10 @@
   {{- $path := print $.dir "/" .}}
   {{- if (fileStat $path).IsDir}}
   {{- if fileExists (print $path "/index.md")}}
-  <li><a href="{{html (print $.href "/" (pathEscape .))}}/" data-note="{{html (print $.href "/" (pathEscape .))}}/index.md"{{if eq $path $.cur}} aria-current="page"{{end}}>{{html .}}</a></li>
+  <li><a class="leaf" href="{{html (print $.href "/" (pathEscape .))}}/" data-note="{{html (print $.href "/" (pathEscape .))}}/index.md" title="{{html .}}"{{if eq $path $.cur}} aria-current="page"{{else if hasPrefix (print $path "/") $.cur}} aria-current="true"{{end}}><span>{{html .}}</span></a></li>
   {{- end}}
   {{- else}}
-  <li><a href="{{html (print $.href "/" (pathEscape .))}}"{{if hasSuffix ".md" (lower .)}} data-note="{{html (print $.href "/" (pathEscape .))}}"{{end}}{{if eq $path $.cur}} aria-current="page"{{end}}>{{html .}}</a></li>
+  <li><a class="leaf" href="{{html (print $.href "/" (pathEscape .))}}"{{if hasSuffix ".md" (lower .)}} data-note="{{html (print $.href "/" (pathEscape .))}}"{{end}} title="{{html .}}"{{if eq $path $.cur}} aria-current="page"{{end}}><span>{{html .}}</span></a></li>
   {{- end}}
   {{- end}}
 </ul>

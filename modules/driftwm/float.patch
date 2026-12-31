@@ -1,0 +1,363 @@
+diff --git a/src/config/parse_helpers.rs b/src/config/parse_helpers.rs
+index 5073815..b7e252f 100644
+--- a/src/config/parse_helpers.rs
++++ b/src/config/parse_helpers.rs
+@@ -600,6 +600,7 @@ pub(super) fn parse_window_rule(
+         fullscreen: r.fullscreen,
+         focus_on_open: r.focus_on_open,
+         fill: r.fill,
++        float: r.float,
+         widget,
+         pinned_to_screen: r.pinned_to_screen,
+         suspend_on_close: r.suspend_on_close,
+diff --git a/src/config/toml.rs b/src/config/toml.rs
+index 5c20c13..2001e57 100644
+--- a/src/config/toml.rs
++++ b/src/config/toml.rs
+@@ -390,6 +390,8 @@ pub(super) struct WindowRuleFile {
+     pub focus_on_open: Option<bool>,
+     /// Open filling the usable area, `[snap] outer_gap` from its edges.
+     pub fill: Option<bool>,
++    /// Open in the middle of the view, over the windows there.
++    pub float: Option<bool>,
+     pub widget: Option<WidgetFile>,
+     /// Pin the window to one output's screen space: it ignores pan/zoom and
+     /// renders above normal windows. `position` is then output-relative
+diff --git a/src/config/types.rs b/src/config/types.rs
+index 923d9d2..56c787b 100644
+--- a/src/config/types.rs
++++ b/src/config/types.rs
+@@ -997,6 +997,9 @@ pub struct WindowRule {
+     /// `Some(true)` opens it filling the usable area. A `size`, a parent or a
+     /// fixed size wins.
+     pub fill: Option<bool>,
++    /// `Some(true)` opens it in the middle of the view, over the windows there.
++    /// `None` does so for a window of a fixed size.
++    pub float: Option<bool>,
+     /// `Some` makes the window a widget: excluded from navigation/alt-tab,
+     /// always stacked below normal windows, and repositioned by
+     /// `driftwm msg move` whatever its kind. The kind says whether it also
+@@ -1076,6 +1079,9 @@ pub struct AppliedWindowRule {
+     /// `Some(true)` opens it filling the usable area. A `size`, a parent or a
+     /// fixed size wins.
+     pub fill: Option<bool>,
++    /// `Some(true)` opens it in the middle of the view, over the windows there.
++    /// `None` does so for a window of a fixed size.
++    pub float: Option<bool>,
+     pub widget: Option<WidgetKind>,
+     pub pinned_to_screen: bool,
+     pub suspend_on_close: Option<bool>,
+@@ -1139,6 +1145,9 @@ impl AppliedWindowRule {
+         if let Some(f) = rule.fill {
+             self.fill = Some(f);
+         }
++        if let Some(f) = rule.float {
++            self.float = Some(f);
++        }
+         if rule.blur {
+             self.blur = true;
+         }
+@@ -1198,6 +1207,7 @@ impl From<&WindowRule> for AppliedWindowRule {
+         Self {
+             focus_on_open: rule.focus_on_open,
+             fill: rule.fill,
++            float: rule.float,
+             widget: rule.widget,
+             pinned_to_screen: rule.pinned_to_screen,
+             suspend_on_close: rule.suspend_on_close,
+diff --git a/src/state/front_windows.rs b/src/state/front_windows.rs
+index e827267..5735017 100644
+--- a/src/state/front_windows.rs
++++ b/src/state/front_windows.rs
+@@ -10,6 +10,7 @@ use smithay::wayland::seat::WaylandFocus;
+ use driftwm::stage::ElementId;
+ 
+ use super::{AdoptOrigin, DriftWm, RelaunchCommand, StageWindow, SuspendedId};
++use crate::grabs::SizeConstraints;
+ use crate::surface_tree::focus_belongs_to_toplevel;
+ 
+ impl DriftWm {
+@@ -95,15 +96,53 @@ impl DriftWm {
+     }
+ 
+     /// Where a window that would be placed beside `anchor` goes: a front window
+-    /// over its place has nothing free at its own edges. Moved off it, or
+-    /// fullscreen, it is an anchor like any window.
++    /// over its place has nothing free at its own edges, nor has a floating one
++    /// over any window. Moved off it, or fullscreen, it is an anchor like any
++    /// window.
+     pub(crate) fn placement_anchor(&self, anchor: StageWindow) -> StageWindow {
+         anchor
+             .client()
+-            .and_then(|window| self.overlapped_place(window))
++            .and_then(|window| {
++                self.overlapped_place(window)
++                    .or_else(|| self.floated_over(window))
++            })
+             .unwrap_or(anchor)
+     }
+ 
++    /// Whether `window` opens over the others: its rule says so, or, with no
++    /// word from a rule, its size is fixed.
++    pub(super) fn floats(&self, window: &Window) -> bool {
++        window
++            .wl_surface()
++            .and_then(|s| driftwm::config::applied_rule(&s))
++            .and_then(|r| r.float)
++            .unwrap_or_else(|| {
++                let limits = SizeConstraints::for_window(window);
++                limits.min == limits.max && limits.min.w > 0 && limits.min.h > 0
++            })
++    }
++
++    /// The top-most window under floating `window` that isn't floating itself.
++    fn floated_over(&self, window: &Window) -> Option<StageWindow> {
++        if !self.floats(window) || !self.is_canvas_window(window) {
++            return None;
++        }
++        let frame = self.visual_frame_rect(&StageWindow::Client(window.clone()))?;
++        self.stage
++            .windows()
++            .rev()
++            .skip_while(|w| *w != window)
++            .skip(1)
++            .find(|w| {
++                self.is_canvas_window(*w)
++                    && !w.client().is_some_and(|c| self.floats(c))
++                    && self
++                        .visual_frame_rect(w)
++                        .is_some_and(|under| frame.overlaps(&under))
++            })
++            .cloned()
++    }
++
+     /// Raise the front windows whose stand-in was raised over them back above
+     /// it, with their dialogs. Activation and focus stay where they are.
+     pub(crate) fn raise_covered_front_windows(&mut self) {
+diff --git a/src/state/map_pending.rs b/src/state/map_pending.rs
+index 6f3efe0..2d49597 100644
+--- a/src/state/map_pending.rs
++++ b/src/state/map_pending.rs
+@@ -29,6 +29,7 @@ use crate::state::{
+ };
+ use crate::surface_tree::focus_belongs_to_toplevel;
+ 
++use super::AUTO_PLACE_CLUSTER_THRESHOLD;
+ use super::fence::frame_of;
+ use super::places::Place;
+ use super::relaunch::RelaunchMatch;
+@@ -597,6 +598,8 @@ impl DriftWm {
+         } else if let Some(parent_surface) = window.parent_surface()
+             && let Some(parent_win) = self.window_for_surface(&parent_surface)
+             && let Some(parent_loc) = self.stage.position_of(&parent_win)
++            && (rule.is_none_or(|r| r.float != Some(true))
++                || self.window_visible_at_least(&parent_win, AUTO_PLACE_CLUSTER_THRESHOLD))
+         {
+             // A parent leaving fullscreen still commits the fullscreen size;
+             // the size it was sent is where it is going.
+@@ -647,6 +650,7 @@ impl DriftWm {
+             at_cursor = cursor_pos.is_some();
+             let auto_pos = if bg_pos.is_none()
+                 && cursor_pos.is_none()
++                && !self.floats(window)
+                 && matches!(self.config.window_placement, WindowPlacement::Auto)
+             {
+                 redirect
+diff --git a/src/tests/float.rs b/src/tests/float.rs
+new file mode 100644
+index 0000000..aecb0f4
+--- /dev/null
++++ b/src/tests/float.rs
+@@ -0,0 +1,136 @@
++//! Floating windows open over the window in view, not beside it.
++
++use driftwm::window_ext::WindowExt;
++use smithay::utils::{Logical, Point, Rectangle};
++use wayland_client::protocol::wl_surface::WlSurface;
++
++use super::client::ClientId;
++use super::{Fixture, PositionOfI32, adopt_last_configure, config, map_window, window_by_app_id};
++
++const RULES: &str = r#"
++[session]
++restore_windows = false
++
++[[window_rules]]
++app_id = "*"
++fill = true
++
++[[window_rules]]
++app_id = "popup"
++fill = false
++float = true
++
++[[window_rules]]
++app_id = "term"
++fill = false
++"#;
++
++fn fixture() -> (Fixture, ClientId, WlSurface) {
++    let mut f = Fixture::with_config(config(RULES));
++    f.add_output(1, (1920, 1080));
++    let id = f.add_client();
++    let surface = map_window(&mut f, id, "app", (400, 300));
++    adopt_last_configure(&mut f, id, &surface);
++    settle(&mut f);
++    (f, id, surface)
++}
++
++fn settle(f: &mut Fixture) {
++    if let Some(target) = f.state().camera_target() {
++        f.state().set_camera(target);
++        f.state().set_camera_target(None);
++    }
++}
++
++fn rect(f: &mut Fixture, app_id: &str) -> Rectangle<i32, Logical> {
++    let window = window_by_app_id(f, app_id).unwrap();
++    let at = f.state().stage.position_of_i32(&window).unwrap();
++    Rectangle::new(at, window.geometry().size)
++}
++
++fn top(f: &mut Fixture) -> Option<String> {
++    let top = f.state().stage.windows().last().cloned()?;
++    top.app_id_or_class()
++}
++
++fn assert_centered_on(f: &mut Fixture, popup: &str, under: &str) {
++    let (a, b) = (rect(f, popup), rect(f, under));
++    let center = |r: Rectangle<i32, Logical>| r.loc + Point::from((r.size.w / 2, r.size.h / 2));
++    let d = center(a) - center(b);
++    assert!(d.x.abs() <= 2 && d.y.abs() <= 2, "{a:?} is not over {b:?}");
++    assert_eq!(top(f).as_deref(), Some(popup));
++}
++
++#[test]
++fn a_floating_window_opens_over_the_one_in_view_and_the_view_stays() {
++    let (mut f, _, _) = fixture();
++    let camera = f.state().camera();
++    let id = f.add_client();
++    map_window(&mut f, id, "popup", (500, 300));
++    assert_centered_on(&mut f, "popup", "app");
++    settle(&mut f);
++    let moved = f.state().camera() - camera;
++    assert!(moved.x.abs() <= 1.0 && moved.y.abs() <= 1.0, "{moved:?}");
++}
++
++#[test]
++fn a_window_of_a_fixed_size_floats_without_a_rule() {
++    let (mut f, _, _) = fixture();
++    let id = f.add_client();
++    let window = f.client(id).create_window();
++    let surface = window.surface.clone();
++    window.set_app_id("splash");
++    window.set_min_size(500, 300);
++    window.set_max_size(500, 300);
++    window.commit();
++    f.roundtrip(id);
++    let window = f.client(id).window(&surface);
++    window.set_size(500, 300);
++    window.attach_new_buffer();
++    window.ack_last_and_commit();
++    f.double_roundtrip(id);
++    assert_centered_on(&mut f, "splash", "app");
++}
++
++#[test]
++fn a_window_that_does_not_float_still_opens_beside() {
++    let (mut f, _, _) = fixture();
++    let id = f.add_client();
++    map_window(&mut f, id, "term", (500, 300));
++    assert!(!rect(&mut f, "term").overlaps(rect(&mut f, "app")));
++}
++
++#[test]
++fn a_window_opened_from_a_floating_one_goes_beside_the_window_under_it() {
++    let (mut f, _, _) = fixture();
++    let id = f.add_client();
++    map_window(&mut f, id, "popup", (500, 300));
++    settle(&mut f);
++    let id = f.add_client();
++    let surface = map_window(&mut f, id, "other", (400, 300));
++    adopt_last_configure(&mut f, id, &surface);
++    assert!(!rect(&mut f, "other").overlaps(rect(&mut f, "app")));
++}
++
++#[test]
++fn a_floating_window_whose_parent_is_out_of_view_opens_in_view() {
++    let (mut f, id, parent) = fixture();
++    let away = f.state().camera() + Point::from((5000.0, 0.0));
++    f.state().set_camera(away);
++    let parent = f.client(id).window(&parent).xdg_toplevel.clone();
++    let window = f.client(id).create_window();
++    let surface = window.surface.clone();
++    window.set_app_id("popup");
++    window.set_parent(Some(&parent));
++    window.commit();
++    f.roundtrip(id);
++    let window = f.client(id).window(&surface);
++    window.set_size(500, 300);
++    window.attach_new_buffer();
++    window.ack_last_and_commit();
++    f.double_roundtrip(id);
++    let popup = rect(&mut f, "popup").to_f64();
++    let view = Rectangle::new(away, (1920.0, 1080.0).into());
++    assert!(view.contains_rect(popup), "{popup:?} is outside {view:?}");
++    assert_eq!(top(&mut f).as_deref(), Some("popup"));
++}
+diff --git a/src/tests/front_window.rs b/src/tests/front_window.rs
+index 8e15a0d..e7aa3ad 100644
+--- a/src/tests/front_window.rs
++++ b/src/tests/front_window.rs
+@@ -29,6 +29,9 @@ use super::{
+     settle,
+ };
+ 
++/// A fixed size floats by default, over the stand-in as over any window.
++const NO_FLOAT: &str = "[[window_rules]]\napp_id = \"*\"\nfloat = false\n";
++
+ const PLACE: (i32, i32) = (400, 300);
+ const PLACE_SIZE: (i32, i32) = (1000, 600);
+ const SPLASH: (u16, u16) = (500, 300);
+@@ -431,7 +434,7 @@ fn a_fixed_window_takes_the_younger_stand_in_of_its_own_size() {
+ #[test]
+ fn a_second_fixed_window_is_an_ordinary_new_one() {
+     let tmp = TempDir::new();
+-    let mut f = Fixture::new();
++    let mut f = Fixture::with_config(config(NO_FLOAT));
+     let sid = relaunch(&mut f, &tmp);
+     let app = f.add_client();
+     let (splash, _) = open_fixed(&mut f, app, SPLASH);
+@@ -1330,7 +1333,7 @@ fn a_fixed_window_whose_stand_in_was_closed_leaves_a_stand_in_of_its_own_when_it
+ fn a_fixed_window_long_after_the_splash_closed_leaves_the_stand_in_standing() {
+     for given_back in [false, true] {
+         let tmp = TempDir::new();
+-        let mut f = Fixture::new();
++        let mut f = Fixture::with_config(config(NO_FLOAT));
+         let sid = relaunch(&mut f, &tmp);
+         let app = f.add_client();
+         if given_back {
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+index 1a5e115..401e115 100644
+--- a/src/tests/mod.rs
++++ b/src/tests/mod.rs
+@@ -66,6 +66,7 @@ mod fill_in_place;
+ mod fill_moved;
+ mod fill_output;
+ mod fit_close;
++mod float;
+ mod focus_center;
+ mod focus_nearest;
+ mod focus_placement;
+diff --git a/tests/window_rules_test.rs b/tests/window_rules_test.rs
+index 4c27ea4..0b6593e 100644
+--- a/tests/window_rules_test.rs
++++ b/tests/window_rules_test.rs
+@@ -13,6 +13,7 @@ fn bare_rule(app_id: Option<&str>, title: Option<&str>) -> WindowRule {
+         fullscreen: None,
+         focus_on_open: None,
+         fill: None,
++        float: None,
+         widget: None,
+         pinned_to_screen: false,
+         suspend_on_close: None,

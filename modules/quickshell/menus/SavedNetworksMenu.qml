@@ -12,7 +12,11 @@ Scope {
     function rows(lv) {
         return root.saved.length
             ? root.saved.map(n => ({ key: n, label: Menu.line(n), ask: true, askLabel: "forget " + Menu.name(n) }))
-            : PaletteSources.info("no saved networks");
+            : savedProc.running ? [] : PaletteSources.info("no saved networks");
+    }
+
+    function busy(lv) {
+        return savedProc.running;
     }
 
     function enter(lv) {

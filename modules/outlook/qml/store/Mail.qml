@@ -22,6 +22,7 @@ Singleton {
     readonly property var archive: root.folders.find(f => f.role === "archive") ?? null
 
     property var messages: []
+    property bool messagesReady: false
     property var overlay: ({})
     property var removed: ({})
     property string query: ""
@@ -129,8 +130,12 @@ Singleton {
             }
             root.overlay = ({});
             root.removed = ({});
+            root.messagesReady = true;
         }
-        onLoadFailed: root.messages = []
+        onLoadFailed: {
+            root.messages = [];
+            root.messagesReady = true;
+        }
     }
 
     FileView {
@@ -208,8 +213,13 @@ Singleton {
             }
             onExited: code => {
                 root.busy--;
-                if (code !== 0)
+                if (code !== 0) {
                     root.error = err.text.trim().split("\n").pop() || `outlook ${proc.command[1]} failed`;
+                    if (["read", "mark", "move"].includes(proc.command[1])) {
+                        root.overlay = ({});
+                        root.removed = ({});
+                    }
+                }
                 if (proc.done)
                     proc.done(code);
                 proc.destroy();
@@ -273,9 +283,10 @@ Singleton {
         if (path === root.folderPath)
             return;
         root.uid = 0;
-        root.folderPath = path;
-        root.query = "";
+        root.messagesReady = false;
         root.messages = [];
+        root.query = "";
+        root.folderPath = path;
     }
 
     function open(uid: int): void {
@@ -404,6 +415,12 @@ Singleton {
             subject = /^(fw|fwd):/i.test(m.subject) ? m.subject : `Fw: ${m.subject}`;
             body = root.quote();
             files = m.attachments.map(a => a.path);
+        } else if (mode === "draft") {
+            to = m.to.map(addr);
+            cc = m.cc.map(addr);
+            subject = m.subject === "(no subject)" ? "" : m.subject;
+            body = m.text ?? "";
+            files = m.attachments.map(a => a.path);
         }
         root.draft = {
             to: [...new Set(to)].join(", "),
@@ -411,11 +428,15 @@ Singleton {
             subject: subject,
             body: body,
             attachments: files,
-            reply: mode === "new" ? null : {
+            reply: mode === "new" || mode === "draft" ? null : {
                 folder: root.folderPath,
                 uid: root.uid,
                 mode: mode
-            }
+            },
+            draft: mode === "draft" ? {
+                folder: root.folderPath,
+                uid: root.uid
+            } : null
         };
         root.composing = true;
     }
@@ -467,7 +488,8 @@ Singleton {
                 subject: d.subject,
                 body: d.body,
                 attachments: d.attachments,
-                reply: d.reply
+                reply: d.reply,
+                draft: d.draft
             })], code => {
             root.sending = false;
             if (code === 0) {

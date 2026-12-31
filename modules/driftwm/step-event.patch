@@ -1,0 +1,122 @@
+diff --git a/docs/ipc-protocol.md b/docs/ipc-protocol.md
+index 4f6c2b1..8845d10 100644
+--- a/docs/ipc-protocol.md
++++ b/docs/ipc-protocol.md
+@@ -159,7 +159,14 @@ After `"Subscribe"` and its `{"Ok":"Ok"}`, the connection gets one line for ever
+ ```
+ 
+ It is the same as the reply to `"State"`. More requests can go over the same connection. Their
+-replies come between the events and start with `Ok` or `Err`, the events with `State`.
++replies come between the events and start with `Ok` or `Err`, the events with `State` or `Step`.
++
++A `Step` comes when `focus-nearest` or `center-nearest` runs, before the view moves and also when
++there is no window that way:
++
++```json
++{"Step":"left"}
++```
+ 
+ ## State file
+ 
+diff --git a/src/input/actions.rs b/src/input/actions.rs
+index bd5843b..bdb1d55 100644
+--- a/src/input/actions.rs
++++ b/src/input/actions.rs
+@@ -218,6 +218,10 @@ impl DriftWm {
+     /// gesture: key repeat and the wheel-notch bindings. `kind` says how a zoom
+     /// step relates to the one before it.
+     pub(crate) fn execute_action_as(&mut self, action: &Action, kind: ZoomStepKind) {
++        if let Action::FocusNearest(dir) | Action::CenterNearest(dir) = action {
++            crate::ipc::broadcast_step_event(self, dir);
++        }
++
+         // A non-cycle action from any input source ends an in-progress Alt-Tab
+         // cycle here, committing the selection before it runs. CycleWindows
+         // itself is exempt so stepping deeper keeps working.
+diff --git a/src/ipc/client.rs b/src/ipc/client.rs
+index 0e72da0..8a0c479 100644
+--- a/src/ipc/client.rs
++++ b/src/ipc/client.rs
+@@ -733,8 +733,10 @@ fn stream_events(
+         if json {
+             writeln!(out, "{trimmed}")?;
+         } else {
+-            let Event::State(info) = serde_json::from_str::<Event>(trimmed)?;
+-            print_state(out, &info)?;
++            match serde_json::from_str::<Event>(trimmed)? {
++                Event::State(info) => print_state(out, &info)?,
++                Event::Step(dir) => writeln!(out, "step {dir}")?,
++            }
+             writeln!(out)?;
+         }
+         out.flush()?;
+diff --git a/src/ipc/mod.rs b/src/ipc/mod.rs
+index eb6e983..844a6ad 100644
+--- a/src/ipc/mod.rs
++++ b/src/ipc/mod.rs
+@@ -1629,6 +1629,19 @@ pub(crate) fn broadcast_state_event(state: &mut DriftWm) {
+     state.ipc_subscribers = subs;
+ }
+ 
++/// Tell every subscriber that a directional step was asked for. It joins the
++/// line being written instead of the queue, where a newer state would drop it.
++pub(crate) fn broadcast_step_event(state: &mut DriftWm, dir: &driftwm::config::Direction) {
++    let Ok(mut bytes) = serde_json::to_vec(&Event::Step(dir.to_string())) else {
++        return;
++    };
++    bytes.push(b'\n');
++    state.ipc_subscribers.retain_mut(|sub| {
++        sub.partial.extend_from_slice(&bytes);
++        drain_subscriber(sub)
++    });
++}
++
+ /// Retry buffered event writes for subscribers whose socket was full, so a
+ /// stalled-then-recovered subscriber converges even when no new change fires a
+ /// broadcast. Called per rendered frame while any subscriber exists.
+diff --git a/src/ipc/protocol.rs b/src/ipc/protocol.rs
+index 944bd55..0296b31 100644
+--- a/src/ipc/protocol.rs
++++ b/src/ipc/protocol.rs
+@@ -379,6 +379,9 @@ pub struct OutputInfo {
+ #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+ pub enum Event {
+     State(StateInfo),
++    /// A directional step (`focus-nearest`, `center-nearest`) was asked for, sent
++    /// before it runs and also when nothing lies that way.
++    Step(String),
+ }
+ 
+ /// Which compositor-side size mode a canvas window is in. Fullscreen and
+diff --git a/src/tests/lock_state.rs b/src/tests/lock_state.rs
+index 5dce655..f43941a 100644
+--- a/src/tests/lock_state.rs
++++ b/src/tests/lock_state.rs
+@@ -13,6 +13,7 @@ use super::real::TempDir;
+ use super::{Fixture, config};
+ use crate::ipc::dispatch;
+ use crate::ipc::protocol::Request;
++use driftwm::config::{Action, Direction};
+ 
+ /// evdev codes, the space `key_press` reports in.
+ const KEY_Z: u32 = 44;
+@@ -225,3 +226,19 @@ fn the_state_file_carries_the_locks_after_the_layout() {
+         ["caps_lock=on", "num_lock=off"]
+     );
+ }
++
++#[test]
++fn a_step_is_announced_even_with_nothing_that_way() {
++    let socket_dir = TempDir::new();
++    let (mut f, mut subscriber) = subscribed("", &socket_dir);
++
++    f.state()
++        .execute_action(&Action::FocusNearest(Direction::Left));
++    f.pump(1);
++
++    let lines = lines_ready(&mut subscriber);
++    assert_eq!(
++        lines.first().map(String::as_str),
++        Some(r#"{"Step":"left"}"#)
++    );
++}

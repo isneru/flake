@@ -1,0 +1,83 @@
+diff --git a/src/state/reload.rs b/src/state/reload.rs
+index b77082a..11fecd6 100644
+--- a/src/state/reload.rs
++++ b/src/state/reload.rs
+@@ -220,42 +220,27 @@ impl DriftWm {
+         // Validate cursor theme before committing. XCURSOR_* reaches
+         // children via child_env (rebuilt by `Config::from_raw`); cursor
+         // loader reads `self.config` directly.
+-        let theme_changed = new_config.cursor_theme != self.config.cursor_theme;
+-        let size_changed = new_config.cursor_size != self.config.cursor_size;
+-        if theme_changed || size_changed {
+-            let theme_ok = if theme_changed {
+-                if let Some(ref theme_name) = new_config.cursor_theme {
+-                    let theme = xcursor::CursorTheme::load(theme_name);
+-                    if theme.load_icon("default").is_some() {
+-                        true
+-                    } else {
+-                        tracing::warn!(
+-                            "Cursor theme '{theme_name}' not found, keeping current theme"
+-                        );
+-                        new_config.cursor_theme = self.config.cursor_theme.clone();
+-                        match &self.config.cursor_theme {
+-                            Some(t) => {
+-                                new_config
+-                                    .child_env
+-                                    .insert("XCURSOR_THEME".into(), t.clone());
+-                            }
+-                            None => {
+-                                new_config.child_env.remove("XCURSOR_THEME");
+-                            }
+-                        }
+-                        false
+-                    }
+-                } else {
+-                    true
++        if new_config.cursor_theme != self.config.cursor_theme
++            && let Some(ref theme_name) = new_config.cursor_theme
++            && xcursor::CursorTheme::load(theme_name)
++                .load_icon("default")
++                .is_none()
++        {
++            tracing::warn!("Cursor theme '{theme_name}' not found, keeping current theme");
++            new_config.cursor_theme = self.config.cursor_theme.clone();
++            match &self.config.cursor_theme {
++                Some(t) => {
++                    new_config
++                        .child_env
++                        .insert("XCURSOR_THEME".into(), t.clone());
++                }
++                None => {
++                    new_config.child_env.remove("XCURSOR_THEME");
+                 }
+-            } else {
+-                false
+-            };
+-
+-            if theme_ok || size_changed {
+-                self.cursor.cursor_buffers.clear();
+             }
+         }
++        // Always, so a theme whose files were redrawn under the same name shows.
++        self.cursor.cursor_buffers.clear();
+ 
+         // Decided here because the diff needs the old config.
+         let devices_need_config = new_config.trackpad != self.config.trackpad
+diff --git a/src/tests/config_reload.rs b/src/tests/config_reload.rs
+index 1998655..9f66515 100644
+--- a/src/tests/config_reload.rs
++++ b/src/tests/config_reload.rs
+@@ -777,3 +777,13 @@ fn a_folder_made_in_place_of_one_renamed_away_applies() {
+ 
+     assert_applies(&mut f, 0.75, "the config in the new folder");
+ }
++
++/// A theme redrawn under the same name shows after a reload.
++#[test]
++fn a_reload_drops_the_loaded_cursors() {
++    let mut f = Fixture::new();
++    f.state().load_xcursor("default");
++    assert!(!f.state().cursor.cursor_buffers.is_empty());
++    f.state().reload_config_from_contents("");
++    assert!(f.state().cursor.cursor_buffers.is_empty());
++}

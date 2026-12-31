@@ -29,6 +29,4 @@
           (switch-to-buffer neru-term)
         (setq neru-term (let ((eat-buffer-name "*term*")) (eat nil t)))))))
 
-(keymap-set eat-semi-char-mode-map "C-\\" #'neru-term-toggle)
-
 (provide 'neru-term)

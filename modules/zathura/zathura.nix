@@ -26,11 +26,20 @@
     {
       system-manager.commands.zathura = {
         package = zathura-mode;
-        desc = "cycle zathura's colours (next, light, dark, theme, reload)";
+        desc = "cycle zathura's colours (next, light, dark, theme, glass, reload)";
       };
 
       programs.zathura = {
         enable = true;
+        package = pkgs.symlinkJoin {
+          name = "zathura";
+          paths = [ pkgs.zathura ];
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+          postBuild = ''
+            wrapProgram $out/bin/zathura \
+              --run '${lib.getExe' pkgs.coreutils "ln"} -sfn "${config.xdg.configHome}/zathura/modes/theme" "${state}"'
+          '';
+        };
         options = {
           selection-notification = true;
           guioptions = "none";
@@ -42,6 +51,12 @@
           include ${look}
         '';
       };
+
+      gtk.gtk4.extraCss = lib.mkAfter ''
+        #zathura {
+          backdrop-filter: blur(20px);
+        }
+      '';
 
       xdg.configFile = {
         "zathura/modes/light".text = ''
@@ -71,6 +86,15 @@
         target = "~/.config/zathura/looks/flat";
         template = ''
           set default-bg "rgba({{bgRgb}}, 0.80)"
+        '';
+      };
+
+      theme-engine.apps.zathura-glass = {
+        target = "~/.config/zathura/modes/glass";
+        template = ''
+          set recolor true
+          set recolor-keephue false
+          set recolor-lightcolor "rgba({{bgRgb}}, 0)"
         '';
       };
 

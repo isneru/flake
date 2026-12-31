@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Bluetooth
-import Quickshell.Hyprland
 import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
 import "root:/singletons"
@@ -37,7 +36,7 @@ Singleton {
 
     function open(id, order) {
         const hex = s => String(s ?? "").toLowerCase().replace(/^0x/, "");
-        const mine = Hyprland.toplevels.values
+        const mine = Wm.api.toplevels.values
             .filter(t => DesktopEntries.heuristicLookup(t.wayland?.appId ?? "")?.id === id)
             .map(t => hex(t.address));
         const addr = order.split(" ").find(x => x && mine.includes(hex(x)));
@@ -55,11 +54,11 @@ Singleton {
     }
 
     Connections {
-        target: Hyprland
+        target: Wm.api
         function onRawEvent(event) {
             if (event.name !== "closelayer" || event.data !== "quickshell-bare-palette" || !root.focusAfterPalette)
                 return;
-            Hyprland.dispatch(`hl.dsp.focus{ window = "address:${root.focusAfterPalette}" }`);
+            Wm.focusWindow(root.focusAfterPalette);
             root.focusAfterPalette = "";
         }
     }
@@ -89,7 +88,7 @@ Singleton {
     }
 
     function screens() {
-        const names = Hyprland.monitors.values.map(m => m.name);
+        const names = Wm.api.monitors.values.map(m => m.name);
         for (const n of Object.keys(Display.rules))
             if (((Display.ruleFor(n).disabled ?? "") === "1" || Display.ruleFor(n).mirror) && names.indexOf(n) < 0)
                 names.push(n);

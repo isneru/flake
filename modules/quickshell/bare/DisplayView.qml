@@ -1,11 +1,10 @@
 import QtQuick
-import Quickshell.Hyprland
 import "root:/singletons"
 
 Column {
     id: root
 
-    readonly property var mons: Hyprland.monitors.values.map(m => m.lastIpcObject).filter(o => o && o.name).map(o => {
+    readonly property var mons: Wm.api.monitors.values.map(m => m.lastIpcObject).filter(o => o && o.name).map(o => {
         const turned = (o.transform ?? 0) % 2 === 1;
         const w = (turned ? o.height : o.width) / (o.scale || 1), h = (turned ? o.width : o.height) / (o.scale || 1);
         return { name: o.name, x: o.x, y: o.y, w: w, h: h, mode: `${o.width}×${o.height}`, hz: Math.round(o.refreshRate ?? 0), scale: o.scale ?? 1, focused: !!o.focused, desc: o.description ?? "" };
@@ -45,13 +44,15 @@ Column {
                 y: Math.round((modelData.y - root.minY) * root.k)
                 width: Math.round(modelData.w * root.k) - 4
                 height: Math.round(modelData.h * root.k) - 4
+                radius: Mode.roundRow
                 color: Theme.bgAlt
 
                 Rectangle {
                     visible: modelData.focused
-                    anchors.left: parent.left
-                    anchors.right: parent.right
+                    anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 8
+                    width: Math.round(Mode.barFont * 1.4)
                     height: 2
                     color: Theme.accent
                 }
@@ -72,7 +73,7 @@ Column {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         text: `${modelData.mode} at ${modelData.hz} Hz` + (modelData.scale !== 1 ? `, scale ${modelData.scale.toFixed(2)}` : "")
-                        color: Theme.fgDim
+                        color: Theme.number
                     }
                     Label {
                         width: parent.width

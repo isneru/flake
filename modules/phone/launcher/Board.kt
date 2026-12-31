@@ -71,7 +71,7 @@ class Board(private val home: Home, private val save: (String) -> Unit, private 
     fun add(widget: Widget) {
         widgets[widget.id] = widget
         (widget.view as? LinearLayout)?.let { if (it.gravity == Gravity.START or Gravity.TOP) it.gravity = Gravity.CENTER_VERTICAL }
-        if (home.oneui) widget.view.elevation = home.dp(2).toFloat()
+        widget.view.elevation = home.dp(2).toFloat()
     }
 
     fun load(saved: String?) {
@@ -130,12 +130,12 @@ class Board(private val home: Home, private val save: (String) -> Unit, private 
 
     private fun tall(rows: Int) = if (rows <= 0) 0 else rows * unit + (rows - 1) * gap
 
-    private fun wanted(spec: Spec) = if (spec.rows > 0 || !home.oneui) spec.rows else widgets.getValue(spec.id).rows
+    private fun wanted(spec: Spec) = if (spec.rows > 0) spec.rows else widgets.getValue(spec.id).rows
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val total = MeasureSpec.getSize(widthSpec)
         cell = (total - gap * (COLUMNS - 1)) / COLUMNS
-        unit = if (home.oneui) home.dp(ROW) else cell
+        unit = home.dp(ROW)
         slots.clear()
         var top = 0
         var used = 0
@@ -191,7 +191,7 @@ class Board(private val home: Home, private val save: (String) -> Unit, private 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
         if (!editing) return
-        val radius = if (home.oneui) home.dp(RADIUS).toFloat() else 0f
+        val radius = home.dp(RADIUS).toFloat()
         val badge = home.dp(11).toFloat()
         for (spec in specs) {
             val view = widgets.getValue(spec.id).view
@@ -311,7 +311,7 @@ class Board(private val home: Home, private val save: (String) -> Unit, private 
             "resize" -> {
                 val widget = widgets.getValue(id)
                 val span = ((width(fromSpan) + x - downX + gap) / (cell + gap)).roundToInt().coerceIn(widget.least, COLUMNS)
-                val rows = ((fromHeight + y - downY + gap) / (unit + gap)).roundToInt().coerceIn(if (home.oneui) 1 else 0, TALLEST)
+                val rows = ((fromHeight + y - downY + gap) / (unit + gap)).roundToInt().coerceIn(1, TALLEST)
                 if (span != spec.span || rows != spec.rows) {
                     spec.span = span
                     spec.rows = rows

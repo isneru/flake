@@ -35,13 +35,13 @@ Item {
             return (t.files ?? []).map(f => Object.assign({}, f, { saved: true }));
         return [];
     }
+    readonly property bool photos: !isText && files.length > 0 && files.every(f => (f.type ?? "").startsWith("image/"))
     readonly property bool isText: files.length === 1 && (files[0]?.preview ?? "") !== ""
     readonly property string link: isText && /^https?:\/\/\S+$/.test(files[0].preview.trim()) ? files[0].preview.trim() : ""
     readonly property string what: {
         const n = files.length || (t?.count ?? 0);
         if (isText)
             return "a message";
-        const photos = files.length > 0 && files.every(f => (f.type ?? "").startsWith("image/"));
         if (n <= 1)
             return files.length ? (photos ? "a photo" : "a file") : (t?.name ?? "a file");
         return n + (photos ? " photos" : " files");
@@ -147,6 +147,11 @@ Item {
             LocalSend.trust(t.fingerprint, t.peer);
             break;
         }
+    }
+
+    function extOf(name) {
+        const parts = name.split(".");
+        return (parts.length > 1 ? parts.pop().toLowerCase() : "file").slice(0, 5);
     }
 
     function flash(k) {

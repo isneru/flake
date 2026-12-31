@@ -72,6 +72,7 @@ Rectangle {
             "cmd-set-text -s :bookmark-load -t": "Open bookmark in new tab",
             "open -t vela://history": "History",
             "open -t vela://bindings": "Key bindings",
+            "site": "Site settings",
             "devtools": "Inspector",
             "view-source": "View source",
             "reader": "Reader mode",
@@ -174,7 +175,7 @@ Rectangle {
         width: Math.min(implicitWidth, which.width - 32)
         elide: Text.ElideRight
         text: which.win.countText + which.chain
-        color: Theme.fgMuted
+        color: Theme.number
         font.family: Theme.mono
         font.pixelSize: Theme.sizeSmall
     }

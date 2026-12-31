@@ -1,7 +1,7 @@
 import { atom, read, update, type EngineInterface, type Register, type TurnStepChunk } from 'claude-code'
 
 import type { Instance } from '../types'
-import { drawMiniScene, recolor, type Scene, type Tint } from './scene'
+import { drawMiniScene, type Scene } from './scene'
 
 type Family = 'read' | 'edit' | 'bash' | 'web' | 'agent' | 'ask' | 'other'
 type Kind = 'idle' | 'waiting' | 'thinking' | 'writing' | 'drafting' | 'tool' | 'compacting' | 'done' | 'error'
@@ -55,9 +55,8 @@ let frame = 0
 let callCount = 0
 
 const running = new Map<string, Activity>()
-const bar = { path: undefined as string | undefined, key: '', writtenAt: 0, id: '', tintsPath: '', tintReadAt: 0 }
+const bar = { path: undefined as string | undefined, key: '', writtenAt: 0 }
 let kitty: { pid: number; window: number } | undefined
-let tint: Tint | undefined
 
 const familyOf = (tool: string): Family =>
   FAMILIES[tool] ?? (/browser|chrome|fetch/i.test(tool) ? 'web' : 'other')
@@ -113,8 +112,7 @@ function watch(chunk: TurnStepChunk): void {
 }
 
 async function publish($: EngineInterface, path: string, now: number, scene: Scene): Promise<void> {
-  const { width, height, pixels } = recolor(drawMiniScene(scene, frame), tint)
-  const fields = { width, height, pixels: Array.from(pixels) }
+  const fields = drawMiniScene(scene, frame)
   const key = JSON.stringify(fields)
   if (key === bar.key && now - bar.writtenAt < HEARTBEAT_MS) return
   bar.key = key
@@ -122,23 +120,10 @@ async function publish($: EngineInterface, path: string, now: number, scene: Sce
   await $.fs.write(path, JSON.stringify({ updatedAt: now, kitty, ...fields }))
 }
 
-async function readTint($: EngineInterface): Promise<Tint | undefined> {
-  try {
-    const entry = JSON.parse(await $.fs.read(bar.tintsPath))[bar.id]
-    return entry && { body: parseInt(entry.body.slice(1), 16), shade: parseInt(entry.shade.slice(1), 16) }
-  } catch {
-    return tint
-  }
-}
-
 async function tick($: EngineInterface, path: string): Promise<void> {
   const now = await $.clock.now()
   stamp(now)
   frame += 1
-  if (now - bar.tintReadAt >= HEARTBEAT_MS) {
-    bar.tintReadAt = now
-    tint = await readTint($)
-  }
   await publish($, path, now, sceneAt(now))
 }
 
@@ -147,9 +132,7 @@ export const register: Register = on => {
     const runtimeDir = await $.env.get('XDG_RUNTIME_DIR')
     if (runtimeDir) {
       await update($, instance, (held: Instance) => held || Math.random().toString(36).slice(2, 10))
-      bar.id = `${await $.session.id()}-${await read($, instance)}`
-      bar.path = `${runtimeDir}/claude-mascot/${bar.id}.json`
-      bar.tintsPath = `${runtimeDir}/claude-mascot/.tints`
+      bar.path = `${runtimeDir}/claude-mascot/${await $.session.id()}-${await read($, instance)}.json`
       const [pid, window] = [await $.env.get('KITTY_PID'), await $.env.get('KITTY_WINDOW_ID')]
       kitty = pid && window ? { pid: Number(pid), window: Number(window) } : undefined
       let isTicking = false

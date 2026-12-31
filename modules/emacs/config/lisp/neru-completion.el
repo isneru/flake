@@ -13,6 +13,72 @@
 
 (vertico-mode 1)
 (marginalia-mode 1)
+(nerd-icons-completion-mode 1)
+(add-hook 'marginalia-mode-hook #'nerd-icons-completion-marginalia-setup)
+
+(defun neru-popup-size (_buffer)
+  (let ((width (min 100 (- (frame-width) 4))))
+    (list :width width :min-width width :min-height 1 :max-height (1+ vertico-count))))
+
+(defun neru-popup-top (info)
+  (cons (/ (- (plist-get info :parent-frame-width) (plist-get info :posframe-width)) 2)
+        (plist-get info :font-height)))
+
+(defun neru-popup-show ()
+  (when (minibufferp)
+    (setq vertico-posframe--buffer (current-buffer))
+    (vertico-posframe--handle-minibuffer-window)
+    (vertico-posframe--show (current-buffer) (point))))
+
+(defun neru-popup-plain ()
+  (when (and (vertico-posframe-mode-workable-p) (not (bound-and-true-p vertico--input)))
+    (setq-local line-prefix " ")
+    (add-hook 'post-command-hook #'neru-popup-show 90 t)
+    (add-hook 'minibuffer-exit-hook #'vertico-posframe--minibuffer-exit-hook nil t)
+    (neru-popup-show)))
+
+(defun neru-popup-cursor (buffer &rest _)
+  (with-current-buffer buffer
+    (setq-local cursor-type 'bar
+                cursor-in-non-selected-windows 'bar)))
+
+(defun neru-popup-focus ()
+  (when-let* ((parent (frame-parent)))
+    (redirect-frame-focus parent (selected-frame))))
+
+(defun neru-popup-unfocus ()
+  (when-let* (((= (minibuffer-depth) 1)) (parent (frame-parent)))
+    (redirect-frame-focus parent nil)))
+
+(defun neru-popup-refocus (&rest _)
+  (when-let* ((win (active-minibuffer-window))
+              ((eq (frame-parent (window-frame win)) (selected-frame))))
+    (select-window win)
+    (neru-popup-focus)))
+
+(advice-add 'handle-switch-frame :after #'neru-popup-refocus)
+(add-hook 'minibuffer-setup-hook #'neru-popup-focus -90)
+(add-hook 'minibuffer-exit-hook #'neru-popup-unfocus)
+
+(defun neru-popup-colors ()
+  (setq vertico-posframe-parameters
+        `((cursor-color . ,(face-background 'cursor nil t)))))
+
+(when (require 'vertico-posframe nil t)
+  (setq vertico-posframe-size-function #'neru-popup-size
+        vertico-posframe-poshandler #'neru-popup-top
+        vertico-posframe-border-width 1
+        vertico-posframe-show-minibuffer-rules nil)
+  (setq vertico-count-format '(" %-6s " . "%s/%s"))
+  (cl-defmethod vertico--format-candidate :around (cand prefix suffix index start)
+    (cl-call-next-method cand (concat " " prefix) suffix index start))
+  (advice-add 'posframe-workable-p :override (lambda () (and (not noninteractive) (display-graphic-p))))
+  (advice-add 'vertico-posframe--handle-minibuffer-window :before-until #'frame-parent)
+  (advice-add 'vertico-posframe--show :after #'neru-popup-cursor)
+  (neru-popup-colors)
+  (add-hook 'neru-theme-hook #'neru-popup-colors)
+  (vertico-posframe-mode 1)
+  (add-hook 'minibuffer-setup-hook #'neru-popup-plain 90))
 
 (require 'consult)
 (setq consult-narrow-key "<"

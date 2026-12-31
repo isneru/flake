@@ -32,7 +32,7 @@
           package = pkgs.adw-gtk3;
         };
         gtk4 = {
-          theme = config.gtk.theme;
+          inherit (config.gtk) theme;
           extraCss = ''
             @import url("file://${config.home.homeDirectory}/.local/share/theme-engine/gtk4-colors.css");
           '';

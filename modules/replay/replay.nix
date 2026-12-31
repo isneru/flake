@@ -35,6 +35,15 @@
         desc = "save the last N seconds of the screen (default 30, up to 120)";
       };
 
+      services.hypridle.settings.listener = [
+        {
+          timeout = 300;
+          ignore_inhibit = true;
+          on-timeout = "systemctl --user stop replay";
+          on-resume = "systemctl --user start replay";
+        }
+      ];
+
       systemd.user.services.replay = {
         Unit = {
           Description = "Rolling two-minute screen buffer for clips";

@@ -8,22 +8,6 @@ Singleton {
 
     property var deadlines: []
     property double now: Date.now()
-    property bool ledLine: false
-
-    function toggleLed() {
-        root.ledLine = !root.ledLine;
-        switches.setText(JSON.stringify({ ledLine: root.ledLine }) + "\n");
-    }
-
-    FileView {
-        id: switches
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/quickshell/desktop.json`
-        onLoaded: {
-            try {
-                root.ledLine = !!JSON.parse(text()).ledLine;
-            } catch (e) {}
-        }
-    }
 
     readonly property var upcoming: root.deadlines.filter(d => d.due > root.now - 86400000)
     readonly property var nearest: root.upcoming[0] ?? null

@@ -9,6 +9,8 @@ import android.util.Base64
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
+private val DIGITS = Regex("[0-9]{4}|[0-9]{3}[- ][0-9]{3}")
+
 class Listener : NotificationListenerService() {
     private val seen = LinkedHashMap<String, Long>()
 
@@ -40,7 +42,7 @@ class Listener : NotificationListenerService() {
         val extras = note.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
-        if (title.isBlank() && text.isBlank()) return
+        if (!DIGITS.containsMatchIn(title) && !DIGITS.containsMatchIn(text)) return
         val now = System.currentTimeMillis()
         val id = "${sbn.key}\n$title\n$text"
         synchronized(seen) {

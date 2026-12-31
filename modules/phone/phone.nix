@@ -53,6 +53,8 @@ in
         runtimeInputs = [
           # keep-sorted start
           pkgs.coreutils
+          pkgs.gnugrep
+          pkgs.jq
           pkgs.openssl
           # keep-sorted end
         ];
@@ -90,17 +92,20 @@ in
         pathConfig.PathChanged = "/run/phone-approve";
       };
 
-      security.pam.services.polkit-1.rules.auth.phone = {
-        enable = builtins.readFile ./approve.pem != "";
-        order = config.security.pam.services.polkit-1.rules.auth.unix.order - 10;
-        control = "sufficient";
-        modulePath = "${config.security.pam.package}/lib/security/pam_exec.so";
-        args = [
-          "quiet"
-          "stdout"
-          (lib.getExe approve)
-        ];
-      };
+      security.pam.services = lib.genAttrs [ "polkit-1" "sudo" ] (service: {
+        rules.auth.phone = {
+          enable = builtins.readFile ./approve.pem != "";
+          order = config.security.pam.services.${service}.rules.auth.unix.order - 10;
+          control = "sufficient";
+          modulePath = "${config.security.pam.package}/lib/security/pam_exec.so";
+          args = [
+            "quiet"
+            "stdout"
+            "seteuid"
+            (lib.getExe approve)
+          ];
+        };
+      });
 
       services.udev.extraRules = ''
         ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="04e8", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}+="phone-tether.service"
@@ -331,6 +336,16 @@ in
         ];
         text = builtins.readFile ../../scripts/phone/phone-tether.sh;
       };
+      calls = pkgs.writeShellApplication {
+        name = "phone-calls";
+        runtimeInputs = [
+          (pkgs.python3.withPackages (ps: [
+            ps.dbus-python
+            ps.pygobject3
+          ]))
+        ];
+        text = "exec python3 -I ${../../scripts/phone/calls.py}";
+      };
       clip = pkgs.writeShellApplication {
         name = "phone-clip";
         runtimeInputs = [
@@ -429,6 +444,10 @@ in
       home.packages = [ pkgs.tmux ];
 
       system-manager.commands = {
+        "phone calls" = {
+          package = calls;
+          desc = "the phone's calls and contacts over Bluetooth, as JSON lines (run by the shell)";
+        };
         "phone clip" = {
           package = clip;
           desc = "send the clipboard's text to the phone";
@@ -509,7 +528,6 @@ in
       systemd.user.paths.phone-sync = {
         Unit.Description = "Watch the wallpaper and theme for the phone";
         Path.PathChanged = [
-          "%h/.local/state/quickshell/look"
           "%h/.local/state/quickshell/wallpaper"
           "%h/.local/share/theme-engine/phone.json"
           "%h/.local/share/theme-engine/phone-termux.properties"

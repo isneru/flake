@@ -160,18 +160,23 @@ PanelWindow {
                             onClicked: mouse => mouse.button === Qt.RightButton ? Notifs.dismiss(card.modelData.uid) : Notifs.activate(card.modelData.uid)
                         }
 
-                        Image {
+                        Rounded {
                             id: pictureBox
                             width: card.pic
                             height: card.pic
-                            visible: card.modelData.image !== "" && status === Image.Ready
-                            source: card.modelData.image
-                            sourceSize.width: card.pic * 2
-                            sourceSize.height: card.pic * 2
-                            fillMode: Image.PreserveAspectCrop
-                            asynchronous: true
-                            smooth: true
-                            mipmap: true
+                            visible: card.modelData.image !== "" && picture.status === Image.Ready
+
+                            Image {
+                                id: picture
+                                anchors.fill: parent
+                                source: card.modelData.image
+                                sourceSize.width: card.pic * 2
+                                sourceSize.height: card.pic * 2
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                smooth: true
+                                mipmap: true
+                            }
                         }
 
                         Column {

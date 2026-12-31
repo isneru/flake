@@ -1,0 +1,103 @@
+<style>
+  .rows {
+    display: grid;
+    grid-template-columns: auto auto 1fr auto;
+    column-gap: 16px;
+  }
+
+  a {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    height: calc(var(--size) + 14px);
+  }
+
+  .left,
+  .course {
+    font: 500 var(--small) var(--mono);
+  }
+
+  .left {
+    text-align: right;
+    color: var(--number);
+  }
+
+  .soon {
+    color: var(--warning);
+  }
+
+  .now {
+    color: var(--error);
+  }
+
+  .course {
+    color: var(--kind);
+  }
+
+  .title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .due {
+    color: var(--time);
+    font-size: var(--small);
+  }
+
+  @media (max-width: 560px) {
+    .rows {
+      grid-template-columns: auto 1fr auto;
+    }
+
+    a {
+      height: auto;
+      padding: 6px 0;
+    }
+
+    .left,
+    .due {
+      grid-row: 1 / 3;
+    }
+
+    .title {
+      grid-area: 1 / 2;
+    }
+
+    .course {
+      grid-area: 2 / 2;
+    }
+
+    .due {
+      grid-column: 3;
+    }
+  }
+</style>
+
+<h2>Deadlines</h2>
+<div class="rows"></div>
+
+<script>
+  const day = 86400000;
+  const left = ms => (ms < day ? `${Math.round(ms / 3600000)}h` : `${Math.round(ms / day)}d`);
+  const tone = ms => (ms < 3 * day ? "now" : ms < 7 * day ? "soon" : "");
+  const when = due => {
+    const d = new Date(due);
+    const date = `${d.toLocaleDateString("en-GB", { weekday: "short" })} ${d.getDate()} ${d.toLocaleDateString("en-GB", { month: "short" })}`;
+    return `${date}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  };
+
+  await vela.live(async () => {
+    const now = Date.now();
+    const next = (await vela.data("deadlines")).filter(d => d.due > now).slice(0, root.getAttribute("count") || 5);
+    root.hidden = next.length === 0;
+    root.querySelector(".rows").innerHTML = html`${next.map(d => html`
+      <a href="/do/deadlines">
+        <span class="left ${tone(d.due - now)}">${left(d.due - now)}</span>
+        <span class="course">${d.course}</span>
+        <span class="title">${d.title}</span>
+        <span class="due">${when(d.due)}</span>
+      </a>`)}`;
+  }, 60);
+</script>

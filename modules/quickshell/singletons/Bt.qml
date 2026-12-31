@@ -72,6 +72,12 @@ Singleton {
         root.tick();
     }
 
+    function pair(d) {
+        if (root.adapter)
+            root.adapter.pairable = true;
+        d.pair();
+    }
+
     function tick() {
         root.discoverLeft = root.discoverUntil > Date.now()
             ? Math.round((root.discoverUntil - Date.now()) / 1000)

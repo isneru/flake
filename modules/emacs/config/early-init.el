@@ -21,6 +21,7 @@
       tool-bar-mode nil
       scroll-bar-mode nil)
 
+(push '(visibility . nil) initial-frame-alist)
 (push '(menu-bar-lines . 0) default-frame-alist)
 (push '(tool-bar-lines . 0) default-frame-alist)
 (push '(vertical-scroll-bars) default-frame-alist)

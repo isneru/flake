@@ -417,7 +417,7 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         text: folderRow.modelData
                         elide: Text.ElideLeft
-                        color: Theme.fgMuted
+                        color: Theme.named
                         font.family: Theme.mono
                         font.pixelSize: Theme.sizeTiny
                     }

@@ -1,6 +1,6 @@
 { config, lib, ... }:
 let
-  kernel = config.boot.kernelPackages.kernel;
+  inherit (config.boot.kernelPackages) kernel;
   moduleDir = "lib/modules/${kernel.modDirVersion}";
   makeFlags = lib.escapeShellArgs config.boot.kernelPackages.kernelModuleMakeFlags;
 in

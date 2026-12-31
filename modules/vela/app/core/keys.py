@@ -1,3 +1,5 @@
+from contextlib import suppress
+
 from PyQt6.QtCore import QEvent, QObject, QPointF, Qt, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QGuiApplication, QMouseEvent
 
@@ -33,7 +35,7 @@ _MODIFIERS = {
 }
 _M = Qt.KeyboardModifier
 
-_CAPTURE = {"normal", "hint", "yesno"}
+_CAPTURE = {"normal", "hint", "yesno", "overview", "site"}
 _PASS = {"insert": "<Escape>", "passthrough": "<Shift-Escape>"}
 
 
@@ -88,6 +90,11 @@ class Keys(QObject):
         kind = event.type()
         if kind == QEvent.Type.MouseButtonRelease:
             self.clicked.emit(obj)
+            return False
+        if kind == QEvent.Type.Expose:
+            if obj.isVisible() and not obj.isExposed():
+                with suppress(TypeError):
+                    obj.sceneGraphAboutToStop.disconnect()
             return False
         if kind not in (QEvent.Type.KeyPress, QEvent.Type.ShortcutOverride):
             return False

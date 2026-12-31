@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 import Quickshell.Wayland
 import "root:/singletons"
 
@@ -43,7 +42,7 @@ Drop {
     title: "overview"
     sub: root.chosen ? Menu.short(root.chosen.cls) + (root.chosen.title ? ": " + Menu.line(root.chosen.title) : "") : ""
     WlrLayershell.namespace: "quickshell-bare-overview"
-    WlrLayershell.keyboardFocus: root.grab && Mode.overview ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: root.grab && !root.yielded && Mode.overview ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     onDismissed: Mode.overview = false
     onOpenChanged: if (open)
@@ -105,7 +104,7 @@ Drop {
 
     function surface(addr) {
         const hex = addr.replace(/^0x/, "").toLowerCase();
-        return Hyprland.toplevels.values.find(t => (t.address ?? "").replace(/^0x/, "").toLowerCase() === hex)?.wayland ?? null;
+        return Wm.api.toplevels.values.find(t => (t.address ?? "").replace(/^0x/, "").toLowerCase() === hex)?.wayland ?? null;
     }
 
     function build(data) {
@@ -152,7 +151,7 @@ Drop {
             const vh = r.m.height / r.m.scale;
             r.wins.sort((a, b) => a.x - b.x || a.y - b.y);
             return {
-                label: r.name,
+                label: r.name.replace("special:", ""),
                 current: r.id === here,
                 vw,
                 vh,
@@ -252,7 +251,7 @@ Drop {
         interval: 40
         onTriggered: {
             for (const d of root.pending)
-                Hyprland.dispatch(d);
+                Wm.api.dispatch(d);
             root.pending = [];
             root.grab = true;
             card.forceActiveFocus();
@@ -412,8 +411,8 @@ Drop {
         if (row.lost)
             return Menu.spawn(["system-manager", "lost", addr.slice(4)]);
         if (root.special)
-            Hyprland.dispatch(`hl.dsp.workspace.toggle_special("${root.special}")`);
-        Hyprland.dispatch(`hl.dsp.focus{ window = "address:${addr}" }`);
+            Wm.api.dispatch(`hl.dsp.workspace.toggle_special("${root.special}")`);
+        Wm.focusWindow(addr);
     }
 
     TextMetrics {
@@ -499,13 +498,16 @@ Drop {
                         id: tab
                         width: labelWidth.advanceWidth + 16
                         height: root.cell
+                        radius: Mode.roundRow
                         anchors.verticalCenter: parent.verticalCenter
                         color: line.modelData.current ? Theme.accent : line.target ? Theme.bgAlt : "transparent"
 
                         Text {
                             anchors.centerIn: parent
+                            width: Math.min(implicitWidth, parent.width - 4)
+                            elide: Text.ElideRight
                             text: line.modelData.label
-                            color: line.modelData.current ? Theme.bg : line.extra && !line.target ? Theme.border : Theme.fgMuted
+                            color: line.modelData.current ? Theme.bg : line.extra && !line.target ? Theme.border : Theme.named
                             font.family: Theme.themeMono
                             font.pixelSize: Mode.barFont
                             renderType: Text.NativeRendering
@@ -559,79 +561,84 @@ Drop {
                                             opacity: root.dragged === tile.win.addr ? 0.3 : tile.chosen ? 1 : tile.onscreen
 
                                             readonly property bool captioned: height >= Mode.barFont * 4
+                                            radius: Mode.roundRow
 
-                                            Item {
+                                            Rounded {
                                                 anchors.fill: parent
-                                                anchors.bottomMargin: tile.captioned ? caption.height : 0
-                                                clip: true
 
-                                                ScreencopyView {
-                                                    id: shot
-                                                    readonly property real ar: sourceSize.height > 0 ? sourceSize.width / sourceSize.height : 16 / 9
-                                                    x: Math.round((parent.width - width) / 2)
-                                                    width: Math.max(parent.width, parent.height * ar)
-                                                    height: width / ar
-                                                    captureSource: tile.win.addr.startsWith("x11:") ? null : root.surface(tile.win.addr)
-                                                    live: false
-                                                    paintCursor: false
-                                                    visible: hasContent
+                                                Item {
+                                                    anchors.fill: parent
+                                                    anchors.bottomMargin: tile.captioned ? caption.height : 0
+                                                    clip: true
+
+                                                    ScreencopyView {
+                                                        id: shot
+                                                        readonly property real ar: sourceSize.height > 0 ? sourceSize.width / sourceSize.height : 16 / 9
+                                                        x: Math.round((parent.width - width) / 2)
+                                                        width: Math.max(parent.width, parent.height * ar)
+                                                        height: width / ar
+                                                        captureSource: tile.win.addr.startsWith("x11:") ? null : root.surface(tile.win.addr)
+                                                        live: false
+                                                        paintCursor: false
+                                                        visible: hasContent
+                                                    }
+
+                                                    Image {
+                                                        id: glyph
+                                                        anchors.centerIn: parent
+                                                        width: Math.round(Math.min(parent.width, parent.height) * 0.56)
+                                                        height: width
+                                                        visible: !shot.visible && status === Image.Ready
+                                                        source: tile.win.icon
+                                                        sourceSize: Qt.size(width * 2, height * 2)
+                                                        smooth: true
+                                                    }
                                                 }
 
-                                                Image {
-                                                    id: glyph
-                                                    anchors.centerIn: parent
-                                                    width: Math.round(Math.min(parent.width, parent.height) * 0.56)
-                                                    height: width
-                                                    visible: !shot.visible && status === Image.Ready
-                                                    source: tile.win.icon
-                                                    sourceSize: Qt.size(width * 2, height * 2)
-                                                    smooth: true
-                                                }
-                                            }
-
-                                            Rectangle {
-                                                id: caption
-                                                visible: tile.captioned
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.bottom: parent.bottom
-                                                height: Mode.barFont + 10
-                                                color: tile.chosen ? Theme.accent : Theme.bgDim
-
-                                                Image {
-                                                    id: badge
-                                                    x: 6
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    width: Mode.barFont
-                                                    height: width
-                                                    visible: status === Image.Ready
-                                                    source: tile.win.icon
-                                                    sourceSize: Qt.size(width * 2, height * 2)
-                                                    smooth: true
-                                                }
-
-                                                Text {
-                                                    anchors.left: badge.visible ? badge.right : parent.left
-                                                    anchors.leftMargin: 6
+                                                Rectangle {
+                                                    id: caption
+                                                    visible: tile.captioned
+                                                    anchors.left: parent.left
                                                     anchors.right: parent.right
-                                                    anchors.rightMargin: tile.win.tabs > 1 ? 28 : 6
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    text: tile.win.title || tile.win.label
-                                                    elide: Text.ElideRight
-                                                    color: tile.chosen ? Theme.bg : Theme.fgDim
-                                                    font.family: Theme.themeMono
-                                                    font.pixelSize: Math.round(Mode.barFont * 0.85)
-                                                    renderType: Text.NativeRendering
-                                                }
-                                            }
+                                                    anchors.bottom: parent.bottom
+                                                    height: Mode.barFont + 10
+                                                    color: tile.chosen ? Theme.accent : Theme.bgDim
 
-                                            Rectangle {
-                                                visible: tile.chosen && !tile.captioned
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.bottom: parent.bottom
-                                                height: 2
-                                                color: Theme.accent
+                                                    Image {
+                                                        id: badge
+                                                        x: 6
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        width: Mode.barFont
+                                                        height: width
+                                                        visible: status === Image.Ready
+                                                        source: tile.win.icon
+                                                        sourceSize: Qt.size(width * 2, height * 2)
+                                                        smooth: true
+                                                    }
+
+                                                    Text {
+                                                        anchors.left: badge.visible ? badge.right : parent.left
+                                                        anchors.leftMargin: 6
+                                                        anchors.right: parent.right
+                                                        anchors.rightMargin: tile.win.tabs > 1 ? 28 : 6
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: tile.win.title || tile.win.label
+                                                        elide: Text.ElideRight
+                                                        color: tile.chosen ? Theme.bg : Theme.fgDim
+                                                        font.family: Theme.themeMono
+                                                        font.pixelSize: Math.round(Mode.barFont * 0.85)
+                                                        renderType: Text.NativeRendering
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    visible: tile.chosen && !tile.captioned
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.bottom: parent.bottom
+                                                    height: 2
+                                                    color: Theme.accent
+                                                }
                                             }
 
                                             Text {
@@ -713,6 +720,7 @@ Drop {
                             x: (root.aim?.slot ?? 0) * root.pitch
                             width: root.cellW
                             height: root.cell
+                            radius: Mode.roundRow
                             color: Theme.alpha(Theme.accent, 0.2)
                         }
 
@@ -744,6 +752,7 @@ Drop {
         width: root.cellW
         height: root.cell
         scale: 1.08
+        radius: Mode.roundRow
         color: Theme.bgAlt
         border.width: 1
         border.color: Theme.edge

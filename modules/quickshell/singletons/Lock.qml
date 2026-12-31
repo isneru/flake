@@ -13,6 +13,7 @@ Singleton {
     property bool rise: false
     property bool copy: false
     property bool leaving: false
+    readonly property bool veiled: root.locked && !root.copy
     property bool dimmed: false
     property double dimmedAt: 0
 
@@ -66,18 +67,13 @@ Singleton {
         blockLoading: true
     }
 
-    Timer {
-        id: startupLock
-        interval: 420
-        onTriggered: root.engage(true, false, Date.now())
-    }
-
     Component.onCompleted: {
+        root.wallpaper = chosen.text().trim();
         const [state, at] = held.text().trim().split(" ");
         if (state === "locked")
             root.engage(false, false, Number(at) || Date.now());
         else if (!state)
-            startupLock.start();
+            root.engage(false, false, Date.now());
     }
 
     Process {
@@ -92,12 +88,14 @@ Singleton {
         ]
         stdout: StdioCollector {
             onStreamFinished: {
-                if (text.trim().split(/\s+/).pop() === "true") {
-                    startupLock.stop();
+                if (text.trim().split(/\s+/).pop() === "true")
                     root.engage(false, false, Date.now());
-                }
             }
         }
+    }
+
+    function secured() {
+        Quickshell.execDetached(["touch", `${root.stateFile}-shown`]);
     }
 
     function setHint(on) {
@@ -132,7 +130,9 @@ Singleton {
     }
 
     FileView {
+        id: chosen
         path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/quickshell/wallpaper`
+        blockLoading: true
         watchChanges: true
         onFileChanged: reload()
         onLoaded: root.wallpaper = text().trim()

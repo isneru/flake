@@ -6,11 +6,16 @@
   (add-to-list 'exec-path neru-nix-tools)
   (setenv "PATH" (concat neru-nix-tools path-separator (getenv "PATH"))))
 
+(defvar neru-recovery-dir (locate-user-emacs-file "recovery/"))
+(with-file-modes #o700 (make-directory neru-recovery-dir t))
+
 (setq custom-file (locate-user-emacs-file "custom.el")
       make-backup-files nil
-      auto-save-default nil
       create-lockfiles nil
-      auto-save-list-file-prefix nil
+      auto-save-file-name-transforms `((".*" ,neru-recovery-dir sha1))
+      auto-save-list-file-prefix (expand-file-name "sessions-" neru-recovery-dir)
+      auto-save-interval 100
+      auto-save-no-message t
       ring-bell-function #'ignore
       confirm-kill-processes nil
       kill-buffer-query-functions (delq 'process-kill-buffer-query-function kill-buffer-query-functions)
@@ -36,6 +41,28 @@
               tab-width 4
               truncate-lines t
               fill-column 100)
+
+(run-with-idle-timer 2 t #'do-auto-save t)
+
+(defun neru-recover ()
+  (when (and buffer-file-name buffer-auto-save-file-name (not noninteractive)
+             (file-newer-than-file-p buffer-auto-save-file-name buffer-file-name)
+             (y-or-n-p (format "%s has unsaved changes from before. Restore them? " (buffer-name))))
+    (let ((coding-system-for-read 'auto-save-coding))
+      (insert-file-contents buffer-auto-save-file-name nil nil nil t))
+    (set-buffer-modified-p t)))
+(add-hook 'find-file-hook #'neru-recover 90)
+
+(defun neru-recovery-drop ()
+  (when (and buffer-auto-save-file-name (buffer-modified-p))
+    (ignore-errors (delete-file buffer-auto-save-file-name))
+    (setq buffer-auto-save-file-name nil)))
+(add-hook 'kill-buffer-hook #'neru-recovery-drop)
+
+(defun neru-recovery-drop-all ()
+  (dolist (buf (buffer-list) t)
+    (with-current-buffer buf (neru-recovery-drop))))
+(add-hook 'kill-emacs-query-functions #'neru-recovery-drop-all 90)
 
 (global-auto-revert-mode 1)
 (recentf-mode 1)

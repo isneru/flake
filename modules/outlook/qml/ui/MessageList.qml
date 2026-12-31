@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import "root:/singletons"
 import "root:/components"
 import "root:/store"
@@ -25,8 +26,8 @@ Rectangle {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 16
-                anchors.rightMargin: 14
+                anchors.leftMargin: 28
+                anchors.rightMargin: 26
                 spacing: 8
 
                 Text {
@@ -42,15 +43,15 @@ Rectangle {
                     text: Mail.folder && Mail.folder.total ? `${Mail.folder.total}` : ""
                     font.family: Style.family
                     font.pixelSize: Style.small
-                    color: Style.muted
+                    color: Theme.number
                 }
             }
         }
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.leftMargin: 14
-            Layout.rightMargin: 14
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
             Layout.preferredHeight: 36
             Layout.bottomMargin: 8
             radius: Style.r(10)
@@ -116,15 +117,46 @@ Rectangle {
         ListView {
             id: view
 
+            visible: Mail.shown.length > 0
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: Mail.shown
+            model: ScriptModel {
+                values: Mail.shown
+                objectProp: "uid"
+            }
             currentIndex: Mail.shown.findIndex(m => m.uid === Mail.uid)
-            onCurrentIndexChanged: if (currentIndex >= 0)
-                positionViewAtIndex(currentIndex, ListView.Contain)
             reuseItems: true
+
+            property bool atTop: true
+
+            function settle(): void {
+                view.atTop = view.atYBeginning;
+            }
+
+            function reveal(): void {
+                if (view.currentIndex >= 0)
+                    view.positionViewAtIndex(view.currentIndex, ListView.Contain);
+            }
+
+            onContentYChanged: Qt.callLater(view.settle)
+
+            Connections {
+                target: Mail
+                function onUidChanged(): void {
+                    Qt.callLater(view.reveal);
+                }
+                function onQueryChanged(): void {
+                    Qt.callLater(view.positionViewAtBeginning);
+                }
+                function onMessagesChanged(): void {
+                    if (view.atTop)
+                        Qt.callLater(view.positionViewAtBeginning);
+                }
+            }
 
             delegate: Rectangle {
                 id: row
@@ -134,8 +166,7 @@ Rectangle {
                 readonly property bool unread: !row.modelData.seen
                 readonly property bool outgoing: Mail.folder && (Mail.folder.role === "sent" || Mail.folder.role === "drafts")
 
-                x: 8
-                width: ListView.view.width - 16
+                width: ListView.view.width
                 height: 70
                 radius: Style.r(12)
                 color: row.current ? Style.picked : (hover.hovered ? Style.hover : Style.clear)
@@ -182,7 +213,7 @@ Rectangle {
                             font.family: Style.family
                             font.pixelSize: Style.row
                             font.weight: row.unread ? Font.DemiBold : Font.Medium
-                            color: Style.text
+                            color: Theme.named
                         }
 
                         Icon {
@@ -196,7 +227,7 @@ Rectangle {
                             visible: row.modelData.attach
                             text: "paperclip"
                             size: 13
-                            color: Style.muted
+                            color: Theme.kind
                         }
 
                         Icon {
@@ -210,7 +241,7 @@ Rectangle {
                             text: Mail.stamp(row.modelData.ts)
                             font.family: Style.family
                             font.pixelSize: Style.tiny
-                            color: row.unread ? Theme.accent : Style.muted
+                            color: row.unread ? Theme.accent : Theme.time
                         }
                     }
 
@@ -232,10 +263,18 @@ Rectangle {
             Layout.fillHeight: true
             visible: !Mail.shown.length
 
+            Skeleton {
+                x: 12
+                width: parent.width - 24
+                rowHeight: 70
+                loading: !Mail.shown.length && !Mail.query && (!Mail.messagesReady || (Mail.syncing && !Mail.updated))
+            }
+
             Empty {
                 anchors.centerIn: parent
+                visible: Mail.query !== "" || (Mail.messagesReady && !(Mail.syncing && !Mail.updated))
                 glyph: Mail.query ? "search-x" : "inbox"
-                title: Mail.query ? "No matches" : Mail.syncing ? "Syncing…" : "Nothing here"
+                title: Mail.query ? "No matches" : "Nothing here"
             }
         }
     }

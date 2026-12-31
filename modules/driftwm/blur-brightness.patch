@@ -1,0 +1,303 @@
+diff --git a/config.reference.toml b/config.reference.toml
+index 95ede74..40b4839 100644
+--- a/config.reference.toml
++++ b/config.reference.toml
+@@ -371,6 +371,8 @@
+ [effects]
+ # blur_radius = 5                # how many times the blur is applied. More is softer
+ # blur_strength = 1.5            # how far it spreads each time
++# blur_brightness = 1.0          # how bright the blurred picture is, above 0 and up to 1, which
++                                 # leaves it as it is
+ # animate_blur_fps = 20          # how many times per second the blur follows a background
+                                  # that moves by itself, such as an animated shader or a live
+                                  # wallpaper, up to 144. 0 doesn't follow it. A pan or a zoom
+diff --git a/docs/appearance.md b/docs/appearance.md
+index 88ad6eb..cfb7218 100644
+--- a/docs/appearance.md
++++ b/docs/appearance.md
+@@ -170,7 +170,7 @@ blur = true
+ 
+ <!-- /settings -->
+ 
+-<!-- settings: effects.blur_radius, effects.blur_strength, effects.animate_blur_fps -->
++<!-- settings: effects.blur_radius, effects.blur_strength, effects.blur_brightness, effects.animate_blur_fps -->
+ 
+ In `[effects]`:
+ 
+@@ -186,6 +186,12 @@ Default: `1.5`
+ 
+ How far it spreads each time.
+ 
++### `blur_brightness`
++
++Default: `1.0`
++
++How bright the blurred picture is, above 0 and up to 1, which leaves it as it is.
++
+ ### `animate_blur_fps`
+ 
+ Default: `20`
+diff --git a/docs/config.md b/docs/config.md
+index faf674a..ffad0f7 100644
+--- a/docs/config.md
++++ b/docs/config.md
+@@ -197,6 +197,7 @@ See [Home and bookmarks](bookmarks.md#bookmarks).
+ | --- | --- |
+ | <a id="blur_radius"></a>[`blur_radius`](appearance.md#blur_radius) | `5` |
+ | <a id="blur_strength"></a>[`blur_strength`](appearance.md#blur_strength) | `1.5` |
++| <a id="blur_brightness"></a>[`blur_brightness`](appearance.md#blur_brightness) | `1.0` |
+ | <a id="animate_blur_fps"></a>[`animate_blur_fps`](appearance.md#animate_blur_fps) | `20` |
+ | <a id="animation_speed"></a>[`animation_speed`](appearance.md#animation_speed) | `0.5` |
+ | <a id="animation_scale"></a>[`animation_scale`](appearance.md#animation_scale) | `0.95` |
+diff --git a/src/config/parse_helpers.rs b/src/config/parse_helpers.rs
+index b7e252f..2504f27 100644
+--- a/src/config/parse_helpers.rs
++++ b/src/config/parse_helpers.rs
+@@ -698,6 +698,12 @@ pub(super) fn parse_effects_config(raw: EffectsFileConfig, errors: &mut Warnings
+     EffectsConfig {
+         blur_radius: raw.blur_radius.unwrap_or(5),
+         blur_strength: finite_non_negative(raw.blur_strength, "effects.blur_strength", 1.5, errors),
++        blur_brightness: unit_range_or_default(
++            raw.blur_brightness,
++            "effects.blur_brightness",
++            1.0,
++            errors,
++        ),
+         // 0 = off (frost freezes, stops re-sampling the animated wallpaper).
+         animate_blur_fps: raw.animate_blur_fps.unwrap_or(20).min(144),
+         animation_speed: unit_range_or_default(
+diff --git a/src/config/toml.rs b/src/config/toml.rs
+index 2001e57..ce3a453 100644
+--- a/src/config/toml.rs
++++ b/src/config/toml.rs
+@@ -59,6 +59,7 @@ pub(super) struct BackendFileConfig {
+ pub(super) struct EffectsFileConfig {
+     pub blur_radius: Option<u32>,
+     pub blur_strength: Option<f64>,
++    pub blur_brightness: Option<f64>,
+     pub animate_blur: Option<bool>,
+     pub animate_blur_fps: Option<u32>,
+     pub animation_speed: Option<f64>,
+diff --git a/src/config/types.rs b/src/config/types.rs
+index 56c787b..709d693 100644
+--- a/src/config/types.rs
++++ b/src/config/types.rs
+@@ -1286,6 +1286,8 @@ pub struct BackendConfig {
+ pub struct EffectsConfig {
+     pub blur_radius: u32,
+     pub blur_strength: f64,
++    /// What the blurred picture is multiplied by, in (0, 1]. 1 = as it is.
++    pub blur_brightness: f64,
+     /// Refresh rate of the shared animated-background blur; `0` disables the
+     /// live refresh (the frost freezes over an animated wallpaper). Animated
+     /// wallpapers evolve slowly; re-blurring at a fraction of the output
+@@ -1304,6 +1306,7 @@ impl Default for EffectsConfig {
+         Self {
+             blur_radius: 5,
+             blur_strength: 1.5,
++            blur_brightness: 1.0,
+             animate_blur_fps: 20,
+             animation_speed: 0.5,
+             animation_scale: 0.95,
+diff --git a/src/render/blur.rs b/src/render/blur.rs
+index 405b590..a26dec6 100644
+--- a/src/render/blur.rs
++++ b/src/render/blur.rs
+@@ -897,6 +897,7 @@ pub(crate) fn compile_blur_shaders(
+         UniformName::new("u_halfpixel", UniformType::_2f),
+         UniformName::new("u_offset", UniformType::_1f),
+         UniformName::new("u_max", UniformType::_2f),
++        UniformName::new("u_brightness", UniformType::_1f),
+     ];
+     match (
+         renderer.compile_custom_texture_shader(BLUR_DOWN_SRC, uniforms),
+@@ -919,6 +920,7 @@ pub(crate) fn compile_blur_shaders(
+ /// instead leaves the remainder as `create_buffer` handed it over — undefined —
+ /// and the taps at the sub-rect's edge read straight into it, because the
+ /// mirror wrap reflects about the allocation edge and not the sub-rect's.
++#[allow(clippy::too_many_arguments)]
+ fn render_blur(
+     renderer: &mut GlesRenderer,
+     down_shader: &GlesTexProgram,
+@@ -927,6 +929,7 @@ fn render_blur(
+     tex_b: &mut GlesTexture,
+     offset: f32,
+     passes: usize,
++    brightness: f32,
+ ) -> Result<(), GlesError> {
+     use smithay::backend::renderer::Texture;
+ 
+@@ -943,13 +946,24 @@ fn render_blur(
+             i,
+             passes,
+             true,
++            1.0,
+         )?;
+         std::mem::swap(tex_a, tex_b);
+     }
+ 
+     for i in 0..passes {
++        let last = i + 1 == passes;
+         blur_pass(
+-            renderer, up_shader, tex_a, tex_b, alloc, offset, i, passes, false,
++            renderer,
++            up_shader,
++            tex_a,
++            tex_b,
++            alloc,
++            offset,
++            i,
++            passes,
++            false,
++            if last { brightness } else { 1.0 },
+         )?;
+         std::mem::swap(tex_a, tex_b);
+     }
+@@ -970,6 +984,7 @@ fn blur_pass(
+     i: usize,
+     passes: usize,
+     downscale: bool,
++    brightness: f32,
+ ) -> Result<(), GlesError> {
+     use smithay::backend::renderer::{Bind, Color32F, Frame, Renderer};
+ 
+@@ -1020,6 +1035,7 @@ fn blur_pass(
+                 Uniform::new("u_halfpixel", half_pixel),
+                 Uniform::new("u_offset", pass_offset),
+                 Uniform::new("u_max", max),
++                Uniform::new("u_brightness", brightness),
+             ],
+         )?;
+         let _ = frame.finish()?;
+@@ -1202,6 +1218,7 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+     let down_shader = state.render.blur_down_shader.clone().unwrap();
+     let up_shader = state.render.blur_up_shader.clone().unwrap();
+     let blur_passes = state.config.effects.blur_radius as usize;
++    let blur_brightness = state.config.effects.blur_brightness as f32;
+     // Shared by the taps and the pad, so the two cannot disagree on the scale.
+     let blur_offset = state.config.effects.blur_strength as f32 * output_scale as f32;
+     let context_id = renderer.as_gles_renderer().context_id();
+@@ -1422,6 +1439,7 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+                             tex_b,
+                             blur_offset,
+                             blur_passes,
++                            blur_brightness,
+                         )
+                         .is_ok();
+                     if blurred {
+@@ -1857,6 +1875,7 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+             pad_b,
+             blur_offset,
+             blur_passes,
++            blur_brightness,
+         )
+         .is_err()
+         {
+diff --git a/src/shaders/blur_up.glsl b/src/shaders/blur_up.glsl
+index f397b0b..63c8583 100644
+--- a/src/shaders/blur_up.glsl
++++ b/src/shaders/blur_up.glsl
+@@ -5,6 +5,7 @@ uniform sampler2D tex;
+ uniform vec2 u_halfpixel;
+ uniform float u_offset;
+ uniform vec2 u_max;
++uniform float u_brightness;
+ uniform float alpha;
+ #if defined(DEBUG_FLAGS)
+ uniform float tint;
+@@ -18,5 +19,5 @@ void main() {
+     sum += texture2D(tex, min(v_coords + vec2(u_halfpixel.x, -u_halfpixel.y) * u_offset, u_max)) * 2.0;
+     sum += texture2D(tex, min(v_coords + vec2(0.0, -u_halfpixel.y * 2.0) * u_offset, u_max));
+     sum += texture2D(tex, min(v_coords + vec2(-u_halfpixel.x, -u_halfpixel.y) * u_offset, u_max)) * 2.0;
+-    gl_FragColor = sum / 12.0;
++    gl_FragColor = vec4(sum.rgb * u_brightness, sum.a) / 12.0;
+ }
+diff --git a/src/tests/blur_pixels.rs b/src/tests/blur_pixels.rs
+index eafff08..e8a0961 100644
+--- a/src/tests/blur_pixels.rs
++++ b/src/tests/blur_pixels.rs
+@@ -470,6 +470,66 @@ fn a_layer_surface_is_frosted_on_the_frame_it_maps() {
+     uninstall_with_blur(&mut f, &output);
+ }
+ 
++/// `blur_brightness` darkens the frost once, not once per pass, both in a
++/// backdrop of the surface's own (one bar) and in the shared one (two bars).
++#[test]
++#[ignore = "needs Mesa surfaceless EGL; run with --include-ignored"]
++fn the_frost_is_darkened_by_the_blur_brightness() {
++    let _gl = gl::lock();
++    let both = [
++        zwlr_layer_surface_v1::Anchor::Top,
++        zwlr_layer_surface_v1::Anchor::Bottom,
++    ];
++    for (bars, brightness, expected) in [
++        (1, "1.0", STRIPE_GREY),
++        (1, "0.5", STRIPE_GREY / 2),
++        (2, "0.5", STRIPE_GREY / 2),
++    ] {
++        let Some(renderer) = gl::surfaceless_renderer("blur brightness") else {
++            return;
++        };
++        let temp = TempDir::new();
++        let shader = temp.path().join("stripes.glsl");
++        std::fs::write(&shader, stripes_shader()).unwrap();
++        let toml = config_toml(shader.to_str().unwrap(), 5, 1.5).replace(
++            "[effects]\n",
++            &format!("[effects]\nblur_brightness = {brightness}\n"),
++        );
++        let mut f = Fixture::with_config(super::config(&toml));
++        let output = f.add_output_scaled(1, (OUTPUT.0 as u16, OUTPUT.1 as u16), SCALE);
++        install_with_blur(&mut f, renderer);
++        let client = f.add_client();
++        for anchor in &both[..bars] {
++            map_layer(
++                &mut f,
++                client,
++                "frosted",
++                zwlr_layer_shell_v1::Layer::Top,
++                (800, 220),
++                Some(
++                    *anchor
++                        | zwlr_layer_surface_v1::Anchor::Left
++                        | zwlr_layer_surface_v1::Anchor::Right,
++                ),
++            );
++        }
++        let img = live_frame(&mut f, &output);
++        let shared = f
++            .state()
++            .render
++            .shared_blur
++            .get(&output.name())
++            .is_some_and(|s| s.textures.is_some() && !s.stale);
++        assert_eq!(shared, bars == 2, "which backdrop {bars} bars use");
++        let got = luma(&img, OUTPUT.0 / 2, 80);
++        assert!(
++            (got - expected).abs() <= FROST_TOLERANCE,
++            "{bars} bars at {brightness}: {got}, not {expected}"
++        );
++        uninstall_with_blur(&mut f, &output);
++    }
++}
++
+ /// A fully transparent first buffer (GTK4 maps before its first paint)
+ /// captures an all-zero mask, and on a busy output the frame countdown that
+ /// retries it runs out before the client paints. The client's own commit has
+diff --git a/tests/docs_values_test.rs b/tests/docs_values_test.rs
+index 6cd0e6b..913453e 100644
+--- a/tests/docs_values_test.rs
++++ b/tests/docs_values_test.rs
+@@ -803,6 +803,13 @@ fn limits_in_the_text_are_the_limits_the_loader_applies() {
+             None,
+             |c| c.camera_speed,
+         ),
++        clamp(
++            "blur_brightness",
++            Form::Setting("effects"),
++            Some(up_to),
++            None,
++            |c| c.effects.blur_brightness,
++        ),
+         clamp(
+             "animation_speed",
+             Form::Setting("effects"),

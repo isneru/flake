@@ -25,7 +25,7 @@ Item {
                 font.family: root.course ? Style.monoFamily : Style.family
                 font.pixelSize: Style.row
                 font.weight: Font.Bold
-                color: Style.text
+                color: Theme.kind
             }
 
             Text {
@@ -34,7 +34,7 @@ Item {
                 text: root.lane.deadlines.length + " open" + (root.course?.done ? ", " + root.course.done + " done" : "")
                 font.family: Style.family
                 font.pixelSize: Style.small
-                color: Style.muted
+                color: Theme.number
             }
         }
     }
@@ -77,7 +77,7 @@ Item {
                     font.family: Style.family
                     font.pixelSize: Style.tiny
                     font.weight: Font.Medium
-                    color: Style.muted
+                    color: Theme.kind
                 }
 
                 Repeater {
@@ -105,7 +105,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.modelData.when ? (row.modelData.path.endsWith(".md") ? "file-text" : "globe") : "book-open"
                             size: 15
-                            color: Style.muted
+                            color: Theme.kind
                         }
 
                         Text {
@@ -127,7 +127,7 @@ Item {
                             text: row.modelData.when ? Qt.formatDate(new Date(row.modelData.when), "d MMM") : ""
                             font.family: Style.family
                             font.pixelSize: Style.tiny
-                            color: Style.faint
+                            color: Theme.time
                         }
                     }
                 }

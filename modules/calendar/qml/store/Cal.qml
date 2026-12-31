@@ -71,6 +71,18 @@ Singleton {
         });
     }
 
+    readonly property var byDay: {
+        const out = {};
+        for (const e of root.shown) {
+            let d = root.midnight(e.s);
+            do {
+                (out[d] ?? (out[d] = [])).push(e);
+                d = root.addDays(d, 1);
+            } while (d < e.t);
+        }
+        return out;
+    }
+
     readonly property double first: root.view === "day" || root.view === "agenda" ? root.day : root.view === "week" ? root.monday(root.day) : root.monday(root.monthOf(root.day))
     readonly property double last: root.view === "day" ? root.addDays(root.day, 1) : root.view === "week" ? root.addDays(root.first, 7) : root.view === "month" ? root.addDays(root.first, 42) : Infinity
 
@@ -102,8 +114,12 @@ Singleton {
         onLoaded: {
             try {
                 const data = JSON.parse(text());
-                root.events = root.overlay(data.events ?? []);
-                root.calendars = data.calendars ?? [];
+                const events = root.overlay(data.events ?? []);
+                const calendars = data.calendars ?? [];
+                if (JSON.stringify(events) !== JSON.stringify(root.events))
+                    root.events = events;
+                if (JSON.stringify(calendars) !== JSON.stringify(root.calendars))
+                    root.calendars = calendars;
                 root.updated = data.updated ?? "";
             } catch (e) {
                 root.events = [];
@@ -206,6 +222,10 @@ Singleton {
         const d = new Date(root.midnight(ms));
         d.setDate(1);
         return d.getTime();
+    }
+
+    function on(day: double): var {
+        return root.byDay[day] ?? [];
     }
 
     function within(list, lo: double, hi: double): var {

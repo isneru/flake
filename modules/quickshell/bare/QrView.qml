@@ -20,6 +20,7 @@ Item {
         id: frame
         width: root.size
         height: root.size
+        radius: Mode.roundRow
         color: Net.qrPath ? "white" : Theme.bgAlt
 
         Image {

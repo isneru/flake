@@ -1,7 +1,12 @@
 { ... }:
 {
   flake.modules.homeManager.qt =
-    { config, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     let
       active = [
         "fg"
@@ -49,6 +54,20 @@
         "fgMuted"
         "fgMuted"
       ];
+      kdeColors = background: alternate: foreground: {
+        BackgroundNormal = "{{${background}}}";
+        BackgroundAlternate = "{{${alternate}}}";
+        DecorationFocus = "{{accent}}";
+        DecorationHover = "{{accent}}";
+        ForegroundNormal = "{{${foreground}}}";
+        ForegroundActive = "{{accent}}";
+        ForegroundInactive = "{{fgMuted}}";
+        ForegroundLink = "{{accent}}";
+        ForegroundVisited = "{{fgDim}}";
+        ForegroundNegative = "{{error}}";
+        ForegroundNeutral = "{{warning}}";
+        ForegroundPositive = "{{success}}";
+      };
       palette = roles: builtins.concatStringsSep ", " (map (role: "#{{${role}Argb}}") roles);
     in
     {
@@ -80,6 +99,40 @@
           disabled_colors=${palette disabled}
           inactive_colors=${palette active}
         '';
+      };
+
+      theme-engine.apps.kdeglobals = {
+        target = "~/.config/kdeglobals";
+        template = lib.generators.toINI { } {
+          "Colors:Window" = kdeColors "bg" "bgDim" "fg";
+          "Colors:View" = kdeColors "bg" "bgDim" "fg";
+          "Colors:Button" = kdeColors "bgAlt" "bgDim" "fg";
+          "Colors:Header" = kdeColors "bgDim" "bgDim" "fg";
+          "Colors:Tooltip" = kdeColors "bgAlt" "bgDim" "fg";
+          "Colors:Complementary" = kdeColors "bgDim" "bg" "fg";
+          "Colors:Selection" = kdeColors "accent" "accent" "bg" // {
+            ForegroundActive = "{{bg}}";
+            ForegroundInactive = "{{bg}}";
+            ForegroundLink = "{{bg}}";
+          };
+          General = {
+            font = "{{sans}},{{sizeUi}}";
+            menuFont = "{{sans}},{{sizeUi}}";
+            toolBarFont = "{{sans}},{{sizeUi}}";
+            smallestReadableFont = "{{sans}},9";
+            fixed = "{{mono}},{{sizeUi}}";
+          };
+          Icons.Theme = config.gtk.iconTheme.name;
+        };
+        reload = [
+          "${pkgs.dbus}/bin/dbus-send"
+          "--session"
+          "--type=signal"
+          "/KGlobalSettings"
+          "org.kde.KGlobalSettings.notifyChange"
+          "int32:0"
+          "int32:0"
+        ];
       };
     };
 }

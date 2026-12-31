@@ -1,0 +1,104 @@
+<style>
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  h2 {
+    padding: 4px 24px;
+  }
+
+  .tile {
+    overflow: hidden;
+    transition: background 0.15s;
+  }
+
+  .tile:hover {
+    background: var(--lift);
+  }
+
+  .picture {
+    display: grid;
+    grid-template: 100% / 100%;
+    place-items: center;
+    aspect-ratio: 2.3;
+    overflow: hidden;
+  }
+
+  .shot {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top;
+  }
+
+  .picture .icon,
+  .picture .icon img {
+    width: 40px;
+    height: 40px;
+    font-size: 26px;
+  }
+
+  .entry {
+    height: calc(var(--size) + 26px);
+    padding: 0 16px;
+  }
+
+  @media (max-width: 900px) {
+    .tiles {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .phone {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px 8px;
+  }
+
+  .phone .entry {
+    flex-direction: column;
+    height: auto;
+    padding: 0;
+    gap: 8px;
+    font-size: var(--tiny);
+  }
+
+  .phone .entry > :last-child {
+    max-width: 100%;
+  }
+
+  .phone .icon,
+  .phone .icon img {
+    width: 32px;
+    height: 32px;
+    font-size: 18px;
+  }
+
+  @media (pointer: coarse) {
+    h2 {
+      padding: 0;
+    }
+  }
+</style>
+
+<h2>Most visited</h2>
+<div class="tiles"></div>
+
+<script>
+  const tiles = root.querySelector(".tiles");
+  tiles.classList.toggle("phone", vela.phone);
+
+  const small = s => html`<a class="entry" href="${s.url}">${vela.icon(s.url)}<span>${s.host}</span></a>`;
+  const large = s => html`
+    <a class="tile" href="${s.url}">
+      <span class="picture">${s.shot ? html`<img class="shot" src="${vela.shot(s.url)}" alt="">` : vela.icon(s.url)}</span>
+      <span class="entry">${s.shot && vela.icon(s.url)}<span>${s.host}</span></span>
+    </a>`;
+
+  await vela.live(async () => {
+    const sites = await vela.data("sites", root.getAttribute("count") || 8);
+    root.hidden = sites.length === 0;
+    tiles.innerHTML = html`${sites.map(vela.phone ? small : large)}`;
+  });
+</script>

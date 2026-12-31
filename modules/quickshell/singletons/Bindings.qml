@@ -6,7 +6,7 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    property var groups: root.extra
+    property var groups: root.common
 
     readonly property var extra: [
         {
@@ -18,6 +18,8 @@ Singleton {
                 ["ENTER", "Pick the selection"],
                 ["SHIFT+ENTER", "Use what you typed"],
                 ["TAB", "Complete to the selection"],
+                ["TAB", "In share files, jump between the files and the devices"],
+                ["TAB", "In wallpaper, switch between yours and the trending ones"],
                 ["UP", "From the top row, reach the controls above the list"],
                 ["LEFT / RIGHT", "Step a control, or a volume by 5%"],
                 ["RIGHT", "Open a submenu, or add arguments to a command"],
@@ -80,6 +82,26 @@ Singleton {
             ]
         },
         {
+            title: "EMACS",
+            items: [
+                ["CTRL+?", "Shortcuts of the tool you are in"],
+                ["CTRL+K CTRL+S", "Search every shortcut"],
+                ["CTRL+SHIFT+P", "Commands"],
+                ["CTRL+J", "Terminal"],
+                ["F5", "Run the Java program"]
+            ]
+        },
+        {
+            title: "PHONE CALLS",
+            items: [
+                ["ENTER", "Answer"],
+                ["M", "Mute"],
+                ["0-9 * #", "Send keypad tones"],
+                ["X", "Hang up"],
+                ["ESC", "Decline, or hide"]
+            ]
+        },
+        {
             title: "TRANSFERS",
             items: [
                 ["ENTER", "Accept, or open"],
@@ -93,6 +115,8 @@ Singleton {
             ]
         }
     ]
+
+    readonly property var common: root.extra.filter(g => !Wm.canvas || g.title !== "OVERVIEW")
 
     readonly property var mods: [[64, "SUPER"], [4, "CTRL"], [8, "ALT"], [1, "SHIFT"]]
     readonly property var names: ({
@@ -170,14 +194,14 @@ Singleton {
         root.groups = groups.map(g => ({
                     title: g.title,
                     items: g.rows.map(r => [r.keys || root.format(r.combos), r.label])
-                })).concat(root.extra);
+                })).concat(root.common);
     }
 
     Component.onCompleted: root.refresh()
 
     Process {
         id: reader
-        command: ["hyprctl", "binds", "-j"]
+        command: Wm.canvas ? ["cat", (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/driftwm/cheats.json"] : ["hyprctl", "binds", "-j"]
         stdout: StdioCollector {
             onStreamFinished: root.parse(text)
         }

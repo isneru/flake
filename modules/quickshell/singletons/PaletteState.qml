@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 import "root:/singletons"
 
@@ -57,8 +56,7 @@ Singleton {
         ["record", "record the screen", ["rec", "video", "stop recording"]],
         ["replay", "clip the last seconds", ["clip", "replay", "instant replay", "save a clip"]],
         ["share", "share files", ["send", "shelf", "localsend", "phone", "transfer", "drag", "files"]],
-        ["send", "send with localsend", ["share", "phone", "transfer"]],
-        ["shelf", "files shelf", ["drag", "files"]],
+        ["call", "call", ["phone call", "dial", "contacts", "ring"]],
         ["phone", "phone", ["android", "mirror", "scrcpy", "webcam", "camera", "tether", "clipboard"]],
         ["calendar", "calendar", ["events", "agenda", "schedule"]],
         ["notes", "notes", ["note", "jot"]],
@@ -94,8 +92,11 @@ Singleton {
         return rows;
     }
 
+    readonly property var needs: ({ music: "ytm-login", replay: "clip", calendar: "cal", call: "phone", phone: "phone" })
+
     function menuRows() {
-        return root.menus.map(m => ({ key: "menu:" + m[0], label: m[1], aliases: m[2], cat: "menu", menu: m[0] }));
+        const has = c => !c || !root.scripts.length || root.scripts.some(s => s.name.split(" ")[0] === c);
+        return root.menus.filter(m => has(root.needs[m[0]])).map(m => ({ key: "menu:" + m[0], label: m[1], aliases: m[2], cat: "menu", menu: m[0] }));
     }
 
     function levelRows() {
@@ -256,7 +257,18 @@ Singleton {
     }
     readonly property var controls: root.header.filter(c => c.type !== "text")
 
-    readonly property string emptyText: root.password || root.level.key === "input" || (root.visual && root.q === "") ? ""
+    readonly property bool busy: root.items.length === 0 && (root.levelGroup?.busy?.(root.level) ?? false)
+    property bool slow: false
+
+    onBusyChanged: root.slow = false
+
+    Timer {
+        interval: 150
+        running: root.busy
+        onTriggered: root.slow = true
+    }
+
+    readonly property string emptyText: root.busy ? (root.slow ? "loading" : "") : root.password || root.level.key === "input" || (root.visual && root.q === "") ? ""
         : root.level.key === "root" && root.scope === "web" ? "type what to search for"
         : PaletteSources.handles(root.level.key) ? (PaletteSources.emptyText(root.level) ?? "nothing here") : "no match"
 
@@ -265,6 +277,7 @@ Singleton {
     onCurrentChanged: PaletteSources.of("theme").syncPreview()
 
     readonly property ListModel rows: ListModel {}
+    property var held: []
     property var lastItems: []
     property string lastFor: ""
 
@@ -275,38 +288,47 @@ Singleton {
         const i = held ? root.items.findIndex(x => x.key === held) : -1;
         root.sel = i >= 0 ? i : Math.min(root.sel, Math.max(0, root.items.length - 1));
         if (ctx.split("\n", 2).join("\n") !== root.lastFor.split("\n", 2).join("\n"))
+        {
             root.rows.clear();
+            root.held = [];
+        }
         root.lastItems = root.items;
         root.lastFor = ctx;
         root.syncRows();
     }
 
     function syncRows() {
-        const list = root.items;
-        const keys = new Set(list.map(r => String(r.key)));
-        for (let i = root.rows.count - 1; i >= 0; i--)
-            if (!keys.has(root.rows.get(i).key))
+        const next = root.items.map(r => ({ key: String(r.key), json: JSON.stringify(r) }));
+        const held = root.held;
+        if (!held.length) {
+            root.rows.append(next);
+            root.held = next;
+            return;
+        }
+        const wanted = new Set(next.map(r => r.key));
+        for (let i = held.length - 1; i >= 0; i--)
+            if (!wanted.has(held[i].key)) {
                 root.rows.remove(i);
-        for (let i = 0; i < list.length; i++) {
-            const key = String(list[i].key);
-            const json = JSON.stringify(list[i]);
-            let j = -1;
-            for (let k = i; k < root.rows.count; k++)
-                if (root.rows.get(k).key === key) {
-                    j = k;
-                    break;
-                }
+                held.splice(i, 1);
+            }
+        const known = new Set(held.map(r => r.key));
+        for (let i = 0; i < next.length; i++) {
+            const j = known.has(next[i].key) ? held.findIndex((r, k) => k >= i && r.key === next[i].key) : -1;
             if (j < 0) {
-                root.rows.insert(i, { key: key, json: json });
+                root.rows.insert(i, next[i]);
+                held.splice(i, 0, next[i]);
                 continue;
             }
-            if (j !== i)
+            if (j !== i) {
                 root.rows.move(j, i, 1);
-            if (root.rows.get(i).json !== json)
-                root.rows.setProperty(i, "json", json);
+                held.splice(i, 0, held.splice(j, 1)[0]);
+            }
+            if (held[i].json !== next[i].json)
+                root.rows.setProperty(i, "json", next[i].json);
         }
-        while (root.rows.count > list.length)
-            root.rows.remove(root.rows.count - 1);
+        if (held.length > next.length)
+            root.rows.remove(next.length, held.length - next.length);
+        root.held = next;
     }
 
     onQueryChanged: {
@@ -353,13 +375,16 @@ Singleton {
 
     function show(key) {
         root.trail = [];
-        root.screen = Hyprland.focusedMonitor?.name ?? "";
-        Hyprland.refreshToplevels();
+        root.screen = Wm.api.focusedMonitor?.name ?? "";
+        Wm.api.refreshToplevels();
         PaletteSources.show();
         scriptsProc.running = true;
         settle.stop();
         root.movedAt = Date.now();
-        root.stack = [{ key: "root", title: "menu" }];
+        const m = root.menus.find(x => x[0] === key);
+        const lv = key && key !== "root" ? { key: key, title: m ? m[1] : ({ bt: "bluetooth", night: "night light", monitor: "system monitor", rebuild: "switch", wifiqr: "wifi qr code" })[key] ?? key } : null;
+        const base = { key: "root", title: "menu" };
+        root.stack = lv ? [base, lv] : [base];
         root.pointer = Qt.point(-1, -1);
         root.scope = "";
         root.query = "";
@@ -367,9 +392,9 @@ Singleton {
         root.selKey = "";
         root.head = -1;
         root.open = true;
-        if (key && key !== "root") {
-            const m = root.menus.find(x => x[0] === key);
-            root.push({ key: key, title: m ? m[1] : ({ bt: "bluetooth", night: "night light", monitor: "system monitor", rebuild: "switch", wifiqr: "wifi qr code" })[key] ?? key });
+        if (lv) {
+            root.trail = [{ query: "", scope: "", key: "", sel: 0 }];
+            PaletteSources.enter(lv);
         }
     }
 
@@ -451,12 +476,18 @@ Singleton {
         root.select(root.grid || root.drawn ? Math.max(0, Math.min(n - 1, root.sel + d)) : (root.sel + d + n) % n);
     }
 
+    function tab(d) {
+        if (root.head < 0 && root.levelGroup?.tab?.(root.level, d))
+            return;
+        root.move(d);
+    }
+
     function side(d) {
         if (root.head < 0)
             return !!root.current?.adjust && PaletteSources.adjust(root.level, root.current, d);
         const c = root.controls[root.head];
         if (c.type === "seg")
-            PaletteSources.of("power").setProfile(Math.max(0, Math.min(c.options.length - 1, c.value + d)));
+            PaletteSources.setSeg(root.level, c, Math.max(0, Math.min(c.options.length - 1, c.value + d)));
         else
             root.head = Math.max(0, Math.min(root.controls.length - 1, root.head + d));
         return true;

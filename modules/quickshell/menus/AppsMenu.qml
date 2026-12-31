@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import "root:/singletons"
 
 Scope {
@@ -29,7 +28,7 @@ Scope {
         PaletteState.close();
         if (fresh)
             return Menu.launch(arg);
-        const order = Hyprland.toplevels.values
+        const order = Wm.api.toplevels.values
             .map(t => t.lastIpcObject)
             .filter(o => o?.address)
             .sort((a, b) => (a.focusHistoryID === 0) - (b.focusHistoryID === 0) || (a.focusHistoryID < 0) - (b.focusHistoryID < 0) || a.focusHistoryID - b.focusHistoryID)

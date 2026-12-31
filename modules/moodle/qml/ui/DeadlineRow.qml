@@ -86,7 +86,7 @@ Rectangle {
                 elide: Text.ElideRight
                 font.family: Style.family
                 font.pixelSize: Style.small
-                color: Style.faint
+                color: Theme.named
             }
         }
 
@@ -107,7 +107,7 @@ Rectangle {
                 text: root.event ? Moodle.stamp(root.event.when) : ""
                 font.family: Style.family
                 font.pixelSize: Style.tiny
-                color: Style.faint
+                color: Theme.time
             }
         }
     }

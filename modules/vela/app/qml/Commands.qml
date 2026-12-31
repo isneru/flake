@@ -80,6 +80,9 @@ QtObject {
             "config-source": "Reload key bindings and user scripts",
             "toggle-tabs": "Show or hide the tab bar",
             "fullscreen": "Toggle fullscreen",
+            "overview": "Show every tab with a preview",
+            "site": "Zoom, dark mode, ads and permissions for this site",
+            "start-edit": "Open the start page in the editor",
             "history": "Open the history page",
             "help": "Open the key bindings page",
             "close": "Close the window",
@@ -214,6 +217,19 @@ QtObject {
         return searchUrl + encodeURIComponent(text);
     }
 
+    function engine(text) {
+        const m = /^(\S+)\s+(\S[\s\S]*)$/.exec(text);
+        const entry = m && (Core.bindings.search || {})[m[1]];
+        if (!entry)
+            return null;
+        const cut = entry.lastIndexOf(" ");
+        return {
+            name: entry.slice(0, cut),
+            query: m[2],
+            url: entry.slice(cut + 1) + encodeURIComponent(m[2])
+        };
+    }
+
     function open(url, target, opts) {
         opts = opts || {};
         switch (target) {
@@ -263,8 +279,8 @@ QtObject {
 
     function scroll(page, op, a, b) {
         page.call("scroll", [op, a, b], r => {
-            if (r === -1 && page.view)
-                scrollFrame(page, page.view.mainFrame, op, a, b);
+            if (r === -1 && page.front)
+                scrollFrame(page, page.front.mainFrame, op, a, b);
             else if (typeof r === "number")
                 page.scrollPerc = r;
         });
@@ -334,7 +350,6 @@ QtObject {
         case "tab-clone":
             if (page)
                 win.openTab(page.url, {
-                    zoom: page.zoom,
                     group: win.tabValue(page.uid, "group")
                 });
             return;
@@ -369,8 +384,7 @@ QtObject {
             win.togglePin(win.currentUid);
             return;
         case "tab-mute":
-            if (page && page.view)
-                page.view.audioMuted = !page.view.audioMuted;
+            win.toggleMute(win.currentUid);
             return;
         case "split":
             win.splitOpen(text.trim() ? resolve(text) : "");
@@ -453,9 +467,9 @@ QtObject {
         case "reload":
             if (page && page.view) {
                 if (flags(text, ["-f"])["-f"])
-                    page.view.reloadAndBypassCache();
+                    page.front.reloadAndBypassCache();
                 else
-                    page.view.reload();
+                    page.front.reload();
             }
             return;
         case "stop":
@@ -524,8 +538,9 @@ QtObject {
                     i = Math.min(zoomLevels.length - 1, (zoomLevels[i] > page.zoom + 0.001 ? i - 1 : i) + n);
                 else
                     i = Math.max(0, i - n);
-                page.zoom = zoomLevels[i];
-                win.message("info", "Zoom " + Math.round(page.zoom * 100) + "%");
+                page.setZoom(zoomLevels[i]);
+                if (win.mode !== "site")
+                    win.message("info", "Zoom " + Math.round(page.zoom * 100) + "%");
                 return;
             }
         case "zoom":
@@ -533,8 +548,9 @@ QtObject {
                 if (!page)
                     return;
                 const v = text.trim() !== "" ? parseFloat(text) : (count ? count : 100);
-                page.zoom = Math.min(Math.max(v / 100, 0.25), 5);
-                win.message("info", "Zoom " + Math.round(page.zoom * 100) + "%");
+                page.setZoom(Math.min(Math.max(v / 100, 0.25), 5));
+                if (win.mode !== "site")
+                    win.message("info", "Zoom " + Math.round(page.zoom * 100) + "%");
                 return;
             }
         case "hint":
@@ -757,7 +773,7 @@ QtObject {
             return;
         case "devtools":
             if (page && page.view)
-                browser.devtools(page.view);
+                browser.devtools(page.front);
             return;
         case "view-source":
             if (page && page.url)
@@ -808,6 +824,15 @@ QtObject {
                     win.setFullscreen(false);
             } else
                 win.setFullscreen(!win.fullscreen);
+            return;
+        case "overview":
+            win.toggleOverview();
+            return;
+        case "site":
+            win.toggleSite();
+            return;
+        case "start-edit":
+            Sys.edit(Start.index);
             return;
         case "history":
             open("vela://history", "tab");

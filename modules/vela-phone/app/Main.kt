@@ -9,20 +9,25 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -49,6 +54,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
+import dev.neru.bare.Side
 import org.json.JSONArray
 import java.io.File
 import java.time.Instant
@@ -64,9 +70,14 @@ private val DEV = Regex("^(localhost|::1|127\\..*|10\\..*|192\\.168\\..*|172\\.(
 private val DOMAIN = Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z][a-z0-9-]+$", RegexOption.IGNORE_CASE)
 private val LINK = Regex("https?://\\S+")
 
-class Main : Activity(), Host {
+private const val IDLE = 30 * 60_000L
+
+private class Suggestion(val title: String, val detail: String, val tone: String, val site: String?, val act: () -> Unit)
+
+class Main : Activity(), Host, Starter {
     override lateinit var store: Store
     override lateinit var look: Look
+    override lateinit var shots: Shots
     private val main = Handler(Looper.getMainLooper())
     private val tabs = mutableListOf<Tab>()
     private var current: Tab? = null
@@ -78,6 +89,7 @@ class Main : Activity(), Host {
     private lateinit var row: LinearLayout
     private lateinit var progress: View
     private lateinit var content: FrameLayout
+    private var home: Start? = null
     private var start: View? = null
     private var field: EditText? = null
     private var suggestions: View? = null
@@ -90,18 +102,30 @@ class Main : Activity(), Host {
     private var observer: ContentObserver? = null
     private var unauthorized = false
     private var overview: View? = null
-    private var counter: TextView? = null
+    private var side: Side? = null
+    private var panel: LinearLayout? = null
+    private var centred = 0
     private var insetTop = 0
     private var insetBottom = 0
     private var syncing = false
     private val waiting = mutableListOf<(Pair<String, String>?) -> Unit>()
     private var ready = false
+    private var picked: (() -> Unit)? = null
+    private val shutter = Runnable { capture {} }
+    private val tick = object : Runnable {
+        override fun run() {
+            settle()
+            main.postDelayed(this, 5 * 60_000)
+        }
+    }
     private val adblockDir by lazy { File(filesDir, "adblock") }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         store = Store(this)
         look = Look(this)
+        shots = Shots(this)
+        adopt()
         runCatching { Sites.load(this, look) }
         build()
         Thread {
@@ -133,25 +157,71 @@ class Main : Activity(), Host {
     override fun onResume() {
         super.onResume()
         current?.view?.onResume()
+        home?.view?.onResume()
+        main.postDelayed(tick, 2_000)
         if (System.currentTimeMillis() - store.syncedAt > 10 * 60_000) sync(false)
     }
 
     override fun onPause() {
         super.onPause()
+        main.removeCallbacks(tick)
         current?.view?.onPause()
+        home?.view?.onPause()
         save()
         CookieManager.getInstance().flush()
     }
 
     override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
         observer?.let(contentResolver::unregisterContentObserver)
         tabs.forEach(Tab::destroy)
+        home?.view?.destroy()
         super.onDestroy()
     }
 
+    private fun address(tab: Tab?) = tab?.view?.url ?: tab?.url ?: ""
+
+    private fun adopt() {
+        if (store.adopted) return
+        store.adopted = true
+        val kept = GeolocationPermissions.getInstance()
+        kept.getOrigins { origins ->
+            origins.orEmpty().forEach { site -> kept.getAllowed(site) { store.remember(origin(site), "location", it) } }
+            kept.clearAll()
+        }
+    }
+
+    private fun settle() {
+        if (getSystemService(AudioManager::class.java).isMusicActive) return
+        val now = SystemClock.elapsedRealtime()
+        tabs.filter { it !== current && it.view != null && now - it.seen > IDLE }.forEach { tab ->
+            tab.sleep({ tab === current || tabs.any { it.parent === tab && it.view != null } }) { refresh(tab) }
+        }
+    }
+
+    private fun capture(then: () -> Unit) {
+        val tab = current
+        val web = tab?.view
+        val url = web?.url.orEmpty()
+        val wide = content.width
+        if (web == null || !url.startsWith("http") || web.parent == null || tab.progress < 100 || suggestions != null || overview != null || custom != null || side?.shown == true || wide == 0 || content.height < wide) return then()
+        val tall = minOf(content.height, wide * 5 / 4)
+        val at = IntArray(2).also(content::getLocationInWindow)
+        val image = Bitmap.createBitmap(360, 360 * tall / wide, Bitmap.Config.ARGB_8888)
+        runCatching {
+            PixelCopy.request(window, Rect(at[0], at[1], at[0] + wide, at[1] + tall), image, { result ->
+                if (result == PixelCopy.SUCCESS && web.url == url) shots.keepPage(url, image)
+                then()
+            }, main)
+        }.onFailure { then() }
+    }
+
+    override fun icon(url: String, image: Bitmap) = shots.keepIcon(url, image)
+
     private fun save() {
         if (!ready) return
-        store.session(JSONArray(tabs.filter { (it.view?.url ?: it.url).isNotEmpty() }.map(Tab::json)), tabs.indexOf(current).coerceAtLeast(0))
+        val kept = tabs.filter { address(it).isNotEmpty() }
+        store.session(JSONArray(kept.map(Tab::json)), kept.indexOf(current))
     }
 
     private fun restore() {
@@ -161,7 +231,8 @@ class Main : Activity(), Host {
             val item = list.getJSONObject(i)
             tabs += Tab(this, item.optString("url"), item.optString("title"))
         }
-        tabs.getOrNull(session.optInt("current"))?.let(::select)
+        val at = tabs.getOrNull(session.optInt("current"))
+        if (at != null) select(at) else open("")
     }
 
     private fun handle(intent: Intent?) {
@@ -202,14 +273,25 @@ class Main : Activity(), Host {
         strip = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             isFillViewport = true
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(look.dp(24))
             addView(row)
+        }
+        row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val chip = row.getChildAt(tabs.indexOf(current)) ?: return@addOnLayoutChangeListener
+            if (chip.width == centred) return@addOnLayoutChangeListener
+            centred = chip.width
+            strip.post { strip.smoothScrollTo(chip.left - (strip.width - chip.width) / 2, 0) }
         }
         val tools = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(look.dp(4), 0, look.dp(4), 0)
+            addView(look.icon("panel-left") { showSide() })
             addView(strip, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-            addView(countButton())
             addView(look.icon("plus") { open("", fresh = true) })
-            addView(menuButton())
+            lateinit var more: View
+            more = look.icon("ellipsis-vertical") { menu(more) }
+            addView(more)
         }
         bar = FrameLayout(this).apply { addView(tools, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
         progress = View(this).apply {
@@ -217,7 +299,7 @@ class Main : Activity(), Host {
             pivotX = 0f
             scaleX = 0f
         }
-        content = FrameLayout(this).apply { setBackgroundColor(look.color("bg")) }
+        content = FrameLayout(this).apply { setBackgroundColor(look.card) }
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, look.dp(52)))
@@ -225,17 +307,22 @@ class Main : Activity(), Host {
             addView(Pull(this@Main, look, { current?.view as? Page }) { current?.view?.reload() }.apply {
                 addView(content, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
                 attach()
-            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+                background = look.round(look.card, 20)
+                clipToOutline = true
+            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { setMargins(look.dp(6), 0, look.dp(6), look.dp(6)) })
         }
         root = FrameLayout(this).apply {
             setBackgroundColor(look.color("bgDim"))
-            addView(column)
+            panel = LinearLayout(this@Main).apply { orientation = LinearLayout.VERTICAL }
+            side = Side(this@Main, column, panel!!, look.color("bgDim"))
+            addView(side)
             setOnApplyWindowInsetsListener { _, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val ime = insets.getInsets(WindowInsets.Type.ime())
                 column.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
                 insetTop = bars.top
                 insetBottom = bars.bottom
+                panel?.setPadding(bars.left + look.dp(12), bars.top, look.dp(8), maxOf(bars.bottom, ime.bottom) + look.dp(12))
                 overview?.setPadding(bars.left, bars.top, bars.right, bars.bottom)
                 insets
             }
@@ -252,22 +339,11 @@ class Main : Activity(), Host {
         show()
     }
 
-    private fun menuButton(): View {
-        val button = TextView(this).apply {
-            text = "⋮"
-            textSize = 22f
-            gravity = Gravity.CENTER
-            setTextColor(look.color("fg"))
-            layoutParams = LinearLayout.LayoutParams(look.dp(44), look.dp(44))
-        }
-        return look.press(button, 0.8f) { menu(button) }
-    }
-
     private fun chip(tab: Tab): View {
         val on = tab === current
         val icon = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
         val label = look.line(14f, if (on) "fg" else "fgMuted").apply {
-            maxWidth = look.dp(if (on) 200 else 132)
+            maxWidth = look.dp(112)
             if (on) typeface = look.heavy
         }
         chips[tab] = icon to label
@@ -278,9 +354,9 @@ class Main : Activity(), Host {
             background = if (on) look.round(look.card, 14) else null
             addView(icon, LinearLayout.LayoutParams(look.dp(16), look.dp(16)).apply { marginEnd = look.dp(8) })
             addView(label)
-            if (on) addView(look.icon("x", "fgMuted", 32) { close(tab) })
+            if (on) addView(look.icon("x", "fgMuted", 32) { shut(tab) })
             setOnLongClickListener {
-                close(tab)
+                shut(tab)
                 true
             }
         }
@@ -291,12 +367,10 @@ class Main : Activity(), Host {
     }
 
     private fun tabs() {
-        counter?.text = tabs.size.coerceAtMost(99).toString()
         row.removeAllViews()
         chips.clear()
         tabs.forEach { row.addView(chip(it)) }
-        val index = tabs.indexOf(current)
-        row.post { row.getChildAt(index)?.let { strip.smoothScrollTo(maxOf(0, it.left - look.dp(48)), 0) } }
+        centred = 0
     }
 
     private fun refresh(tab: Tab) {
@@ -307,6 +381,7 @@ class Main : Activity(), Host {
             address.isEmpty() -> "New tab"
             else -> tab.title.ifEmpty { host.ifEmpty { address } }
         }
+        icon.alpha = if (tab.asleep) 0.45f else 1f
         if (tab.icon != null) {
             icon.setImageBitmap(tab.icon)
             icon.clearColorFilter()
@@ -315,6 +390,7 @@ class Main : Activity(), Host {
                 shape = GradientDrawable.OVAL
                 setColor(look.color(if (tab === this@Main.current) "accent" else "border"))
             })
+            if (address.isNotEmpty()) shots.loadIcon(address) { if (chips[tab]?.first === icon && tab.icon == null) icon.setImageBitmap(it) }
         }
     }
 
@@ -324,7 +400,8 @@ class Main : Activity(), Host {
         start = null
         if (tab == null) return
         if (tab.view == null && tab.url.isEmpty()) {
-            start = startPage().also { content.addView(it, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
+            val page = home ?: Start(this, this).also { home = it }
+            start = page.show().also { content.addView(it, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
         } else {
             val web = tab.create(this)
             (web.parent as? ViewGroup)?.removeView(web)
@@ -344,68 +421,41 @@ class Main : Activity(), Host {
         }
     }
 
-    private fun startPage(): View {
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(look.dp(12), look.dp(24), look.dp(12), look.dp(24))
-        }
-        list.addView(look.text(34f, "fg", "Vela").apply {
-            typeface = look.heavy
-            setPadding(look.dp(8), look.dp(16), look.dp(8), look.dp(20))
-        })
-        list.addView(look.press(
-            look.line(16f, "fgMuted", "Search or type a URL").apply {
-                background = look.round(look.card, 26)
-                minHeight = look.dp(52)
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(look.dp(20), 0, look.dp(20), 0)
-            },
-            0.98f,
-        ) { edit() })
-        fun group(name: String, entries: List<Pair<String, String>>, remove: (String, String) -> Unit) {
-            if (entries.isEmpty()) return
-            list.addView(look.text(14f, "fgMuted", name).apply {
-                typeface = look.heavy
-                setPadding(look.dp(18), look.dp(24), 0, look.dp(10))
-            })
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = look.round(look.card, 20)
-                setPadding(0, look.dp(4), 0, look.dp(4))
-            }
-            entries.forEach { (label, url) ->
-                card.addView(look.row(label, url.removePrefix("https://").trimEnd('/')) { go(url) }.apply {
-                    setOnLongClickListener {
-                        AlertDialog.Builder(this@Main)
-                            .setTitle("Remove “$label”?")
-                            .setMessage("It is removed on your PC too.")
-                            .setPositiveButton("Remove") { _, _ ->
-                                remove(label, url)
-                                sync(false)
-                                show()
-                            }
-                            .setNegativeButton("Cancel", null)
-                            .show()
-                        true
-                    }
-                })
-            }
-            list.addView(card)
-        }
-        group("Quickmarks", store.quickmarks.filter { it.second.startsWith("http") }) { name, _ -> store.dropQuickmark(name) }
-        group("Bookmarks", store.bookmarks.map { it.second.ifEmpty { it.first } to it.first }) { _, url -> store.toggleBookmark(url, "") }
-        if (store.syncedAt == 0L) {
-            list.addView(look.text(14f, "fgMuted", if (unauthorized) "This phone's key is not authorized on the PC yet. Run system-manager phone vela with the phone plugged in, or copy the key from the menu." else "Quickmarks, bookmarks and ad blocking come from Vela on your PC.").apply {
-                setPadding(look.dp(18), look.dp(24), look.dp(18), 0)
-            })
-        }
-        return ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            addView(list)
-        }
+    override fun note() = when {
+        store.syncedAt != 0L -> null
+        unauthorized -> "This phone's key is not authorized on the PC yet. Run system-manager phone vela with the phone plugged in, or copy the key from the menu."
+        else -> "Quickmarks, bookmarks and ad blocking come from Vela on your PC."
     }
 
-    private fun go(url: String) {
+    override fun lost() {
+        home?.view?.let {
+            (it.parent as? ViewGroup)?.removeView(it)
+            it.destroy()
+        }
+        home = null
+        if (start != null) show()
+    }
+
+    override fun remove(label: String, message: String?, act: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle("Remove “$label”?")
+            .setMessage(message)
+            .setPositiveButton("Remove") { _, _ ->
+                act()
+                sync(false)
+                show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    override fun reopen(at: Int) {
+        val url = store.closed().getOrNull(at)?.second ?: return
+        store.dropClosed(at)
+        go(url)
+    }
+
+    override fun go(url: String) {
         val tab = current ?: return open(url).let { }
         tab.load(url)
         show()
@@ -429,6 +479,7 @@ class Main : Activity(), Host {
     private fun select(tab: Tab) {
         if (tab === current) return
         current?.view?.onPause()
+        current?.seen = SystemClock.elapsedRealtime()
         current = tab
         closeEditor()
         closeFind()
@@ -451,10 +502,16 @@ class Main : Activity(), Host {
         tabs()
     }
 
+    private fun shut(tab: Tab) {
+        store.addClosed(tab.title, address(tab))
+        close(tab)
+    }
+
     private fun back() {
         val tab = current
         when {
             custom != null -> fullscreen(null, null)
+            side?.shown == true -> side?.close()
             overview != null -> closeOverview()
             field != null -> closeEditor()
             finder != null -> closeFind()
@@ -468,11 +525,13 @@ class Main : Activity(), Host {
         refresh(tab)
         if (tab !== current) return
         progressTo(tab)
+        main.removeCallbacks(shutter)
+        if (tab.progress >= 100) main.postDelayed(shutter, 900)
         if (start != null && tab.url.isNotEmpty()) show()
         if (tab.view != null && tab.view?.parent == null && custom == null) show()
     }
 
-    private fun edit() {
+    override fun edit() {
         if (field != null) return
         val tab = current
         val address = tab?.view?.url ?: tab?.url ?: ""
@@ -495,9 +554,10 @@ class Main : Activity(), Host {
             }
             setOnEditorActionListener { view, action, event ->
                 if (action == EditorInfo.IME_ACTION_GO || event?.keyCode == KeyEvent.KEYCODE_ENTER) {
+                    val act = picked
                     val target = resolve(view.text.toString())
                     closeEditor()
-                    if (target.isNotEmpty()) go(target)
+                    if (act != null) act() else if (target.isNotEmpty()) go(target)
                     true
                 } else {
                     false
@@ -525,33 +585,70 @@ class Main : Activity(), Host {
         suggest("")
     }
 
+    private fun best(query: String): List<Suggestion> {
+        val search = Suggestion(query, "Search Google", "fgMuted", null) { go(SEARCH + Uri.encode(query)) }
+        store.engine(query)?.let { return listOf(Suggestion(it.query, "Search ${it.name}", "fgMuted", it.url) { go(it.url) }, search) }
+        val url = resolve(query)
+        if (!url.startsWith(SEARCH)) {
+            val mark = store.mark(query) != null
+            return listOf(Suggestion(if (mark) query else plain(url), if (mark) plain(url) else "Open", if (mark) "named" else "fgMuted", url) { go(url) })
+        }
+        val site = store.siteFor(query) ?: return listOf(search)
+        return listOf(Suggestion(site.host, "Open", "fgMuted", site.url) { go(site.url) }, search)
+    }
+
     private fun suggest(text: String) {
         suggestions?.let(content::removeView)
         suggestions = null
+        picked = null
         if (field == null) return
-        val query = if (text == current?.view?.url) "" else text
+        val query = if (text == address(current)) "" else text.trim()
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, look.dp(4), 0, look.dp(8))
+            setPadding(look.dp(6), look.dp(6), look.dp(6), look.dp(8))
         }
-        if (query.isNotBlank()) {
-            val target = resolve(query)
-            val searching = target.startsWith(SEARCH)
-            list.addView(look.row(if (searching) "Search Google for “${query.trim()}”" else "Open $target", null) {
-                closeEditor()
-                go(target)
-            })
+        fun section(name: String, rows: List<Suggestion>) {
+            if (rows.isEmpty()) return
+            if (name.isNotEmpty()) {
+                list.addView(look.text(14f, "kind", name).apply {
+                    typeface = look.heavy
+                    setPadding(look.dp(18), look.dp(14), 0, look.dp(4))
+                })
+            }
+            rows.forEach { row ->
+                val icon = if (row.site == null) look.glyph("search", "fgMuted", 20) else look.site(shots, row.site, 20)
+                list.addView(look.entry(icon, row.title, row.detail, row.tone) {
+                    closeEditor()
+                    row.act()
+                })
+            }
         }
-        store.suggest(query).forEach { entry ->
-            list.addView(look.row(entry.title.ifEmpty { entry.url }, entry.url) {
-                closeEditor()
-                go(entry.url)
-            })
+        if (query.isNotEmpty()) {
+            val top = best(query)
+            picked = top.first().act
+            section("", top)
+            list.getChildAt(0).background = look.round(look.color("bgAlt"), 16)
+        }
+        val words = query.lowercase().split(Regex("\\s+")).filter(String::isNotEmpty)
+        val others = if (words.isEmpty()) emptyList() else tabs.filter { tab ->
+            tab !== current && address(tab).isNotEmpty() && words.all { (tab.title + " " + address(tab)).lowercase().contains(it) }
+        }.take(3)
+        section("Open tabs", others.map { tab ->
+            Suggestion(tab.title.ifEmpty { plain(address(tab)) }, plain(address(tab)), "named", address(tab)) {
+                val blank = current?.takeIf { address(it).isEmpty() }
+                select(tab)
+                blank?.let(::close)
+            }
+        })
+        val shown = others.map(::address).toSet()
+        val saved = store.suggest(query).filter { it.url !in shown }
+        listOf("quickmark" to "Quickmarks", "bookmark" to "Bookmarks", "history" to "History").forEach { (kind, name) ->
+            section(name, saved.filter { it.kind == kind }.map { Suggestion(it.title.ifEmpty { plain(it.url) }, plain(it.url), "named", it.url) { go(it.url) } })
         }
         if (list.childCount == 0) return
         val view = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            setBackgroundColor(look.color("bgDim"))
+            setBackgroundColor(look.card)
             addView(list)
             layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         }
@@ -571,7 +668,7 @@ class Main : Activity(), Host {
     private fun find() {
         if (finder != null) return
         val web = current?.view ?: return
-        val label = look.line(13f, "fgMuted").apply { setPadding(look.dp(8), 0, look.dp(4), 0) }
+        val label = look.line(13f, "number").apply { setPadding(look.dp(8), 0, look.dp(4), 0) }
         val input = EditText(this).apply {
             background = look.round(look.card, 22)
             textSize = 16f
@@ -656,9 +753,6 @@ class Main : Activity(), Host {
             add(look.icon("external-link") { popup.dismiss(); share(address, tab?.title.orEmpty()) })
         }
         list.addView(nav)
-        item("New tab") { open("", fresh = true) }
-        item("All tabs", "${tabs.size} open") { showOverview() }
-        item("History") { showHistory() }
         if (address.isNotEmpty()) {
             item("Find in page") { find() }
             item("Send to PC") { toPc(address) }
@@ -673,18 +767,56 @@ class Main : Activity(), Host {
             }
             item(if (tab?.desktop == true) "Mobile site" else "Desktop site") { tab?.toggleDesktop() }
             if (host.isNotEmpty()) {
-                item(if (host in store.allowed) "Block ads on this site" else "Allow ads on this site", host) {
-                    store.toggleAllowed(host)
-                    tabs.forEach(Tab::inject)
-                    web?.reload()
-                }
+                item("Site settings", host.removePrefix("www.")) { site(anchor, address) }
             }
         }
-        item("Sync with PC", syncStatus()) { sync(true) }
         if (unauthorized) item("Copy this phone's key", "for modules/vela-phone/authorized_keys") { copy(publicKey(this)) }
-        if (tabs.size > 1) item("Close other tabs") { tabs.filter { it !== tab }.forEach(::close) }
+        if (tabs.size > 1) item("Close other tabs") { tabs.filter { it !== tab }.forEach(::shut) }
         popup.showAsDropDown(anchor, 0, -look.dp(44), Gravity.END)
         look.rise(list)
+    }
+
+    private fun site(anchor: View, address: String) {
+        val panel = Panel(this, store, look, shots, address) { reload ->
+            tabs.forEach(Tab::zoom)
+            if (!reload) return@Panel
+            tabs.forEach(Tab::inject)
+            current?.darken()
+            current?.view?.reload()
+            sync(false)
+        }.view
+        PopupWindow(panel, look.dp(340), WRAP_CONTENT, true).apply {
+            setBackgroundDrawable(null)
+            elevation = look.dp(8).toFloat()
+            showAsDropDown(anchor, 0, -look.dp(44), Gravity.END)
+        }
+        look.rise(panel)
+    }
+
+    private fun card(tab: Tab, leave: (() -> Unit) -> Unit): View {
+        val on = tab === current
+        val url = address(tab)
+        val shot = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_XY
+            if (url.isNotEmpty()) shots.loadPage(url, ::setImageBitmap)
+        }
+        val ink = if (on) look.color("bgDim") else look.color("fg")
+        return look.press(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = look.round(if (on) look.color("accent") else look.color("bgAlt"), 14)
+            clipToOutline = true
+            addView(Frame(this@Main).apply { addView(shot, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)); setBackgroundColor(look.card) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(LinearLayout(this@Main).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(look.dp(10), 0, 0, 0)
+                if (url.isNotEmpty()) addView(look.site(shots, url, 16).apply { if (tab.asleep) alpha = 0.45f })
+                addView(look.line(14f, "fg", if (url.isEmpty()) "New tab" else tab.title.ifEmpty { plain(url) }).apply { setTextColor(ink) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = look.dp(8) })
+                addView(look.icon("x", if (on) "bgDim" else "fgMuted", 40) {
+                    shut(tab)
+                    fillSide()
+                })
+            }, LinearLayout.LayoutParams(MATCH_PARENT, look.dp(40)))
+        }, 0.97f) { leave { select(tab) } }
     }
 
     private fun syncStatus(): String {
@@ -879,20 +1011,36 @@ class Main : Activity(), Host {
         }
     }
 
-    private fun ask(origin: String, what: String, needs: List<String>, answer: (Boolean) -> Unit) {
-        val site = Uri.parse(origin).host ?: origin
-        AlertDialog.Builder(this)
-            .setTitle("Allow $site to use your $what?")
-            .setPositiveButton("Allow") { _, _ ->
-                val missing = needs.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-                if (missing.isEmpty()) {
-                    answer(true)
-                } else {
-                    pendingGrant = { answer(missing.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) }
-                    requestPermissions(missing.toTypedArray(), PERMISSIONS)
-                }
+    private fun ask(from: String, kinds: List<String>, needs: List<String>, answer: (Boolean) -> Unit) {
+        val origin = origin(from)
+        val site = Uri.parse(from).host ?: from
+        val known = store.permissions(origin)
+        val grant = {
+            val missing = needs.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            if (missing.isEmpty()) {
+                answer(true)
+            } else {
+                pendingGrant = { answer(missing.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) }
+                requestPermissions(missing.toTypedArray(), PERMISSIONS)
             }
-            .setNegativeButton("Block") { _, _ -> answer(false) }
+        }
+        if (kinds.any { known[it] == false }) return answer(false)
+        if (kinds.all { known[it] == true }) return grant()
+        val keep = booleanArrayOf(kinds == listOf("location"))
+        fun remember(allowed: Boolean) {
+            if (keep[0]) kinds.forEach { store.remember(origin, it, allowed) }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Allow $site to use your ${kinds.joinToString(" and ")}?")
+            .setMultiChoiceItems(arrayOf("Remember for this site"), keep) { _, _, on -> keep[0] = on }
+            .setPositiveButton("Allow") { _, _ ->
+                remember(true)
+                grant()
+            }
+            .setNegativeButton("Block") { _, _ ->
+                remember(false)
+                answer(false)
+            }
             .setOnCancelListener { answer(false) }
             .show()
     }
@@ -903,7 +1051,7 @@ class Main : Activity(), Host {
         pendingGrant = null
     }
 
-    override fun permission(request: PermissionRequest) {
+    override fun permission(tab: Tab, request: PermissionRequest) {
         val wanted = request.resources.filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE || it == PermissionRequest.RESOURCE_AUDIO_CAPTURE || it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }
         if (wanted.isEmpty()) return request.deny()
         if (wanted.all { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }) return request.grant(wanted.toTypedArray())
@@ -913,16 +1061,23 @@ class Main : Activity(), Host {
                 add(android.Manifest.permission.RECORD_AUDIO)
             }
         }
-        val what = listOfNotNull(
+        val kinds = listOfNotNull(
             "camera".takeIf { android.Manifest.permission.CAMERA in needs },
             "microphone".takeIf { android.Manifest.permission.RECORD_AUDIO in needs },
-        ).joinToString(" and ")
-        ask(request.origin.toString(), what, needs) { allowed -> if (allowed) request.grant(wanted.toTypedArray()) else request.deny() }
+        )
+        ask(request.origin.toString(), kinds, needs) { allowed ->
+            if (allowed) {
+                tab.capturing = true
+                request.grant(wanted.toTypedArray())
+            } else {
+                request.deny()
+            }
+        }
     }
 
     override fun location(origin: String, callback: GeolocationPermissions.Callback) {
-        ask(origin, "location", listOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) { allowed ->
-            callback.invoke(origin, allowed, true)
+        ask(origin, listOf("location"), listOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) { allowed ->
+            callback.invoke(origin, allowed, false)
         }
     }
 
@@ -943,25 +1098,6 @@ class Main : Activity(), Host {
         root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         controller?.hide(WindowInsets.Type.systemBars())
         controller?.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-    }
-
-    private fun countButton(): View {
-        val label = look.text(12f, "fg", tabs.size.toString()).apply {
-            typeface = look.heavy
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                cornerRadius = look.dp(6).toFloat()
-                setStroke(look.dp(2), look.color("fg"))
-            }
-        }
-        counter = label
-        return look.press(
-            FrameLayout(this).apply {
-                addView(label, FrameLayout.LayoutParams(look.dp(22), look.dp(22), Gravity.CENTER))
-                layoutParams = LinearLayout.LayoutParams(look.dp(44), look.dp(44))
-            },
-            0.8f,
-        ) { showOverview() }
     }
 
     private fun quickmark(url: String) {
@@ -995,65 +1131,70 @@ class Main : Activity(), Host {
         input.requestFocus()
     }
 
-    private fun showOverview() {
+    private fun closeAll(then: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle("Close all ${tabs.size} tabs?")
+            .setPositiveButton("Close all") { _, _ ->
+                tabs.filter { it !== current }.forEach(::shut)
+                current?.let(::shut)
+                then()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showSide() {
         closeEditor()
         closeFind()
-        overview?.let(root::removeView)
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(look.dp(12), 0, look.dp(12), look.dp(24))
+        capture {
+            fillSide()
+            side?.open()
         }
-        val heading = look.text(30f, "fg", if (tabs.size == 1) "1 tab" else "${tabs.size} tabs").apply {
-            typeface = look.heavy
-            setPadding(look.dp(8), look.dp(12), look.dp(8), look.dp(16))
-        }
-        val header = LinearLayout(this).apply {
+    }
+
+    private fun fillSide() {
+        val box = panel ?: return
+        box.removeAllViews()
+        fun leave(act: () -> Unit) = side?.close(act)
+        box.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(look.dp(4), 0, look.dp(4), 0)
-            addView(look.icon("arrow-left") { closeOverview() })
-            addView(View(this@Main), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(look.press(look.text(15f, "fg", "Close all").apply {
+            minimumHeight = look.dp(64)
+            addView(look.text(26f, "fg", if (tabs.size == 1) "1 tab" else "${tabs.size} tabs").apply {
                 typeface = look.heavy
-                gravity = Gravity.CENTER
-                minHeight = look.dp(40)
-                setPadding(look.dp(16), 0, look.dp(16), 0)
-                background = look.round(look.color("bgAlt"))
-            }, 0.92f) {
-                AlertDialog.Builder(this@Main)
-                    .setTitle("Close all ${tabs.size} tabs?")
-                    .setPositiveButton("Close all") { _, _ ->
-                        tabs.filter { it !== current }.forEach(::close)
-                        current?.let(::close)
-                        closeOverview()
-                    }
-                    .setNegativeButton("Cancel", null)
-                    .show()
-            })
-            addView(look.icon("plus") {
-                closeOverview()
-                open("", fresh = true)
-            })
+                setPadding(look.dp(12), 0, 0, 0)
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(look.press(look.text(14f, "fgMuted", "Close all").apply { setPadding(look.dp(12), look.dp(12), look.dp(12), look.dp(12)) }) { closeAll { leave {} } })
+        })
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var chosen: View? = null
+        tabs.chunked(2).forEach { pair ->
+            val line = LinearLayout(this)
+            pair.forEach { tab ->
+                val card = card(tab) { leave(it) }
+                if (tab === current) chosen = line
+                line.addView(card, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(look.dp(5), look.dp(5), look.dp(5), look.dp(5)) })
+            }
+            if (pair.size == 1) line.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(look.dp(5), 0, look.dp(5), 0) })
+            list.addView(line)
         }
-        list.addView(heading)
-        tabs.forEach { tab -> list.addView(card(tab, heading)) }
-        val scroll = ScrollView(this).apply {
+        box.addView(ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            clipToPadding = false
             addView(list)
-        }
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(look.color("bgDim"))
-            isClickable = true
-            setPadding(0, insetTop, 0, insetBottom)
-            addView(header, LinearLayout.LayoutParams(MATCH_PARENT, look.dp(52)))
-            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-        }
-        root.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        overview = panel
-        look.rise(panel)
-        val index = tabs.indexOf(current)
-        list.post { list.getChildAt(index + 1)?.let { scroll.scrollTo(0, maxOf(0, it.top - look.dp(120))) } }
+            post { scrollTo(0, (chosen?.top ?: 0) - look.dp(80)) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        fun more(icon: String, name: String, detail: String?, act: () -> Unit) = box.addView(look.press(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = look.dp(52)
+            setPadding(look.dp(12), 0, look.dp(12), 0)
+            addView(look.glyph(icon, "fg", 22))
+            addView(LinearLayout(this@Main).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(look.line(16f, "fg", name))
+                detail?.let { addView(look.line(13f, "named", it)) }
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = look.dp(18) })
+        }, 0.98f, act))
+        more("history", "History", null) { leave { showHistory() } }
+        more("refresh-cw", "Sync with PC", syncStatus()) { leave { sync(true) } }
     }
 
     private fun showHistory() {
@@ -1064,7 +1205,7 @@ class Main : Activity(), Host {
         val clock = DateFormat.getTimeFormat(this)
         val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val search = EditText(this).apply {
-            background = look.round(look.card, 26)
+            background = look.round(look.color("bgAlt"), 26)
             textSize = 16f
             typeface = look.face
             setTextColor(look.color("fg"))
@@ -1107,13 +1248,12 @@ class Main : Activity(), Host {
                 val at = Instant.ofEpochSecond(visit.atime).atZone(zone).toLocalDate()
                 if (at != date) {
                     date = at
-                    rows.addView(look.text(14f, "fgMuted", day(at)).apply {
+                    rows.addView(look.text(14f, "kind", day(at)).apply {
                         typeface = look.heavy
                         setPadding(look.dp(18), look.dp(24), 0, look.dp(10))
                     })
                     group = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
-                        background = look.round(look.card, 20)
                         setPadding(0, look.dp(4), 0, look.dp(4))
                     }
                     rows.addView(group)
@@ -1128,6 +1268,7 @@ class Main : Activity(), Host {
                             .setTitle("Remove “${visit.title.ifEmpty { address }}” from history?")
                             .setPositiveButton("Remove") { _, _ ->
                                 store.forget(visit.url)
+                                shots.forget(visit.url)
                                 fill()
                             }
                             .setNegativeButton("Cancel", null)
@@ -1145,8 +1286,9 @@ class Main : Activity(), Host {
         val header = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(look.dp(4), 0, look.dp(4), 0)
+            setPadding(look.dp(4), 0, look.dp(12), 0)
             addView(look.icon("arrow-left") { closeOverview() })
-            addView(View(this@Main), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(look.line(18f, "fg", "History").apply { typeface = look.heavy }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = look.dp(8) })
             addView(look.press(look.text(15f, "fg", "Clear").apply {
                 typeface = look.heavy
                 gravity = Gravity.CENTER
@@ -1166,6 +1308,8 @@ class Main : Activity(), Host {
                     .setSingleChoiceItems(ranges.map { it.first }.toTypedArray(), picked) { _, which -> picked = which }
                     .setPositiveButton("Clear") { _, _ ->
                         store.clear(ranges[picked].second)
+                        shots.clear(ranges[picked].second * 1000)
+                        store.dropClosed()
                         fill()
                         toast("History cleared")
                     }
@@ -1175,11 +1319,7 @@ class Main : Activity(), Host {
         }
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(look.dp(12), 0, look.dp(12), look.dp(24))
-            addView(look.text(30f, "fg", "History").apply {
-                typeface = look.heavy
-                setPadding(look.dp(8), look.dp(12), look.dp(8), look.dp(16))
-            })
+            setPadding(look.dp(12), look.dp(16), look.dp(12), look.dp(24))
             addView(search)
             addView(rows)
         }
@@ -1196,6 +1336,9 @@ class Main : Activity(), Host {
             setPadding(0, insetTop, 0, insetBottom)
             addView(header, LinearLayout.LayoutParams(MATCH_PARENT, look.dp(52)))
             addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            scroll.background = look.round(look.card, 20)
+            scroll.clipToOutline = true
+            (scroll.layoutParams as LinearLayout.LayoutParams).setMargins(look.dp(6), 0, look.dp(6), look.dp(6))
         }
         root.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         overview = panel
@@ -1207,84 +1350,4 @@ class Main : Activity(), Host {
         overview = null
     }
 
-    private fun card(tab: Tab, heading: TextView): View {
-        val on = tab === current
-        val address = tab.view?.url ?: tab.url
-        val icon = ImageView(this).apply {
-            if (tab.icon != null) setImageBitmap(tab.icon) else setImageDrawable(GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(look.color(if (on) "accent" else "border"))
-            })
-        }
-        val words = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(look.line(16f, "fg", tab.title.ifEmpty { if (address.isEmpty()) "New tab" else address }).apply { if (on) typeface = look.heavy })
-            if (address.isNotEmpty()) addView(look.line(13f, "fgMuted", Adblock.host(address).removePrefix("www.")))
-        }
-        val card = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = look.dp(68)
-            setPadding(look.dp(18), look.dp(10), look.dp(4), look.dp(10))
-            background = look.round(look.card, 20).apply { if (on) setStroke(look.dp(2), look.color("accent")) }
-            addView(icon, LinearLayout.LayoutParams(look.dp(20), look.dp(20)).apply { marginEnd = look.dp(14) })
-            addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = look.dp(8) }
-        }
-        fun dismiss() {
-            close(tab)
-            (card.parent as? ViewGroup)?.let { list ->
-                card.animate().alpha(0f).setDuration(140).withEndAction { list.removeView(card) }.start()
-            }
-            heading.text = if (tabs.size == 1) "1 tab" else "${tabs.size} tabs"
-            if (tabs.size == 1 && tabs[0].url.isEmpty() && tabs[0].view == null) closeOverview()
-        }
-        card.addView(look.icon("x", "fgMuted") { dismiss() })
-        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
-        var downX = 0f
-        var downY = 0f
-        var swiping = false
-        card.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    downX = event.rawX
-                    downY = event.rawY
-                    swiping = false
-                    view.isPressed = true
-                }
-                android.view.MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - downX
-                    if (!swiping && kotlin.math.abs(dx) > slop && kotlin.math.abs(dx) > kotlin.math.abs(event.rawY - downY)) {
-                        swiping = true
-                        view.isPressed = false
-                        view.parent.requestDisallowInterceptTouchEvent(true)
-                    }
-                    if (swiping) {
-                        view.translationX = dx
-                        view.alpha = 1f - (kotlin.math.abs(dx) / view.width).coerceIn(0f, 0.8f)
-                    }
-                }
-                android.view.MotionEvent.ACTION_UP -> {
-                    view.isPressed = false
-                    val dx = event.rawX - downX
-                    if (swiping && kotlin.math.abs(dx) > view.width * 0.35f) {
-                        view.animate().translationX(if (dx > 0) view.width.toFloat() else -view.width.toFloat()).alpha(0f).setDuration(160).withEndAction { dismiss() }.start()
-                    } else if (swiping) {
-                        view.animate().translationX(0f).alpha(1f).setDuration(180).start()
-                    } else if (kotlin.math.abs(event.rawY - downY) < slop) {
-                        view.performClick()
-                    }
-                }
-                android.view.MotionEvent.ACTION_CANCEL -> {
-                    view.isPressed = false
-                    view.animate().translationX(0f).alpha(1f).setDuration(180).start()
-                }
-            }
-            true
-        }
-        card.setOnClickListener {
-            closeOverview()
-            select(tab)
-        }
-        return card
-    }
 }

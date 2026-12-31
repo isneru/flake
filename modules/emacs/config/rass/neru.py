@@ -1,6 +1,6 @@
 import asyncio
 
-from rassumfrassum.frassum import LspLogic
+from rassumfrassum.frassum import DirectResponse, LspLogic
 
 PLAIN_SCRIPT = {"javascript", "typescript"}
 
@@ -41,6 +41,10 @@ class NeruLogic(LspLogic):
             and self.languages.get(uri) in PLAIN_SCRIPT
         ):
             return [s for s in chosen if not s.name.startswith("emmet")]
+        if method == "textDocument/completion" and self.languages.get(uri) == "nix":
+            return [s for s in chosen if s.name.startswith("nixd")]
+        if method == "textDocument/codeAction" and self.languages.get(uri) == "nix":
+            return [s for s in chosen if not s.name.startswith("nixd")]
         return chosen
 
     def process_responses(self, method, items):
@@ -74,7 +78,20 @@ class NeruLogic(LspLogic):
         body = result.get("body") if not is_error and isinstance(result, dict) else None
         await self.notify_server(vue, "tsserver/response", [[request_id, body]])
 
+    async def on_server_request(self, method, params, source):
+        entries = [
+            *params.get("registrations", []),
+            *params.get("unregisterations", []),
+        ]
+        if any(str(e.get("id")).startswith("nib-watch-config") for e in entries):
+            return DirectResponse(payload=None)
+        return await super().on_server_request(method, params, source)
+
     async def on_server_notification(self, method, params, source):
+        if method == "textDocument/publishDiagnostics" and source.name.startswith(
+            "nixd"
+        ):
+            params["diagnostics"] = []
         ts = next(
             (s for s in self.servers.values() if s.name.startswith("vtsls")), None
         )

@@ -34,7 +34,7 @@ Item {
             font.family: Style.family
             font.pixelSize: Style.small
             font.weight: Font.Medium
-            color: Style.muted
+            color: Theme.kind
         }
     }
 
@@ -48,7 +48,7 @@ Item {
             readonly property double start: Cal.addDays(root.first, cell.index)
             readonly property bool inMonth: new Date(cell.start).getMonth() === new Date(root.month).getMonth()
             readonly property bool today: Cal.midnight(Cal.now) === cell.start
-            readonly property var items: Cal.within(Cal.shown, cell.start, Cal.addDays(cell.start, 1)).sort((a, b) => (b.allDay - a.allDay) || a.s - b.s)
+            readonly property var items: Cal.on(cell.start).slice().sort((a, b) => (b.allDay - a.allDay) || a.s - b.s)
             readonly property int room: cell.items.length > root.fits ? root.fits - 1 : root.fits
 
             x: (cell.index % 7) * root.cellW
@@ -112,7 +112,7 @@ Item {
                 text: `+${cell.items.length - cell.room} more`
                 font.family: Style.family
                 font.pixelSize: Style.tiny
-                color: Style.muted
+                color: Theme.number
             }
         }
     }

@@ -29,7 +29,7 @@ Column {
         heat: Countdown.paused ? 0.25 : 1
         sparks: Countdown.paused ? 0 : 0.55
         speed: Countdown.paused ? 0.15 : 1
-        segments: [{ key: Countdown.kind, start: root.done, end: root.cut, color: Theme.accent, density: 0.6, gain: 1 }].concat(root.pomo ? [{ key: "break", start: root.cut, end: 1, color: Theme.accent, density: 0.25, gain: 0.5 }] : [])
+        segments: [{ key: Countdown.kind, start: root.done, end: root.cut, color: Theme.accent, density: 0.6, gain: 1 }].concat(root.pomo ? [{ key: "break", start: root.cut, end: 1, color: Theme.success, density: 0.35, gain: 0.7 }] : [])
     }
 
     Item {
@@ -38,6 +38,7 @@ Column {
 
         Label {
             text: Countdown.paused ? "paused" : "ends " + Qt.formatDateTime(new Date(root.ends), "HH:mm")
+            color: Countdown.paused ? Theme.warning : Theme.time
         }
         Label {
             anchors.right: parent.right

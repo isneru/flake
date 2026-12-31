@@ -380,7 +380,11 @@ end
 
 function M.setup()
 	local kitty = vim.env.KITTY_PID
-	if not (kitty and vim.env.HYPRLAND_INSTANCE_SIGNATURE) or vim.env.NVIM or #api.nvim_list_uis() == 0 then
+	if
+		not (kitty and (vim.env.HYPRLAND_INSTANCE_SIGNATURE or vim.env.XDG_CURRENT_DESKTOP == "driftwm"))
+		or vim.env.NVIM
+		or #api.nvim_list_uis() == 0
+	then
 		return
 	end
 	path = (vim.env.XDG_RUNTIME_DIR or "/tmp") .. "/nvim-bar-" .. kitty .. ".json"

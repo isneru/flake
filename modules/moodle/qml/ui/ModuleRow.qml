@@ -77,7 +77,7 @@ Rectangle {
             Icon {
                 text: Moodle.modIcon(root.module ? root.module.modname : "")
                 size: 17
-                color: root.expanded ? Theme.accent : Style.muted
+                color: root.expanded ? Theme.accent : Theme.kind
             }
 
             Text {
@@ -92,6 +92,7 @@ Rectangle {
 
             Chip {
                 visible: root.files.length > 1
+                tint: Theme.number
                 text: root.files.length + " files"
             }
 
@@ -122,7 +123,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: root.label ? 0 : 26
             visible: root.body !== "" && (root.expanded || root.label)
-            text: root.body
+            text: root.expanded || root.label ? root.body : ""
         }
 
         ColumnLayout {
@@ -177,7 +178,7 @@ Rectangle {
                         Icon {
                             text: "link"
                             size: 15
-                            color: Style.muted
+                            color: Theme.kind
                         }
 
                         Text {
@@ -186,7 +187,7 @@ Rectangle {
                             elide: Text.ElideRight
                             font.family: Style.family
                             font.pixelSize: Style.body
-                            color: Theme.accent
+                            color: Theme.named
                         }
                     }
                 }

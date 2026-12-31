@@ -1,5 +1,3 @@
-if hyprctl -j clients | grep -q '"class": "moodle",'; then
-  hyprctl dispatch 'hl.dsp.focus({ window = "class:^(moodle)$" })'
-else
+if ! system-manager focus moodle; then
   quickshell -c moodle -d
 fi

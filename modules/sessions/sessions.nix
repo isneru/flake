@@ -59,7 +59,7 @@ in
               chmod u+w libs/$(stripHash $jar)
               zip -q -d libs/$(stripHash $jar) 'META-INF/versions/*' 'module-info.class' || true
             done
-            kotlinc -no-reflect -include-runtime -cp $platform/android.jar:libs/jsch-2.28.9.jar -d classes.jar $src/*.kt ${../phone/launcher/Icons.kt}
+            kotlinc -no-reflect -include-runtime -cp $platform/android.jar:libs/jsch-2.28.9.jar -d classes.jar $src/*.kt ${../phone/launcher/Icons.kt} ${../phone/launcher/Side.kt}
             $tools/d8 --lib $platform/android.jar --min-api 34 --output dex classes.jar libs/*.jar
             $tools/aapt2 compile --dir $src/res -o res.zip
             $tools/aapt2 link -o base.apk -I $platform/android.jar --manifest $src/AndroidManifest.xml res.zip \

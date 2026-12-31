@@ -20,6 +20,7 @@ Item {
     readonly property bool wanted: !lazy || activated
     readonly property WebEngineView view: loader.item
     readonly property bool hasView: view !== null
+    readonly property WebEngineView front: blank && startLoader.item ? startLoader.item : view
     readonly property string url: view && view.url.toString() !== "about:blank" ? view.url.toString() : (navigated ? "" : startUrl)
     readonly property string host: {
         const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#:]+)/i.exec(url);
@@ -47,7 +48,9 @@ Item {
 
     property bool navigated: false
     property bool requested: false
-    property real zoom: 1
+    property var ownZoom: null
+    readonly property string zoomKey: host || url.split(":")[0]
+    readonly property real zoom: ownZoom ?? Store.zooms[zoomKey] ?? 1
     property int scrollPerc: 0
     property var match: null
     property string search: ""
@@ -56,6 +59,11 @@ Item {
     property string error: ""
     property real loginAt: -1e9
     property var jsCache: ({})
+
+    property bool typed: false
+    property bool capturing: false
+    property var shot: null
+    readonly property bool asleep: view ? view.lifecycleState !== WebEngineView.LifecycleState.Active : !blank
 
     signal changed
 
@@ -66,14 +74,63 @@ Item {
     onProgressChanged: changed()
     onAudibleChanged: changed()
     onMutedChanged: changed()
+    onAsleepChanged: changed()
 
     onShownChanged: {
-        if (shown)
+        if (shown) {
             activated = true;
+            shutter.restart();
+        }
     }
     Component.onCompleted: {
         if (shown)
             activated = true;
+    }
+
+    Timer {
+        id: shutter
+        interval: 900
+        onTriggered: page.capture()
+    }
+
+    Timer {
+        interval: 30 * 60 * 1000
+        repeat: true
+        running: !page.shown && page.hasView
+        onTriggered: page.sleep()
+    }
+
+    function capture() {
+        if (!shown || !view || !navigated || loading || error !== "" || width < 1)
+            return;
+        const at = url;
+        view.grabToImage(result => {
+            if (url !== at)
+                return;
+            shot = result;
+            if (!isPrivate)
+                result.saveToFile(Thumbs.path(at));
+        }, Qt.size(640, Math.round(640 * height / width)));
+    }
+
+    function thumb() {
+        return shot ? shot.url : isPrivate ? "" : Thumbs.find(url);
+    }
+
+    function sleep() {
+        const S = WebEngineView.LifecycleState;
+        if (keepRendering || loading || audible || capturing || view.devToolsView || win.tabValue(uid, "pinned"))
+            return;
+        if (view.lifecycleState === S.Discarded || view.recommendedState === S.Active)
+            return;
+        view.lifecycleState = typed ? S.Frozen : view.recommendedState;
+    }
+
+    function setZoom(value) {
+        if (isPrivate)
+            ownZoom = value;
+        else
+            Store.setZoom(zoomKey, value);
     }
 
     function js(name) {
@@ -83,22 +140,22 @@ Item {
     }
 
     function call(name, args, cb) {
-        if (!view) {
+        if (!front) {
             if (cb)
                 cb(null);
             return;
         }
         const code = "(" + js(name) + ")(" + (args || []).map(a => JSON.stringify(a)).join(",") + ")";
-        view.runJavaScript(code, 1, r => {
+        front.runJavaScript(code, 1, r => {
             if (cb)
                 cb(r);
         });
     }
 
     function run(code, world, cb) {
-        if (!view)
+        if (!front)
             return;
-        view.runJavaScript(code, world, r => {
+        front.runJavaScript(code, world, r => {
             if (cb)
                 cb(r);
         });
@@ -278,14 +335,21 @@ Item {
                 if (info.status === WebEngineLoadingInfo.LoadStartedStatus) {
                     page.match = null;
                     page.error = "";
+                    page.typed = false;
+                    page.capturing = false;
+                    page.shot = null;
                     page.win.pageLoadStarted(page);
                 } else if (info.status === WebEngineLoadingInfo.LoadSucceededStatus) {
                     page.afterLoad();
+                    shutter.restart();
                 } else if (info.status === WebEngineLoadingInfo.LoadFailedStatus) {
                     page.error = info.errorString;
                 }
             }
-            onScrollPositionChanged: page.updateScroll()
+            onScrollPositionChanged: {
+                page.updateScroll();
+                shutter.restart();
+            }
             onContentsSizeChanged: page.updateScroll()
             onLinkHovered: hoveredUrl => page.hovered = hoveredUrl.toString()
             onNewWindowRequested: request => page.win.newWindowRequested(page, request)
@@ -337,16 +401,24 @@ Item {
         }
     }
 
-    function startTargets() {
-        return startPage.hintTargets();
+    onBlankChanged: {
+        if (!blank)
+            linger.restart();
     }
 
-    StartPage {
-        id: startPage
+    Timer {
+        id: linger
+        interval: 2000
+    }
+
+    Loader {
+        id: startLoader
         anchors.fill: parent
+        active: page.blank || linger.running
         visible: page.blank
-        win: page.win
-        active: page.shown && page.blank
+        sourceComponent: StartWeb {
+            page: startLoader.parent
+        }
     }
 
     function claudeCall(method, params, ok, fail) {

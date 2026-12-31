@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 import "root:/singletons"
 
@@ -9,7 +8,7 @@ Singleton {
     id: root
 
     readonly property var appIds: ["kitty", "yazi", "filepicker"]
-    readonly property var focused: Hyprland.activeToplevel
+    readonly property var focused: Wm.api.activeToplevel
     readonly property bool watching: root.appIds.includes(root.focused?.wayland?.appId ?? "")
     readonly property int pid: root.watching ? (root.focused?.lastIpcObject?.pid ?? 0) : 0
     readonly property string title: root.watching ? (root.focused?.title ?? "") : ""
@@ -114,11 +113,11 @@ Singleton {
 
     onFocusedChanged: {
         if (root.watching)
-            Hyprland.refreshToplevels();
+            Wm.api.refreshToplevels();
     }
     onWatchingChanged: {
         if (root.watching)
-            Hyprland.refreshToplevels();
+            Wm.api.refreshToplevels();
     }
     onPidChanged: {
         root.state = {};

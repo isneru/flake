@@ -56,6 +56,25 @@ typst)
   }
   mv "$tmp/t.png" "$out"
   ;;
+sketch)
+  inks="fg: rgb(\"$ink\"), muted: rgb(\"$muted\"), accent: rgb(\"$accent\")"
+  for k in red:#ff5f87 green:#87d787 yellow:#ffaf5f blue:#5fafff magenta:#d7afff cyan:#5fd7d7; do
+    inks+=", ${k%%:*}: rgb(\"$(tone "${k%%:*}" "${k#*:}")\")"
+  done
+  cp "$SKETCH" "$tmp/sketch.typ"
+  cp "$src" "$tmp/source.txt"
+  cat >"$tmp/t.typ" <<TYP
+#import "sketch.typ": draw
+#set page(width: auto, height: auto, margin: 2pt, fill: none)
+#set text(font: "$font")
+#draw(read("source.txt"), ($inks))
+TYP
+  typst compile --root "$tmp" --ppi $((288 * factor)) "$tmp/t.typ" "$tmp/t.png" 2>"$tmp/err" || {
+    sed -E 's/^error: (panicked with: )?//' "$tmp/err" | head -5 >&2
+    exit 1
+  }
+  mv "$tmp/t.png" "$out"
+  ;;
 plantuml)
   mode=-darkmode
   ((light)) && mode=

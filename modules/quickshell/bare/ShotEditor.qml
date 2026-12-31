@@ -24,6 +24,7 @@ PanelWindow {
     property bool picking: false
 
     property string tip: ""
+    property string tipKey: ""
     property point tipAt: Qt.point(0, 0)
 
     readonly property int cell: Math.max(30, Math.round(Mode.barFont * 2.3))
@@ -309,12 +310,14 @@ PanelWindow {
 
         property string glyph: ""
         property string hint: ""
+        property string key: ""
         property bool lit: false
         property bool enabledBtn: true
         signal hit
 
         width: root.cell
         height: root.cell
+        radius: Mode.roundRow
         color: lit ? Theme.accent : area.containsMouse && enabledBtn ? Theme.bgAlt : "transparent"
 
         Icon {
@@ -334,6 +337,7 @@ PanelWindow {
             onContainsMouseChanged: {
                 if (containsMouse) {
                     root.tip = btn.hint;
+                    root.tipKey = btn.key;
                     root.tipAt = btn.mapToItem(keys, 0, 0);
                 } else if (root.tip === btn.hint) {
                     root.tip = "";
@@ -558,6 +562,7 @@ PanelWindow {
             y: root.sy - height - root.gap >= 0 ? root.sy - height - root.gap : root.sy + root.gap
             width: sizeText.implicitWidth + 12
             height: sizeText.implicitHeight + 6
+            radius: Mode.roundRow
             color: Theme.bg
 
             Text {
@@ -581,8 +586,9 @@ PanelWindow {
             opacity: root.bars ? 1 : 0
             x: root.clamp(root.sx + root.sw - width, 0, parent.width - width)
             y: below ? root.sy + root.sh + root.gap : above ? root.sy - root.gap - height : root.sy + root.sh - root.gap - height
-            width: stripRow.width + 2
-            height: stripRow.height + 2
+            width: stripRow.width + 8
+            height: stripRow.height + 8
+            radius: Mode.roundCard
             color: Theme.bg
             border.width: 1
             border.color: Theme.edge
@@ -600,8 +606,8 @@ PanelWindow {
 
             Row {
                 id: stripRow
-                x: 1
-                y: 1
+                x: 4
+                y: 4
 
                 Repeater {
                     model: root.tools
@@ -619,6 +625,7 @@ PanelWindow {
                     id: colourBtn
                     width: root.cell
                     height: root.cell
+                    radius: Mode.roundRow
                     color: root.picking ? Theme.bgAlt : swatchArea.containsMouse ? Theme.bgAlt : "transparent"
 
                     Rectangle {
@@ -639,6 +646,7 @@ PanelWindow {
                         onContainsMouseChanged: {
                             if (containsMouse) {
                                 root.tip = "Colour";
+                                root.tipKey = "";
                                 root.tipAt = parent.mapToItem(keys, 0, 0);
                             } else if (root.tip === "Colour") {
                                 root.tip = "";
@@ -650,6 +658,7 @@ PanelWindow {
                 Btn {
                     glyph: "undo-2"
                     hint: "Undo"
+                    key: "Ctrl+Z"
                     enabledBtn: root.marks.length > 0 || root.editing !== null
                     onHit: root.undo()
                 }
@@ -662,16 +671,19 @@ PanelWindow {
                 Btn {
                     glyph: "copy"
                     hint: "Copy"
+                    key: "Enter"
                     onHit: root.finish("copy")
                 }
                 Btn {
                     glyph: "save"
                     hint: "Save"
+                    key: "Ctrl+S"
                     onHit: root.finish("save")
                 }
                 Btn {
                     glyph: "x"
                     hint: "Close"
+                    key: "Esc"
                     onHit: Shot.close()
                 }
             }
@@ -679,10 +691,11 @@ PanelWindow {
 
         Rectangle {
             visible: root.picking && strip.visible
-            x: root.clamp(strip.x + 1 + colourBtn.x + root.cell / 2 - width / 2, 0, parent.width - width)
+            x: root.clamp(strip.x + 4 + colourBtn.x + root.cell / 2 - width / 2, 0, parent.width - width)
             y: strip.below || !strip.above ? (strip.y + strip.height + root.gap + height <= parent.height ? strip.y + strip.height + root.gap : strip.y - root.gap - height) : strip.y - root.gap - height
-            width: swatchRow.width + 2
-            height: swatchRow.height + 2
+            width: swatchRow.width + 8
+            height: swatchRow.height + 8
+            radius: Mode.roundCard
             color: Theme.bg
             border.width: 1
             border.color: Theme.edge
@@ -693,8 +706,8 @@ PanelWindow {
 
             Row {
                 id: swatchRow
-                x: 1
-                y: 1
+                x: 4
+                y: 4
 
                 Repeater {
                     model: root.swatches
@@ -703,6 +716,7 @@ PanelWindow {
                         required property color modelData
                         width: root.cell
                         height: root.cell
+                        radius: Mode.roundRow
                         color: pickArea.containsMouse ? Theme.bgAlt : "transparent"
 
                         Rectangle {
@@ -743,20 +757,32 @@ PanelWindow {
             visible: root.tip !== "" && root.bars
             x: root.clamp(root.tipAt.x + root.cell / 2 - width / 2, 0, parent.width - width)
             y: root.tipAt.y - height - 4 >= 0 ? root.tipAt.y - height - 4 : root.tipAt.y + root.cell + 4
-            width: tipText.implicitWidth + 12
-            height: tipText.implicitHeight + 6
+            width: tipRow.implicitWidth + 12
+            height: tipRow.implicitHeight + 6
+            radius: Mode.roundRow
             color: Theme.bg
             border.width: 1
             border.color: Theme.edge
 
-            Text {
-                id: tipText
+            Row {
+                id: tipRow
                 anchors.centerIn: parent
-                text: root.tip
-                color: Theme.fg
-                font.family: Theme.themeMono
-                font.pixelSize: Mode.barFont
-                renderType: Text.NativeRendering
+                spacing: 8
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.tip
+                    color: Theme.fg
+                    font.family: Theme.themeMono
+                    font.pixelSize: Mode.barFont
+                    renderType: Text.NativeRendering
+                }
+
+                Kbd {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.tipKey !== ""
+                    key: root.tipKey
+                }
             }
         }
     }

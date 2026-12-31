@@ -1,0 +1,515 @@
+diff --git a/src/render/blur.rs b/src/render/blur.rs
+index 6ba4b13..405b590 100644
+--- a/src/render/blur.rs
++++ b/src/render/blur.rs
+@@ -1536,9 +1536,7 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+             && !cache.zeroed
+             && !forced
+             && cache.built.w > 0
+-            && req
+-                .screen_rect
+-                .overlaps(Rectangle::from_size(output_size))
++            && req.screen_rect.overlaps(Rectangle::from_size(output_size))
+         {
+             if cache.dirty {
+                 waiting.push((i, cache.turn));
+diff --git a/src/state/init.rs b/src/state/init.rs
+index 30719f6..ee1a4c9 100644
+--- a/src/state/init.rs
++++ b/src/state/init.rs
+@@ -434,6 +434,7 @@ impl DriftWm {
+             pending_relaunches: BTreeMap::new(),
+             deferred_adoptions: Vec::new(),
+             session_store: super::SessionStore::default(),
++            places: super::places::Places::default(),
+             bookmarks,
+             window_focus: None,
+             on_demand_layer: None,
+diff --git a/src/state/map_pending.rs b/src/state/map_pending.rs
+index 17a83c7..581f972 100644
+--- a/src/state/map_pending.rs
++++ b/src/state/map_pending.rs
+@@ -30,6 +30,7 @@ use crate::state::{
+ use crate::surface_tree::focus_belongs_to_toplevel;
+ 
+ use super::fence::frame_of;
++use super::places::Place;
+ use super::relaunch::RelaunchMatch;
+ 
+ /// What a toplevel gathers before its placement pass. `pending_fit` /
+@@ -54,6 +55,8 @@ pub struct MapPending {
+     /// commit: an X11 splash may say so at the first and take it back before
+     /// its first buffer.
+     fixed: bool,
++    /// The spot its app had last, which wins over the rule's `position`.
++    place: Option<Place>,
+ }
+ 
+ impl MapPending {
+@@ -161,6 +164,12 @@ impl DriftWm {
+         }
+ 
+         let (applied, already_applied) = self.resolve_and_store_rule(window, root);
++        let remembers = !pending.fixed && adopted_sid.is_none() && in_front_of.is_none();
++        if !pending.size_forced {
++            pending.place = remembers
++                .then(|| self.place_for(window, applied.as_ref()))
++                .flatten();
++        }
+         let forced_size = applied
+             .as_ref()
+             .and_then(|a| a.size)
+@@ -171,6 +180,9 @@ impl DriftWm {
+                     && window.toplevel().is_some_and(|t| t.parent().is_none());
+                 self.active_output().filter(|_| fill).map(|output| {
+                     self.pending_fit.remove(root);
++                    if let Some(place) = pending.place {
++                        return place.size.into();
++                    }
+                     let usable = self.usable_area_on(&output).size;
+                     let gap = (2.0 * self.config.outer_gap_on(&output.name())) as i32;
+                     ((usable.w - gap).max(1), (usable.h - gap).max(1))
+@@ -267,7 +279,7 @@ impl DriftWm {
+                 ended_fullscreen = Some(output);
+             }
+             let redirect = self.redirected_anchor(window, pending.anchor.as_ref());
+-            let spawn = self.canvas_spawn(
++            let mut spawn = self.canvas_spawn(
+                 window,
+                 applied.as_ref(),
+                 in_front_of,
+@@ -276,6 +288,13 @@ impl DriftWm {
+                 geo.size,
+                 chrome,
+             );
++            // By its top-left: a client that commits its own size first and
++            // the asked one later grows from there.
++            if let Some(place) = pending.place {
++                let [x, y] = place.position;
++                let size = chrome.content_size(<(i32, i32)>::from(place.size).into());
++                spawn.pos = driftwm::canvas::rule_to_content(x, y, size, chrome);
++            }
+             // Its youth records the anchor it was redirected to: if it leads
+             // too, its app's next windows land the same way.
+             if let Some((anchor, _)) = redirect {
+@@ -411,6 +430,9 @@ impl DriftWm {
+                 self.refresh_stable_snap_rect(&StageWindow::Client(window.clone()));
+                 // The window's size and position are settled and durable,
+                 // so persist them on the session-store debounce.
++                if remembers && matches!(placement, Placement::Canvas(_)) {
++                    self.hold_place(window, applied.as_ref());
++                }
+                 self.session_store_mark_dirty();
+                 // Scale+fade the window in. A window opening straight
+                 // into fullscreen/fit runs both in this same commit,
+diff --git a/src/state/mod.rs b/src/state/mod.rs
+index 11da28d..b9bc203 100644
+--- a/src/state/mod.rs
++++ b/src/state/mod.rs
+@@ -33,6 +33,7 @@ mod navigation;
+ mod output;
+ pub mod persistence;
+ mod pinned;
++mod places;
+ pub(crate) use pinned::clamp_pin_frame;
+ mod placement;
+ mod recenter;
+@@ -1232,6 +1233,7 @@ pub struct DriftWm {
+     /// Durable session store (session restore): the `session.json` path, dirty
+     /// timer, carried-forward entries, and fresh-boot camera seed.
+     pub session_store: SessionStore,
++    pub(crate) places: places::Places,
+     /// The bookmark registry: named canvas points (Y-up, window-center
+     /// convention). Seeded from `[navigation.bookmarks]` at startup, then the
+     /// live source of truth — set-bookmark, IPC, and reload mutate it.
+diff --git a/src/state/places.rs b/src/state/places.rs
+new file mode 100644
+index 0000000..a1efbc7
+--- /dev/null
++++ b/src/state/places.rs
+@@ -0,0 +1,138 @@
++//! The spot each app had last. Closing a window that opened under a `fill`
++//! rule leaves its position and size behind, and the app's next window opens
++//! there, in this session or a later one.
++//!
++//! One window at a time holds an app's spot: the one that opened while no other
++//! did. The rest open like any new window and are never remembered, so closing
++//! a second window can't move the first one's spot.
++//!
++//! Kept in `places.json` beside `session.json`, so nothing is remembered where
++//! the session store has no path.
++
++use std::collections::{BTreeMap, HashMap};
++use std::path::PathBuf;
++
++use serde::{Deserialize, Serialize};
++use smithay::desktop::Window;
++use smithay::utils::IsAlive;
++
++use driftwm::canvas::content_to_rule;
++use driftwm::config::AppliedWindowRule;
++use driftwm::window_ext::WindowExt;
++
++use super::DriftWm;
++
++/// A window's visual frame, in the numbers a rule's `position` and `size` take.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
++pub struct Place {
++    pub position: [i64; 2],
++    pub size: [i32; 2],
++}
++
++#[derive(Default)]
++pub struct Places {
++    spots: BTreeMap<String, Place>,
++    holders: HashMap<String, Window>,
++    changed: bool,
++}
++
++impl DriftWm {
++    fn places_path(&self) -> Option<PathBuf> {
++        let session = self.session_store.path.as_ref()?;
++        Some(session.with_file_name("places.json"))
++    }
++
++    pub(super) fn load_places(&mut self) {
++        let Some(path) = self.places_path() else {
++            return;
++        };
++        let Ok(text) = std::fs::read_to_string(&path) else {
++            return;
++        };
++        match serde_json::from_str::<BTreeMap<String, Place>>(&text) {
++            Ok(mut spots) => {
++                spots.retain(|_, spot| {
++                    super::session_store::valid_geometry(spot.position, spot.size)
++                });
++                self.places.spots = spots;
++            }
++            Err(e) => tracing::warn!("places: {} is unreadable: {e}", path.display()),
++        }
++    }
++
++    pub(super) fn write_places(&mut self) {
++        self.remember_places();
++        let Some(path) = self.places_path().filter(|_| self.places.changed) else {
++            return;
++        };
++        self.places.changed = false;
++        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
++        let written = serde_json::to_string_pretty(&self.places.spots)
++            .map_err(std::io::Error::from)
++            .and_then(|json| driftwm::session::write_private(&tmp, &path, json.as_bytes(), false));
++        super::log_err("places", written);
++    }
++
++    /// The app whose spot `window` may take: its rule fills it without a `size`,
++    /// it is no dialog, and no other window holds the spot.
++    fn free_spot(&self, window: &Window, rule: Option<&AppliedWindowRule>) -> Option<String> {
++        self.session_store.path.as_ref()?;
++        let rule = rule.filter(|r| {
++            r.fill == Some(true) && r.size.is_none() && !r.is_widget() && !r.pinned_to_screen
++        });
++        rule?;
++        if window.parent_surface().is_some() || window.is_modal() {
++            return None;
++        }
++        let app_id = window.app_id_or_class().filter(|id| !id.is_empty())?;
++        let held = self
++            .places
++            .holders
++            .get(&app_id)
++            .is_some_and(|w| w != window && w.alive() && self.stage.position_of(w).is_some());
++        (!held).then_some(app_id)
++    }
++
++    pub(super) fn place_for(
++        &self,
++        window: &Window,
++        rule: Option<&AppliedWindowRule>,
++    ) -> Option<Place> {
++        let app_id = self.free_spot(window, rule)?;
++        self.places.spots.get(&app_id).copied()
++    }
++
++    pub(super) fn hold_place(&mut self, window: &Window, rule: Option<&AppliedWindowRule>) {
++        if let Some(app_id) = self.free_spot(window, rule) {
++            self.places.holders.insert(app_id, window.clone());
++        }
++    }
++
++    /// Take down where each holder is now. A maximized or pinned one keeps the
++    /// spot it had before.
++    pub(super) fn remember_places(&mut self) {
++        if self.session_store.path.is_none() {
++            return;
++        }
++        let mut holders = std::mem::take(&mut self.places.holders);
++        holders.retain(|_, w| w.alive() && self.stage.position_of(w).is_some());
++        for (app_id, window) in &holders {
++            if self.stage.is_fit(window) || self.stage.is_pinned(window) {
++                continue;
++            }
++            let (loc, size) = self.live_window_rect(window);
++            let chrome = self.element_chrome(window);
++            let frame = chrome.frame_size(size);
++            let (x, y) = content_to_rule(loc, size, chrome);
++            let spot = Place {
++                position: [x, y],
++                size: [frame.w, frame.h],
++            };
++            if size.w > 0 && size.h > 0 && self.places.spots.get(app_id) != Some(&spot) {
++                self.places.spots.insert(app_id.clone(), spot);
++                self.places.changed = true;
++            }
++        }
++        self.places.holders = holders;
++    }
++}
+diff --git a/src/state/session_store.rs b/src/state/session_store.rs
+index 51156a6..bba7ca6 100644
+--- a/src/state/session_store.rs
++++ b/src/state/session_store.rs
+@@ -166,6 +166,7 @@ impl DriftWm {
+         let Some(path) = self.session_store.path.clone() else {
+             return;
+         };
++        self.load_places();
+         let envelope = session::read(&path);
+         // Always stash the durable cameras, even with restore off: the write
+         // side carries them forward for outputs not currently connected (see
+@@ -447,6 +448,7 @@ impl DriftWm {
+     /// before the logout. The Quit action is the one exception: it writes only
+     /// what passes the check in [`Self::quit_saving_session`].
+     pub fn session_store_mark_dirty(&mut self) {
++        self.remember_places();
+         self.session_store_mark_dirty_after(WRITE_DEBOUNCE);
+     }
+ 
+@@ -562,6 +564,7 @@ impl DriftWm {
+     /// on. Clears the dirty flag.
+     fn session_store_flush(&mut self) {
+         self.session_store.dirty = false;
++        self.write_places();
+         if self.session_store.path.is_some() {
+             let (envelope, saving) = self.build_session_envelope(true);
+             self.write_session(&envelope, saving);
+@@ -583,6 +586,7 @@ impl DriftWm {
+         // A pan in this same iteration has not reached the watcher yet.
+         self.session_store_watch_cameras();
+         self.session_store_cancel_debounce();
++        self.write_places();
+         if self.session_store.path.is_some() && self.session_store.dirty {
+             let (envelope, saving) = self.build_session_envelope(true);
+             let last_saved = &self.session_store.last_saved;
+@@ -877,7 +881,7 @@ impl DriftWm {
+     /// live in screen space, so use the geometry the stand-in would land at: the
+     /// pre-fullscreen saved rect, or where the pin shows at its output's
+     /// [`saved_view`].
+-    fn live_window_rect(&self, window: &Window) -> (CanvasLoc, Size<i32, Logical>) {
++    pub(super) fn live_window_rect(&self, window: &Window) -> (CanvasLoc, Size<i32, Logical>) {
+         if let Some(output) = window
+             .wl_surface()
+             .and_then(|s| self.find_fullscreen_output_for_surface(&s))
+@@ -1004,18 +1008,22 @@ fn body_entry_to_frame(mut entry: SessionEntry, chrome: Chrome) -> SessionEntry
+     entry
+ }
+ 
++pub(super) fn valid_geometry([x, y]: [i64; 2], [w, h]: [i32; 2]) -> bool {
++    let sizes = 1..=crate::decorations::MAX_BUFFER_EXTENT;
++    sizes.contains(&w)
++        && sizes.contains(&h)
++        && (-POSITION_LIMIT..=POSITION_LIMIT).contains(&x)
++        && (-POSITION_LIMIT..=POSITION_LIMIT).contains(&y)
++}
++
+ /// Whether a saved window's geometry is safe to feed the stage: size components
+ /// in `1..=MAX_BUFFER_EXTENT` (smithay's `Size::from` debug-asserts
+ /// non-negative; the upper bound is the largest stand-in) and positions within
+ /// [`POSITION_LIMIT`].
+ fn valid_entry_geometry(entry: &SessionEntry) -> bool {
+-    let sizes = 1..=crate::decorations::MAX_BUFFER_EXTENT;
+     let [w, h] = entry.size;
+     let [x, y] = entry.position;
+-    let ok = sizes.contains(&w)
+-        && sizes.contains(&h)
+-        && (-POSITION_LIMIT..=POSITION_LIMIT).contains(&x)
+-        && (-POSITION_LIMIT..=POSITION_LIMIT).contains(&y);
++    let ok = valid_geometry(entry.position, entry.size);
+     if !ok {
+         tracing::warn!(
+             "session store: dropping '{}' with out-of-range geometry (size {w}x{h}, pos {x},{y})",
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+index aabf628..6263b30 100644
+--- a/src/tests/mod.rs
++++ b/src/tests/mod.rs
+@@ -117,6 +117,7 @@ mod pass_mouse;
+ mod pin_ipc;
+ mod pinned_phantom;
+ mod pinned_scroll;
++mod places;
+ mod pointer_constraints;
+ mod pointer_motion_dedup;
+ mod pointer_pull;
+diff --git a/src/tests/places.rs b/src/tests/places.rs
+new file mode 100644
+index 0000000..0a786a4
+--- /dev/null
++++ b/src/tests/places.rs
+@@ -0,0 +1,156 @@
++//! Each app's next window opens where its last one was.
++
++use driftwm::config::Config;
++use smithay::utils::{Logical, Point, Size};
++use wayland_client::protocol::wl_surface::WlSurface;
++
++use super::client::ClientId;
++use super::real::TempDir;
++use super::{Fixture, PositionOfI32, adopt_last_configure, config, map_window, window_by_app_id};
++use crate::state::StageWindow;
++
++const RULES: &str = r#"
++[[window_rules]]
++app_id = "*"
++fill = true
++
++[[window_rules]]
++app_id = "term"
++fill = false
++
++[[window_rules]]
++app_id = "sized"
++size = [500, 400]
++"#;
++
++fn rules() -> Config {
++    config(&format!("[session]\nrestore_windows = false\n{RULES}"))
++}
++
++fn fixture(tmp: &TempDir) -> Fixture {
++    let mut f = Fixture::with_config(rules());
++    f.add_output(1, (1920, 1080));
++    f.state().session_store.path = Some(tmp.path().join("session.json"));
++    f.state().load_session();
++    f
++}
++
++/// Open a window that takes whatever size it is told.
++fn open(f: &mut Fixture, app_id: &str) -> (ClientId, WlSurface) {
++    let id = f.add_client();
++    let surface = map_window(f, id, app_id, (400, 300));
++    let asked = f
++        .client(id)
++        .window(&surface)
++        .configures_received
++        .last()
++        .unwrap()
++        .1
++        .size;
++    if asked.0 > 0 {
++        adopt_last_configure(f, id, &surface);
++    }
++    (id, surface)
++}
++
++fn close(f: &mut Fixture, (id, surface): &(ClientId, WlSurface)) {
++    f.client(*id).window(surface).destroy();
++    f.double_roundtrip(*id);
++}
++
++fn rect(f: &mut Fixture, app_id: &str) -> (Point<i32, Logical>, Size<i32, Logical>) {
++    let window = window_by_app_id(f, app_id).unwrap();
++    let at = f.state().stage.position_of_i32(&window).unwrap();
++    (at, window.geometry().size)
++}
++
++/// Put the app's window at `at`, as the end of a drag does.
++fn drag_to(f: &mut Fixture, app_id: &str, at: (i32, i32)) {
++    let window = window_by_app_id(f, app_id).unwrap();
++    f.state().map_window(StageWindow::Client(window), at, true);
++    f.state().session_store_mark_dirty();
++}
++
++#[test]
++fn an_app_reopens_where_it_was_closed() {
++    let tmp = TempDir::new();
++    let mut f = fixture(&tmp);
++    let first = open(&mut f, "browser");
++    drag_to(&mut f, "browser", (-4000, 2500));
++    let was = rect(&mut f, "browser");
++    assert_eq!(was.0, Point::from((-4000, 2500)));
++    close(&mut f, &first);
++
++    open(&mut f, "browser");
++    assert_eq!(rect(&mut f, "browser"), was);
++}
++
++#[test]
++fn the_spot_survives_a_restart() {
++    let tmp = TempDir::new();
++    let was = {
++        let mut f = fixture(&tmp);
++        open(&mut f, "browser");
++        drag_to(&mut f, "browser", (3000, -900));
++        f.state().session_store_write_now();
++        rect(&mut f, "browser")
++    };
++    let mut f = fixture(&tmp);
++    open(&mut f, "browser");
++    assert_eq!(rect(&mut f, "browser"), was);
++}
++
++#[test]
++fn a_second_window_neither_takes_nor_moves_the_spot() {
++    let tmp = TempDir::new();
++    let mut f = fixture(&tmp);
++    let first = open(&mut f, "browser");
++    drag_to(&mut f, "browser", (-4000, 2500));
++    let was = rect(&mut f, "browser");
++
++    let second = open(&mut f, "browser");
++    let spots: Vec<_> = {
++        let stage = &f.state().stage;
++        stage
++            .windows()
++            .filter_map(|w| stage.position_of_i32(w))
++            .collect()
++    };
++    assert_eq!(spots.len(), 2);
++    assert_ne!(spots[0], spots[1]);
++
++    close(&mut f, &first);
++    drag_to(&mut f, "browser", (9000, 9000));
++    close(&mut f, &second);
++    open(&mut f, "browser");
++    assert_eq!(rect(&mut f, "browser"), was);
++}
++
++#[test]
++fn windows_the_rules_size_or_leave_alone_are_not_remembered() {
++    let tmp = TempDir::new();
++    let mut f = fixture(&tmp);
++    for app_id in ["term", "sized"] {
++        let window = open(&mut f, app_id);
++        drag_to(&mut f, app_id, (-7000, 7000));
++        close(&mut f, &window);
++        open(&mut f, app_id);
++        assert_ne!(
++            rect(&mut f, app_id).0,
++            Point::from((-7000, 7000)),
++            "{app_id}"
++        );
++    }
++}
++
++#[test]
++fn a_broken_file_is_ignored() {
++    let tmp = TempDir::new();
++    std::fs::write(tmp.path().join("places.json"), "{ nope").unwrap();
++    let mut f = fixture(&tmp);
++    open(&mut f, "browser");
++    drag_to(&mut f, "browser", (1234, 567));
++    f.state().session_store_write_now();
++    let text = std::fs::read_to_string(tmp.path().join("places.json")).unwrap();
++    assert!(text.contains("browser"), "{text}");
++}

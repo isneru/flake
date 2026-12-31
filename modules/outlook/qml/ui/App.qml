@@ -10,6 +10,10 @@ Rectangle {
 
     property string prefix: ""
 
+    HoverHandler {
+        onPointChanged: reader.stirred()
+    }
+
     Keys.onPressed: event => event.accepted = root.command(event)
 
     function command(event): bool {
@@ -164,6 +168,7 @@ Rectangle {
             Layout.fillHeight: true
 
             Reader {
+                id: reader
                 anchors.fill: parent
                 visible: !Mail.composing
             }

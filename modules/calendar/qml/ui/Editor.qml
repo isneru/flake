@@ -197,6 +197,42 @@ Rectangle {
         });
     }
 
+    function links(text: string): var {
+        const found = [];
+        const pattern = /\b(?:https?|file):\/\/[^\s<>"“”«»]+/gi;
+        let m;
+        while ((m = pattern.exec(text)) !== null) {
+            let url = m[0];
+            for (;;) {
+                const last = url.slice(-1);
+                const open = ({ ")": "(", "]": "[", "}": "{" })[last];
+                if (open ? url.split(last).length > url.split(open).length : /[.,;:!?'’*…]/.test(last))
+                    url = url.slice(0, -1);
+                else
+                    break;
+            }
+            if (!url.endsWith("//"))
+                found.push({ url: url, start: m.index, end: m.index + url.length });
+        }
+        return found;
+    }
+
+    function linkRects(): var {
+        const rects = [];
+        for (const link of root.links(notes.text)) {
+            let line = null;
+            for (let i = link.start; i < link.end; i++) {
+                const at = notes.positionToRectangle(i);
+                if (!line || line.y !== at.y) {
+                    line = { url: link.url, x: at.x, y: at.y, width: 0, height: at.height };
+                    rects.push(line);
+                }
+                line.width = at.x + notesFont.advanceWidth(notes.text[i]) - line.x;
+            }
+        }
+        return rects;
+    }
+
     Flickable {
         anchors.fill: parent
         anchors.leftMargin: 1
@@ -251,7 +287,7 @@ Rectangle {
                     font.family: Style.family
                     font.pixelSize: Style.tiny
                     font.weight: Font.Medium
-                    color: Style.muted
+                    color: Theme.kind
                 }
 
                 Flow {
@@ -323,12 +359,11 @@ Rectangle {
                     font.family: Style.family
                     font.pixelSize: Style.tiny
                     font.weight: Font.Medium
-                    color: Style.muted
+                    color: Theme.kind
                 }
 
-                Flow {
-                    width: parent.width
-                    spacing: 6
+                Row {
+                    spacing: Math.min(6, (colours.width - 24 * colours.choices.length) / (colours.choices.length - 1))
 
                     Repeater {
                         model: colours.choices
@@ -411,7 +446,7 @@ Rectangle {
                     font.family: Style.family
                     font.pixelSize: Style.tiny
                     font.weight: Font.Medium
-                    color: Style.muted
+                    color: Theme.kind
                 }
 
                 Rectangle {
@@ -710,7 +745,7 @@ Rectangle {
                     font.family: Style.family
                     font.pixelSize: Style.tiny
                     font.weight: Font.Medium
-                    color: Style.muted
+                    color: Theme.kind
                 }
 
                 Rectangle {
@@ -743,6 +778,49 @@ Rectangle {
                                 else if (cursorRectangle.y + cursorRectangle.height > notesFlick.contentY + notesFlick.height)
                                     notesFlick.contentY = cursorRectangle.y + cursorRectangle.height - notesFlick.height;
                             }
+
+                            property var linkAreas: []
+                            function relink(): void {
+                                notes.linkAreas = root.linkRects();
+                            }
+                            function linkAt(p: point): string {
+                                return notes.linkAreas.find(r => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height)?.url ?? "";
+                            }
+                            onTextChanged: Qt.callLater(notes.relink)
+                            onWidthChanged: Qt.callLater(notes.relink)
+                            onFontChanged: Qt.callLater(notes.relink)
+
+                            FontMetrics {
+                                id: notesFont
+                                font: notes.font
+                            }
+
+                            Repeater {
+                                model: notes.linkAreas
+
+                                delegate: Rectangle {
+                                    required property var modelData
+
+                                    x: modelData.x
+                                    y: modelData.y + modelData.height - 1
+                                    width: modelData.width
+                                    height: 1
+                                    color: Theme.accent
+                                }
+                            }
+
+                            HoverHandler {
+                                cursorShape: notes.linkAt(point.position) ? Qt.PointingHandCursor : Qt.IBeamCursor
+                            }
+
+                            TapHandler {
+                                acceptedModifiers: Qt.NoModifier
+                                onSingleTapped: point => {
+                                    const url = notes.linkAt(point.position);
+                                    if (url)
+                                        Quickshell.execDetached(["xdg-open", url]);
+                                }
+                            }
                         }
                     }
                 }
@@ -773,7 +851,7 @@ Rectangle {
                     visible: root.note
                     text: "Open note"
                     glyph: "file-text"
-                    onActivated: Quickshell.execDetached(["kitty", "-e", "nvim", root.source.file])
+                    onActivated: Quickshell.execDetached(["emacs", root.source.file])
                 }
 
                 TextButton {

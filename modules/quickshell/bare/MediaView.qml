@@ -43,15 +43,19 @@ Item {
         elide: Text.ElideRight
     }
 
-    Image {
-        id: cover
+    Rounded {
         width: root.art
         height: root.art
         visible: root.art > 0
-        source: root.p?.trackArtUrl ?? ""
-        sourceSize: Qt.size(Math.round(Mode.barFont * 16), Math.round(Mode.barFont * 16))
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
+
+        Image {
+            id: cover
+            anchors.fill: parent
+            source: root.p?.trackArtUrl ?? ""
+            sourceSize: Qt.size(Math.round(Mode.barFont * 16), Math.round(Mode.barFont * 16))
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+        }
     }
 
     Column {
@@ -69,7 +73,7 @@ Item {
             width: parent.width
             visible: !!root.p?.trackArtist
             text: root.p?.trackArtist ?? ""
-            color: Theme.fgDim
+            color: Theme.named
         }
         Label {
             width: parent.width
@@ -90,7 +94,7 @@ Item {
         Label {
             id: at
             text: Menu.clock(root.p?.position ?? 0)
-            color: Theme.fgDim
+            color: Theme.time
         }
         Led {
             anchors.verticalCenter: parent.verticalCenter

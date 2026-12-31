@@ -13,7 +13,11 @@ in
     let
       port = 8484;
       rendered = "/var/lib/isep-render";
-      renderVersion = builtins.substring 0 12 (builtins.hashFile "sha256" ./render.py);
+      renderVersion = builtins.substring 0 12 (
+        builtins.hashString "sha256" (
+          builtins.readFile ./render.py + builtins.readFile ../../scripts/claude/sketch.typ
+        )
+      );
       tunnel = "a15e0de7-30b0-49c6-b701-06d631842ddf";
       notes = "/home/neru/notes/isep";
       public = "/var/lib/isep-public";
@@ -105,9 +109,14 @@ in
           file
         }
         @sandboxed not path *.pdf
-        @bundle {
-          not path */ *.md
-          file {path}/index.md
+        @folder {
+          not path */
+          file {path}/
+        }
+        @index {
+          path_regexp index ^(/[^/]+/.+/)index\.md$
+          not query download=*
+          file
         }
         @download {
           query download=*
@@ -162,7 +171,8 @@ in
           }
           respond @blocked 404
           respond @climbing 404
-          redir @bundle {path}/ 308
+          redir @folder {path}/{http.request.uri.prefixed_query} 308
+          redir @index {re.index.1} 308
           handle @download {
             header Content-Disposition attachment
             file_server
@@ -245,7 +255,7 @@ in
       users.groups.isep-render = { };
 
       systemd.services.isep-render = {
-        description = "Render PlantUML, Graphviz and Typst blocks for isep.neru.sh";
+        description = "Render PlantUML, Graphviz, Typst and sketch blocks for isep.neru.sh";
         wantedBy = [ "multi-user.target" ];
         environment = {
           STATE_DIRECTORY = rendered;
@@ -255,6 +265,7 @@ in
           PLANTUML = lib.getExe pkgs.plantuml;
           DOT = "${pkgs.graphviz}/bin/dot";
           TYPST = lib.getExe pkgs.typst;
+          SKETCH = ../../scripts/claude/sketch.typ;
           PLANTUML_SECURITY_PROFILE = "SANDBOX";
           JAVA_TOOL_OPTIONS = "-Djava.awt.headless=true -Xmx512m";
           HOME = "/tmp";

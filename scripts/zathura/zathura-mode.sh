@@ -10,13 +10,14 @@ next)
   case "$current" in
   light) mode=dark ;;
   dark) mode=theme ;;
+  theme) mode=glass ;;
   *) mode=light ;;
   esac
   ;;
-light | dark | theme) mode=$1 ;;
+light | dark | theme | glass) mode=$1 ;;
 reload) mode="" ;;
 *)
-  echo "usage: system-manager zathura [next|light|dark|theme|reload]" >&2
+  echo "usage: system-manager zathura [next|light|dark|theme|glass|reload]" >&2
   exit 2
   ;;
 esac

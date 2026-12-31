@@ -221,15 +221,18 @@ Item {
 
             capsLock: BareState.capsLock
             onTyped: BareState.checkCaps()
-            onStatusChanged: if (status) ribbons.pop()
+            onStatusChanged: if (status) wave.reject()
 
             decor: Portal {
-                id: ribbons
+                id: wave
                 anchors.fill: parent
                 running: root.shown > 0
                 ink: Theme.alpha(Theme.accent, 0.5)
                 paper: "transparent"
-                heat: face.busy ? 1 : 0
+                lead: face.margin
+                soft: 200
+                length: face.length
+                busy: face.busy
             }
             onSubmitted: password => root.submit(password)
             onMediaRequested: action => {
@@ -253,6 +256,28 @@ Item {
             height: 1
             color: Theme.border
             visible: root.shown > 0 && root.shown < 1
+        }
+    }
+
+    Rectangle {
+        id: veil
+        readonly property bool ready: (paper.status === Image.Ready || paper.status === Image.Error || !Lock.wallpaper) && (UPower.displayDevice?.ready ?? false)
+        property bool lifted: Lock.copy
+        anchors.fill: parent
+        color: "black"
+        opacity: veil.lifted ? 0 : 1
+        visible: opacity > 0
+        onReadyChanged: if (ready) veil.lifted = true
+        Component.onCompleted: if (ready) veil.lifted = true
+
+        Behavior on opacity {
+            NumberAnimation { duration: 400; easing.type: Easing.OutCubic }
+        }
+
+        Timer {
+            interval: 800
+            running: !veil.lifted
+            onTriggered: veil.lifted = true
         }
     }
 }

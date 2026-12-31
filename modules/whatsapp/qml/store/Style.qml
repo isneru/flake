@@ -36,7 +36,7 @@ Singleton {
     readonly property color clear: Theme.alpha(Theme.bgAlt, 0)
     readonly property int inset: 8
 
-    readonly property var tints: [Theme.accent, Theme.info, Theme.success, Theme.warning]
+    readonly property var tints: [Theme.accent, Theme.named, Theme.number, Theme.kind, Theme.warning]
 
     function tint(name: string): color {
         let h = 0;

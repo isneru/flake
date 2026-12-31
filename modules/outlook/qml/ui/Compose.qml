@@ -71,7 +71,7 @@ Rectangle {
 
             Text {
                 Layout.fillWidth: true
-                text: !root.d.reply ? "New message" : root.d.reply.mode === "forward" ? "Forward" : "Reply"
+                text: root.d.draft ? "Draft" : !root.d.reply ? "New message" : root.d.reply.mode === "forward" ? "Forward" : "Reply"
                 font.family: Style.family
                 font.pixelSize: Style.title
                 font.weight: Font.DemiBold
@@ -185,7 +185,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "paperclip"
                             size: 14
-                            color: Theme.accent
+                            color: Theme.kind
                         }
 
                         Text {

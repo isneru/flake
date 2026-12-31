@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import "root:/singletons"
 import "root:/components"
 import "root:/store"
@@ -9,10 +10,10 @@ Item {
 
     readonly property var course: Moodle.course
     readonly property var detail: Moodle.detail
-    readonly property var sections: root.detail && root.detail.sections ? root.detail.sections : []
-    readonly property var grades: root.detail && root.detail.grades ? root.detail.grades : []
-    readonly property var posts: root.detail && root.detail.announcements ? root.detail.announcements : []
-    readonly property var assessments: root.detail && root.detail.assessments ? root.detail.assessments : []
+    readonly property var sections: Moodle.detailReady ? root.detail.sections.map((s, i) => Object.assign({ key: `${i} ${s.name}` }, s)) : []
+    readonly property var grades: Moodle.detailReady ? root.detail.grades : []
+    readonly property var posts: Moodle.detailReady ? root.detail.announcements : []
+    readonly property var assessments: Moodle.detailReady ? root.detail.assessments : []
     readonly property bool excluded: root.course && root.course.hidden ? true : false
     readonly property Flickable list: Moodle.tab === "content" ? contentList : Moodle.tab === "work" ? workList : Moodle.tab === "grades" ? gradeList : Moodle.tab === "notes" ? noteList : newsList
 
@@ -55,7 +56,7 @@ Item {
                         font.family: Style.monoFamily
                         font.pixelSize: Style.small
                         font.letterSpacing: 0.6
-                        color: Theme.accent
+                        color: Theme.named
                     }
 
                     Text {
@@ -155,11 +156,16 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
+            Skeleton {
+                width: parent.width
+                loading: Moodle.courseId !== 0 && !Moodle.detailReady && !Moodle.detailFailed && !root.excluded && Moodle.tab !== "notes"
+            }
+
             Empty {
                 anchors.centerIn: parent
-                visible: !Moodle.detailReady && !root.excluded && Moodle.tab !== "notes"
-                glyph: "hourglass"
-                title: "Fetching this course"
+                visible: Moodle.detailFailed && !root.excluded && Moodle.tab !== "notes"
+                glyph: "cloud-off"
+                title: "Couldn't fetch this course"
             }
 
             Empty {
@@ -176,7 +182,10 @@ Item {
                 visible: Moodle.detailReady && Moodle.tab === "content"
                 clip: true
                 spacing: 18
-                model: root.sections
+                model: ScriptModel {
+                    values: root.sections
+                    objectProp: "key"
+                }
                 boundsBehavior: Flickable.StopAtBounds
 
                 delegate: ColumnLayout {
@@ -198,7 +207,10 @@ Item {
                     }
 
                     Repeater {
-                        model: section.modelData.modules
+                        model: ScriptModel {
+                            values: section.modelData.modules
+                            objectProp: "cmid"
+                        }
 
                         delegate: ModuleRow {
                             required property var modelData
@@ -296,7 +308,7 @@ Item {
                                 elide: Text.ElideRight
                                 font.family: Style.family
                                 font.pixelSize: Style.small
-                                color: Style.faint
+                                color: Theme.time
                             }
                         }
 
@@ -374,7 +386,7 @@ Item {
                                 text: grade.modelData.weight
                                 font.family: Style.family
                                 font.pixelSize: Style.small
-                                color: Style.faint
+                                color: Theme.number
                             }
 
                             Row {
@@ -400,7 +412,7 @@ Item {
                                 font.family: Style.monoFamily
                                 font.pixelSize: Style.body
                                 font.weight: Font.DemiBold
-                                color: grade.marked ? Style.text : Style.faint
+                                color: grade.marked ? Theme.number : Style.faint
                             }
                         }
 
@@ -423,7 +435,10 @@ Item {
                 visible: Moodle.detailReady && Moodle.tab === "news"
                 clip: true
                 spacing: 8
-                model: root.posts
+                model: ScriptModel {
+                    values: root.posts
+                    objectProp: "id"
+                }
                 boundsBehavior: Flickable.StopAtBounds
 
                 delegate: Rectangle {
@@ -479,14 +494,14 @@ Item {
                                 text: post.modelData.author
                                 font.family: Style.family
                                 font.pixelSize: Style.small
-                                color: Style.faint
+                                color: Theme.named
                             }
 
                             Text {
                                 text: Moodle.stamp(post.modelData.time)
                                 font.family: Style.family
                                 font.pixelSize: Style.tiny
-                                color: Style.faint
+                                color: Theme.time
                             }
                         }
 
@@ -505,7 +520,7 @@ Item {
                         Rich {
                             Layout.fillWidth: true
                             visible: post.open
-                            text: post.modelData.html
+                            text: post.open ? post.modelData.html : ""
                         }
                     }
                 }
@@ -560,7 +575,7 @@ Item {
                         Icon {
                             text: "file-text"
                             size: 16
-                            color: Style.muted
+                            color: Theme.kind
                         }
 
                         Text {
@@ -576,7 +591,7 @@ Item {
                             text: note.modelData.day
                             font.family: Style.monoFamily
                             font.pixelSize: Style.tiny
-                            color: Style.faint
+                            color: Theme.time
                         }
                     }
                 }

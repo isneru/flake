@@ -41,11 +41,11 @@
         runtimeInputs = [
           # keep-sorted start
           paste
-          pkgs.hyprland
           quickshell
           # keep-sorted end
         ];
         runtimeEnv = {
+          __EGL_VENDOR_LIBRARY_FILENAMES = "/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json";
           NIXPKGS_QT6_QML_IMPORT_PATH = "${pkgs.qt6.qtmultimedia}/lib/qt-6/qml";
           QT_PLUGIN_PATH = "${pkgs.qt6.qtimageformats}/lib/qt-6/plugins:${pkgs.qt6.qtmultimedia}/lib/qt-6/plugins";
         };

@@ -109,7 +109,7 @@ Item {
                             Layout.topMargin: 11
                             text: hit.modelData.path ? Moodle.fileIcon(hit.modelData.mime, hit.modelData.name) : Moodle.modIcon(hit.modelData.modname)
                             size: 17
-                            color: Style.muted
+                            color: Theme.kind
                         }
 
                         ColumnLayout {
@@ -133,7 +133,7 @@ Item {
 
                                 Chip {
                                     text: hit.modelData.course
-                                    tint: Theme.accent
+                                    tint: Theme.named
                                 }
                             }
 

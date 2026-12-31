@@ -1,0 +1,299 @@
+diff --git a/src/ipc/mod.rs b/src/ipc/mod.rs
+index 844a6ad..b7c4e6c 100644
+--- a/src/ipc/mod.rs
++++ b/src/ipc/mod.rs
+@@ -693,7 +693,7 @@ fn cmd_focus(arg: Option<WindowSelector>, state: &mut DriftWm) -> Reply {
+             };
+             let info = suspended_focused_info(state, id);
+             if let Some(s) = state.find_suspended(id) {
+-                state.reveal_element(&StageWindow::Suspended(s), RevealPan::Park(NavZoom::Keep));
++                state.reveal_element(&StageWindow::Suspended(s), RevealPan::Center(NavZoom::Keep));
+             }
+             return Ok(Response::Focused(info));
+         }
+@@ -717,7 +717,7 @@ fn cmd_focus(arg: Option<WindowSelector>, state: &mut DriftWm) -> Reply {
+     }
+     let info = focused_window_info(state, &window);
+     let zoom = NavZoom::from_reset(state.config.zoom_reset_on_activation);
+-    state.reveal_element(&StageWindow::Client(window), RevealPan::Park(zoom));
++    state.reveal_element(&StageWindow::Client(window), RevealPan::Center(zoom));
+     Ok(Response::Focused(Some(info)))
+ }
+ 
+diff --git a/src/state/navigation.rs b/src/state/navigation.rs
+index 764c059..271a4c3 100644
+--- a/src/state/navigation.rs
++++ b/src/state/navigation.rs
+@@ -103,6 +103,9 @@ impl NavZoom {
+ pub enum RevealPan {
+     /// Park it on the `focus_placement` point, as a jump does.
+     Park(NavZoom),
++    /// As `Park`, and a target already on screen is centered too, at the
++    /// current zoom.
++    Center(NavZoom),
+     /// The least pan that shows it whole, at the current zoom — a directional
+     /// walk, where parking each step would throw the view around.
+     Minimal,
+@@ -150,6 +153,10 @@ impl DriftWm {
+         // it land, zoom included.
+         let (camera, zoom) = self.landing_view();
+         if self.window_fully_in_view_at(element, camera, zoom) {
++            if matches!(pan, RevealPan::Center(_)) {
++                self.navigate_to_element(element, NavZoom::Keep);
++                return;
++            }
+             let serial = smithay::utils::SERIAL_COUNTER.next_serial();
+             self.raise_and_focus_element(element, serial);
+             // As in `navigate_to_window_on`.
+@@ -157,7 +164,9 @@ impl DriftWm {
+             return;
+         }
+         match pan {
+-            RevealPan::Park(nav_zoom) => self.navigate_to_element(element, nav_zoom),
++            RevealPan::Park(nav_zoom) | RevealPan::Center(nav_zoom) => {
++                self.navigate_to_element(element, nav_zoom)
++            }
+             RevealPan::Minimal => {
+                 if let Some(frame) = self.reveal_frame(element) {
+                     self.pan_minimally_to_element(element, &frame, camera, zoom, MinimalPan::Whole);
+@@ -678,9 +687,9 @@ impl DriftWm {
+     }
+ 
+     /// Reveal and focus `window` on the output it already lives on, without
+-    /// dragging a different monitor's camera to it: fully visible on its home
+-    /// output → just focus; any clipping → pan that output into view. A window
+-    /// off every screen falls back to the active output.
++    /// dragging a different monitor's camera to it: that output centers it, at
++    /// the current zoom if it was visible there. A window off every screen
++    /// falls back to the active output.
+     pub fn activate_window_output_local(&mut self, window: &Window) {
+         // An activation aimed at a window still hidden for a deferred adopt is a
+         // no-op, not an early reveal: the window is mid-relaunch under the
+@@ -703,18 +712,12 @@ impl DriftWm {
+         {
+             self.exit_fullscreen_on(&home);
+         }
+-        if self.window_visible_at_least_on(window, &home, ACTIVATION_VISIBLE_THRESHOLD) {
+-            let serial = smithay::utils::SERIAL_COUNTER.next_serial();
+-            self.raise_and_focus(window, serial);
+-            // As in `navigate_to_window_on`.
+-            self.hover_follows_camera = false;
++        let zoom = if self.window_visible_at_least_on(window, &home, ACTIVATION_VISIBLE_THRESHOLD) {
++            NavZoom::Keep
+         } else {
+-            self.navigate_to_window_on(
+-                window,
+-                &home,
+-                NavZoom::from_reset(self.config.zoom_reset_on_activation),
+-            );
+-        }
++            NavZoom::from_reset(self.config.zoom_reset_on_activation)
++        };
++        self.navigate_to_window_on(window, &home, zoom);
+     }
+ 
+     /// True when `window` already holds keyboard focus and is at least partly on
+@@ -1100,7 +1103,10 @@ impl DriftWm {
+         // Mark the focus change this navigate causes as cycle-initiated so
+         // `focus_changed` freezes the history instead of committing.
+         self.cycle_navigating = true;
+-        self.reveal_element(&StageWindow::Client(window), RevealPan::Park(NavZoom::Keep));
++        self.reveal_element(
++            &StageWindow::Client(window),
++            RevealPan::Center(NavZoom::Keep),
++        );
+         self.cycle_navigating = false;
+         true
+     }
+diff --git a/src/tests/center_focus.rs b/src/tests/center_focus.rs
+new file mode 100644
+index 0000000..a123f49
+--- /dev/null
++++ b/src/tests/center_focus.rs
+@@ -0,0 +1,91 @@
++//! Going to a window centers it, also when it was already on screen, and
++//! leaves the zoom of a window in view alone.
++
++use smithay::utils::Point;
++
++use driftwm::config::{Action, Direction};
++
++use crate::ipc::dispatch;
++use crate::ipc::protocol::{Request, WindowSelector};
++use crate::state::StageWindow;
++
++use super::{
++    Fixture, keyboard_focus, map_window, park_view, server_surface, settle, window_by_app_id,
++};
++
++/// Runs `go` with "a" and "b" both in view at `zoom` and "b" focused, and
++/// expects it to end on "a", centered.
++fn centers_a(zoom: f64, go: impl Fn(&mut Fixture)) {
++    let mut f = Fixture::new();
++    f.add_output(1, (1920, 1080));
++    let id = f.add_client();
++    map_window(&mut f, id, "a", (400, 300));
++    map_window(&mut f, id, "b", (400, 300));
++    let window = window_by_app_id(&mut f, "a").unwrap();
++    let b = window_by_app_id(&mut f, "b").unwrap();
++    let element = StageWindow::Client(window.clone());
++    f.state().map_window(element.clone(), (200, 200), false);
++    f.state()
++        .map_window(StageWindow::Client(b), (608, 200), false);
++    park_view(&mut f, Point::from((0.0, 0.0)), zoom);
++    assert!(f.state().window_fully_in_viewport(&element));
++
++    go(&mut f);
++    settle(&mut f);
++
++    let output = f.state().active_output().unwrap();
++    let middle = f.state().usable_center_screen_on(&output);
++    let camera = f.state().camera();
++    assert!((f.state().zoom() - zoom).abs() < 1e-6, "the zoom stays");
++    let x = (400.0 - camera.x) * zoom;
++    let y = (350.0 - camera.y) * zoom;
++    assert!(
++        (x - middle.x).abs() < 1.0 && (y - middle.y).abs() < 1.0,
++        "({x}, {y}) is not {middle:?}"
++    );
++    let surface = server_surface(&window);
++    assert_eq!(keyboard_focus(&mut f), Some(surface));
++}
++
++#[test]
++fn a_direction_key_centers_a_window_in_view() {
++    for zoom in [1.0, 0.8] {
++        centers_a(zoom, |f| {
++            f.state()
++                .execute_action(&Action::CenterNearest(Direction::Left))
++        });
++    }
++}
++
++#[test]
++fn alt_tab_centers_a_window_in_view() {
++    for zoom in [1.0, 0.8] {
++        centers_a(zoom, |f| {
++            f.state()
++                .execute_action(&Action::CycleWindows { backward: false })
++        });
++    }
++}
++
++#[test]
++fn a_focus_request_centers_a_window_in_view() {
++    for zoom in [1.0, 0.8] {
++        centers_a(zoom, |f| {
++            dispatch(
++                Request::Focus(Some(WindowSelector::AppId("a".into()))),
++                f.state(),
++            )
++            .unwrap();
++        });
++    }
++}
++
++#[test]
++fn an_activation_centers_a_window_in_view() {
++    for zoom in [1.0, 0.8] {
++        centers_a(zoom, |f| {
++            let window = window_by_app_id(f, "a").unwrap();
++            f.state().activate_window_output_local(&window);
++        });
++    }
++}
+diff --git a/src/tests/cycle_windows.rs b/src/tests/cycle_windows.rs
+index 160020b..9009bd3 100644
+--- a/src/tests/cycle_windows.rs
++++ b/src/tests/cycle_windows.rs
+@@ -189,11 +189,11 @@ fn mapping_a_window_during_cycle_commits_the_selection() {
+     );
+ }
+ 
+-/// A step onto a window already fully on screen moves focus without moving
+-/// the view, and that focus change runs inside the cycle-navigating mark, so
+-/// a held session survives it; the modifier release still commits.
++/// A step onto a window already fully on screen centers it, and that focus
++/// change runs inside the cycle-navigating mark, so a held session survives
++/// it; the modifier release still commits.
+ #[test]
+-fn a_fully_visible_step_holds_the_camera_and_the_session() {
++fn a_fully_visible_step_centers_and_holds_the_session() {
+     let mut f = Fixture::new();
+     f.add_output(1, (1920, 1080));
+     f.skip_baseline_check();
+@@ -204,16 +204,14 @@ fn a_fully_visible_step_holds_the_camera_and_the_session() {
+         f.state().window_fully_in_viewport(&win_b),
+         "precondition: b is fully on screen"
+     );
+-    let camera = f.state().camera();
+ 
+     held_cycle_step(&mut f);
+ 
+     assert_eq!(f.state().focused_window(), Some(win_b.clone()));
+-    assert_eq!(f.state().camera_target(), None, "no pan was armed");
+-    assert_eq!(f.state().camera(), camera, "and the camera stayed put");
++    assert!(f.state().camera_target().is_some(), "the step armed a pan");
+     assert!(
+         f.state().stage.cycle_state().is_some(),
+-        "the focus-only step kept the held session open"
++        "the step kept the held session open"
+     );
+ 
+     f.state().end_cycle();
+diff --git a/src/tests/hover_focus.rs b/src/tests/hover_focus.rs
+index e502b51..b1a40fd 100644
+--- a/src/tests/hover_focus.rs
++++ b/src/tests/hover_focus.rs
+@@ -1666,26 +1666,6 @@ fn a_pan_after_a_zoom_a_focus_nearest_step_rode_hands_the_keyboard_to_the_cursor
+     assert!(is_activated(&decoy) && !is_activated(&b));
+ }
+ 
+-/// An activation of a window already in full view focuses it without a pan,
+-/// and must hold that focus through the zoom.
+-#[test]
+-fn a_visible_activation_keeps_the_keyboard_through_a_zoom() {
+-    let mut f = Fixture::with_config(config(ZOOM_OUT_CONFIG));
+-    f.add_output(1, (1920, 1080));
+-    let id = f.add_client();
+-
+-    let (b, decoy) = zoom_out_past_a_decoy(&mut f, id);
+-
+-    f.state().activate_window_output_local(&b);
+-    assert_eq!(f.state().focused_window(), Some(b.clone()));
+-    land_the_zoom_on(&mut f, id, &decoy);
+-    f.state().refresh_pointer_focus();
+-    f.double_roundtrip(id);
+-
+-    assert_eq!(keyboard_focus(&mut f), Some(server_surface(&b)));
+-    assert!(is_activated(&b) && !is_activated(&decoy));
+-}
+-
+ /// Close a focused `c` placed at `c_pos` while the zoom is under way;
+ /// close-follow lands on `b` without a pan of its own.
+ fn close_during_a_zoom_out(f: &mut Fixture, id: ClientId, c_pos: (i32, i32)) -> (Window, Window) {
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+index 401e115..88dc531 100644
+--- a/src/tests/mod.rs
++++ b/src/tests/mod.rs
+@@ -12,6 +12,7 @@
+ 
+ mod back_pan;
+ mod capture_client;
++mod center_focus;
+ mod client;
+ mod fixture;
+ mod foreign_toplevel_client;
+diff --git a/src/tests/output_for_window.rs b/src/tests/output_for_window.rs
+index 262ce17..3078463 100644
+--- a/src/tests/output_for_window.rs
++++ b/src/tests/output_for_window.rs
+@@ -155,7 +155,7 @@ fn activation_pans_the_pointer_displays_camera() {
+ 
+ #[test]
+ fn activation_leaves_the_second_display_alone_when_the_pointer_is_on_the_first() {
+-    assert_eq!(activated_pans(false), (false, false));
++    assert_eq!(activated_pans(false), (true, false));
+ }
+ 
+ #[test]

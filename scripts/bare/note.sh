@@ -65,7 +65,7 @@ if [ -z "$topic" ]; then
   exit 0
 fi
 for f in "$root/$topic/index.md" "$root/$topic.md"; do
-  [ -f "$f" ] && exec kitty --directory "$home" -e nvim + "$f"
+  [ -f "$f" ] && exec emacs "+$(wc -l <"$f")" "$f"
 done
 name=$(slug "$topic")
 [ -n "$name" ] || exit 0
@@ -81,4 +81,4 @@ if [ ! -e "$file" ]; then
   fi
 fi
 
-exec kitty --directory "$home" -e nvim + "$file"
+exec emacs "+$(wc -l <"$file")" "$file"

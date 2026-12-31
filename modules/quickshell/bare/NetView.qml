@@ -61,12 +61,12 @@ Column {
 
             Label {
                 text: Net.iface || "no connection"
-                color: Theme.fgMuted
+                color: Net.iface ? Theme.named : Theme.fgMuted
             }
             Label {
                 text: Net.fmtRate(Net.rxRate)
                 font.pixelSize: Math.round(Mode.barFont * 2.2)
-                color: Theme.info
+                color: Theme.named
             }
             Label {
                 text: "down, " + Net.fmtRate(Net.txRate) + " up"
@@ -83,11 +83,11 @@ Column {
                 spacing: 14
                 Label {
                     text: "download"
-                    color: Theme.info
+                    color: Theme.named
                 }
                 Label {
                     text: "upload"
-                    color: Theme.fgDim
+                    color: Theme.number
                 }
             }
 
@@ -100,8 +100,8 @@ Column {
                 field: "rx"
                 lineField: "tx"
                 peak: root.peak
-                tint: Theme.info
-                lineTint: Theme.fgDim
+                tint: Theme.named
+                lineTint: Theme.number
             }
 
             Repeater {
@@ -141,20 +141,20 @@ Column {
             title: "ping"
             value: Net.pinging ? "running" : Net.pingMs >= 0 ? Net.pingMs + " ms" : "not run"
             sub: !Net.pinging && Net.pingLoss >= 0 ? Net.pingLoss + "% packet loss" : ""
-            tint: Net.pinging || Net.pingMs < 0 ? Theme.fgMuted : Net.pingLoss > 0 || Net.pingMs > 150 ? Theme.warning : Theme.fg
+            tint: Net.pinging || Net.pingMs < 0 ? Theme.fgMuted : Net.pingLoss > 0 || Net.pingMs > 150 ? Theme.warning : Theme.success
         }
         Result {
             title: "speed test"
             value: Net.testing ? "running" : Net.downMbps > 0 ? Net.downMbps.toFixed(1) + " Mb/s" : "not run"
             sub: !Net.testing && Net.downMbps > 0 ? "download" : ""
-            tint: Net.testing || Net.downMbps <= 0 ? Theme.fgMuted : Theme.fg
+            tint: Net.testing || Net.downMbps <= 0 ? Theme.fgMuted : Theme.number
         }
         Result {
             title: "dns"
             readonly property var preset: Net.dnsPresets.find(p => p.servers !== "" && p.servers === Net.dns) ?? null
             value: Net.dnsBusy ? "switching" : preset ? preset.label.toLowerCase() : Net.dns ? "automatic" : "unknown"
             sub: Net.dnsBusy ? "to " + Net.dnsBusy.toLowerCase() : (Net.dns ?? "").split(",").join(", ")
-            tint: Net.dnsBusy ? Theme.fgMuted : Theme.fg
+            tint: Net.dnsBusy ? Theme.fgMuted : Theme.named
         }
     }
 }

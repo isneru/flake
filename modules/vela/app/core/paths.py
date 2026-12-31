@@ -27,6 +27,7 @@ SCRIPTLETS = {
 THEME = DATA_HOME / "theme-engine" / "bare-colors.json"
 SHELL_STATE = STATE_HOME / "quickshell"
 LOOK = SHELL_STATE / "look"
+AGENDA = SHELL_STATE / "agenda.json"
 STATUS = SHELL_STATE / "vela.json"
 DOWNLOADS = SHELL_STATE / "vela-downloads.json"
 

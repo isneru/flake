@@ -71,7 +71,7 @@ Singleton {
 
     Process {
         running: true
-        command: ["sh", "-c", "hyprctl version -j | sed -n 's/.*\"version\": *\"\\([^\"]*\\)\".*/\\1/p'"]
+        command: Wm.canvas ? ["sh", "-c", "driftwm --version | cut -d' ' -f2"] : ["sh", "-c", "hyprctl version -j | sed -n 's/.*\"version\": *\"\\([^\"]*\\)\".*/\\1/p'"]
         stdout: StdioCollector {
             onStreamFinished: root.hyprland = text.trim()
         }

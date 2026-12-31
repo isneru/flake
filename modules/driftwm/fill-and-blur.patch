@@ -1,0 +1,472 @@
+diff --git a/src/config/parse_helpers.rs b/src/config/parse_helpers.rs
+index 5a94434..5073815 100644
+--- a/src/config/parse_helpers.rs
++++ b/src/config/parse_helpers.rs
+@@ -599,6 +599,7 @@ pub(super) fn parse_window_rule(
+         size,
+         fullscreen: r.fullscreen,
+         focus_on_open: r.focus_on_open,
++        fill: r.fill,
+         widget,
+         pinned_to_screen: r.pinned_to_screen,
+         suspend_on_close: r.suspend_on_close,
+diff --git a/src/config/toml.rs b/src/config/toml.rs
+index fcf502f..5c20c13 100644
+--- a/src/config/toml.rs
++++ b/src/config/toml.rs
+@@ -388,6 +388,8 @@ pub(super) struct WindowRuleFile {
+     /// `false` — don't focus or navigate the camera to this window when it
+     /// first maps. Omit to keep the default focus-on-map behavior.
+     pub focus_on_open: Option<bool>,
++    /// Open filling the usable area, `[snap] outer_gap` from its edges.
++    pub fill: Option<bool>,
+     pub widget: Option<WidgetFile>,
+     /// Pin the window to one output's screen space: it ignores pan/zoom and
+     /// renders above normal windows. `position` is then output-relative
+diff --git a/src/config/types.rs b/src/config/types.rs
+index 7f9372a..923d9d2 100644
+--- a/src/config/types.rs
++++ b/src/config/types.rs
+@@ -994,6 +994,9 @@ pub struct WindowRule {
+     /// `Some(false)` maps the window without focusing it or moving the camera
+     /// to it. `None` keeps the default focus-on-map behavior.
+     pub focus_on_open: Option<bool>,
++    /// `Some(true)` opens it filling the usable area. A `size`, a parent or a
++    /// fixed size wins.
++    pub fill: Option<bool>,
+     /// `Some` makes the window a widget: excluded from navigation/alt-tab,
+     /// always stacked below normal windows, and repositioned by
+     /// `driftwm msg move` whatever its kind. The kind says whether it also
+@@ -1070,6 +1073,9 @@ impl WindowRule {
+ pub struct AppliedWindowRule {
+     pub fullscreen: Option<bool>,
+     pub focus_on_open: Option<bool>,
++    /// `Some(true)` opens it filling the usable area. A `size`, a parent or a
++    /// fixed size wins.
++    pub fill: Option<bool>,
+     pub widget: Option<WidgetKind>,
+     pub pinned_to_screen: bool,
+     pub suspend_on_close: Option<bool>,
+@@ -1130,6 +1136,9 @@ impl AppliedWindowRule {
+         if let Some(f) = rule.focus_on_open {
+             self.focus_on_open = Some(f);
+         }
++        if let Some(f) = rule.fill {
++            self.fill = Some(f);
++        }
+         if rule.blur {
+             self.blur = true;
+         }
+@@ -1188,6 +1197,7 @@ impl From<&WindowRule> for AppliedWindowRule {
+     fn from(rule: &WindowRule) -> Self {
+         Self {
+             focus_on_open: rule.focus_on_open,
++            fill: rule.fill,
+             widget: rule.widget,
+             pinned_to_screen: rule.pinned_to_screen,
+             suspend_on_close: rule.suspend_on_close,
+diff --git a/src/render/blur.rs b/src/render/blur.rs
+index 355b156..6ba4b13 100644
+--- a/src/render/blur.rs
++++ b/src/render/blur.rs
+@@ -288,6 +288,11 @@ pub struct BlurCache {
+     /// repainting at frame rate never pays a surface render per frame past
+     /// its warm-up.
+     pub mask_warmup_commits: u8,
++    /// Live extent `texture` was last rebuilt at. A window waiting for its turn
++    /// (see [`next_turn`]) is drawn from it, stretched when a zoom moved on.
++    pub built: Size<i32, Physical>,
++    /// Turn it last took, for the longest-waiting window to go first.
++    pub turn: u64,
+ }
+ 
+ impl BlurCache {
+@@ -320,6 +325,8 @@ impl BlurCache {
+             force_dirty_frames: 2,
+             mask_commits: Vec::new(),
+             mask_warmup_commits: MASK_WARMUP_COMMITS,
++            built: Size::default(),
++            turn: 0,
+         })
+     }
+ 
+@@ -365,6 +372,13 @@ impl BlurCache {
+         }
+     }
+ 
++    fn fit(&mut self, renderer: &mut GlesRenderer, live: Size<i32, Physical>, wrap: i32) {
++        let alloc = quantized_alloc(live, self.alloc);
++        if self.alloc != alloc {
++            self.resize(renderer, alloc, wrap);
++        }
++    }
++
+     pub fn resize(&mut self, renderer: &mut GlesRenderer, alloc: Size<i32, Physical>, wrap: i32) {
+         use smithay::backend::renderer::Offscreen;
+         let buf_size = alloc.to_logical(1).to_buffer(1, Transform::Normal);
+@@ -512,6 +526,8 @@ struct SharedPayoff {
+     /// that.
+     background_empty: bool,
+     was_paying: bool,
++    /// The render outlives a pan, so one slicer is enough to earn it.
++    fixed_background: bool,
+ }
+ 
+ /// Whether the shared backdrop earns its full-output render this frame.
+@@ -524,6 +540,9 @@ struct SharedPayoff {
+ /// covers; coverage on top is what keeps two small widgets from claiming a
+ /// full-output pass between them.
+ fn shared_backdrop_pays(input: &SharedPayoff) -> bool {
++    if input.fixed_background {
++        return input.slicers > 0 && !input.background_empty;
++    }
+     if input.slicers < 2 || input.background_empty {
+         return false;
+     }
+@@ -535,6 +554,11 @@ fn shared_backdrop_pays(input: &SharedPayoff) -> bool {
+     input.coverage >= threshold
+ }
+ 
++/// The window that has waited longest for its own backdrop, of `(request, turn)`.
++fn next_turn(waiting: &[(usize, u64)]) -> Option<usize> {
++    waiting.iter().min_by_key(|w| w.1).map(|w| w.0)
++}
++
+ /// What the shared backdrop's refresh decision is made from.
+ struct SharedRefreshInputs {
+     /// Time since the last refresh; `None` when the backdrop has never been
+@@ -872,6 +896,7 @@ pub(crate) fn compile_blur_shaders(
+     let uniforms = &[
+         UniformName::new("u_halfpixel", UniformType::_2f),
+         UniformName::new("u_offset", UniformType::_1f),
++        UniformName::new("u_max", UniformType::_2f),
+     ];
+     match (
+         renderer.compile_custom_texture_shader(BLUR_DOWN_SRC, uniforms),
+@@ -967,6 +992,11 @@ fn blur_pass(
+         [0.5 / src_w as f32, 0.5 / src_h as f32]
+     };
+     let pass_offset = offset / (1 << src_shift) as f32;
++    // Past this mip the texture still holds an earlier, larger one.
++    let max = [
++        (src_w as f32 - 0.5) / alloc.w as f32,
++        (src_h as f32 - 0.5) / alloc.h as f32,
++    ];
+ 
+     let dst_phys: Size<i32, Physical> = (dst_w, dst_h).into();
+     let src_buf: Rectangle<f64, smithay::utils::Buffer> =
+@@ -989,6 +1019,7 @@ fn blur_pass(
+             &[
+                 Uniform::new("u_halfpixel", half_pixel),
+                 Uniform::new("u_offset", pass_offset),
++                Uniform::new("u_max", max),
+             ],
+         )?;
+         let _ = frame.finish()?;
+@@ -1136,6 +1167,7 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+     normal_prefix: usize,
+     widget_prefix: usize,
+     background_start: usize,
++    fixed_background: bool,
+ ) where
+     OutputRenderElements<R>: RenderElement<R>,
+ {
+@@ -1191,6 +1223,17 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+         zoom_velocity,
+         canvas_rect: super::background::background_canvas_rect(state),
+     };
++    let shared_view = if fixed_background {
++        ViewStamp {
++            camera: Point::default(),
++            zoom: 1.0,
++            camera_velocity: Point::default(),
++            zoom_velocity: 0.0,
++            canvas_rect: [0.0; 4],
++        }
++    } else {
++        view
++    };
+ 
+     // Where each request's own elements sit in `all_elements`, before any
+     // splice. The range end is where "below this window" begins.
+@@ -1233,12 +1276,20 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+             backdrop_fingerprint(
+                 all_elements[backdrop_starts[i]..background_start]
+                     .iter()
++                    .filter(|e| {
++                        !fixed_background
++                            || !matches!(
++                                e,
++                                OutputRenderElements::Chrome(_)
++                                    | OutputRenderElements::AnimatedChrome(_)
++                            )
++                    })
+                     .map(|e| (e.id(), e.current_commit(), e.geometry(elem_scale))),
+                 all_elements[background_start..]
+                     .iter()
+                     .map(|e| (e.id(), e.current_commit())),
+                 req.screen_rect,
+-                pad,
++                if fixed_background { 0 } else { pad },
+                 req.region_rects.as_deref().map(|v| v.as_slice()),
+             )
+         })
+@@ -1286,7 +1337,7 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+         let background = background_signature(background_slice);
+         let due = shared_refresh_due(&SharedRefreshInputs {
+             since_refresh: shared.refreshed_at.map(|at| at.elapsed()),
+-            view_changed: shared.view != view,
++            view_changed: shared.view != shared_view,
+             bg_structure_changed: background_structure_changed(&shared.background, &background),
+             bg_content_changed: shared.background != background,
+             animate_blur_fps: state.config.effects.animate_blur_fps,
+@@ -1297,7 +1348,7 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+         // over an animated background.
+         if due {
+             shared.refreshed_at = Some(std::time::Instant::now());
+-            shared.view = view;
++            shared.view = shared_view;
+             shared.background = background;
+             shared.stale = true;
+             backdrop_beat = true;
+@@ -1315,6 +1366,7 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+             },
+             background_empty: background_slice.is_empty(),
+             was_paying: shared.unpaid_frames == 0,
++            fixed_background,
+         });
+         if pays {
+             shared.unpaid_frames = 0;
+@@ -1404,6 +1456,7 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+         state.render.shared_blur.insert(output_name.clone(), shared);
+     }
+ 
++    let mut waiting: Vec<(usize, u64)> = Vec::new();
+     let mut needs_recompute: Vec<bool> = Vec::with_capacity(blur_requests.len());
+     let mut mask_forced: Vec<bool> = Vec::with_capacity(blur_requests.len());
+     for (i, req) in blur_requests.iter().enumerate() {
+@@ -1435,10 +1488,6 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+             }
+         }
+         let cache = state.render.blur_cache.get_mut(&key).unwrap();
+-        let alloc = quantized_alloc(win_size, cache.alloc);
+-        if cache.alloc != alloc {
+-            cache.resize(renderer.as_gles_renderer(), alloc, wrap);
+-        }
+         // Reset by the per-window path below on the frames that take it.
+         cache.age_pads(PAD_KEEP_FRAMES);
+ 
+@@ -1482,9 +1531,45 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+         cache.last_geometry_generation = geom_gen;
+         cache.last_view = view;
+ 
++        if fixed_background
++            && fingerprints[i].occluded_by_lower
++            && !cache.zeroed
++            && !forced
++            && cache.built.w > 0
++            && req
++                .screen_rect
++                .overlaps(Rectangle::from_size(output_size))
++        {
++            if cache.dirty {
++                waiting.push((i, cache.turn));
++            }
++            needs_recompute.push(false);
++            continue;
++        }
++        cache.fit(renderer.as_gles_renderer(), win_size, wrap);
+         needs_recompute.push(cache.dirty);
+     }
+ 
++    // Windows over other windows each render their own backdrop. One a frame
++    // keeps the cost flat however many overlap, and the frost of the others
++    // trails by a few frames, which a blur this wide hides.
++    if let Some(i) = next_turn(&waiting) {
++        let key = (output_name.clone(), blur_requests[i].surface_id.clone());
++        let last = waiting.iter().map(|w| w.1).max().unwrap_or(0);
++        if let Some(cache) = state.render.blur_cache.get_mut(&key) {
++            cache.turn = last + 1;
++            cache.fit(
++                renderer.as_gles_renderer(),
++                blur_requests[i].screen_rect.size,
++                wrap,
++            );
++            needs_recompute[i] = true;
++        }
++        if waiting.len() > 1 {
++            state.redraws_needed.insert(output.clone());
++        }
++    }
++
+     let mask_shader = state.render.blur_mask_shader.clone();
+     let scratch_budget = SCRATCH_BUDGET_OUTPUTS * scratch_bytes(output_size);
+ 
+@@ -2024,6 +2109,7 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+         cache.damage_bag.add([Rectangle::from_size(buf)]);
+         cache.zeroed = false;
+         cache.dirty = false;
++        cache.built = win_size;
+     }
+ 
+     // Splice in the blur element for every window, rebuilt or cached.
+@@ -2070,7 +2156,7 @@ pub(crate) fn process_blur_requests<R: DriftRenderer>(
+             // 1/scale-squared and magnifies the frost on any HiDPI or zoomed
+             // output; giving it the allocation instead would shrink the frost
+             // and drag the dead remainder into view.
+-            Some(super::texel_src(win_size)),
++            Some(super::texel_src(cache.built)),
+             // Round, don't truncate: the destination has to invert back to the
+             // texture's own `win_size` extent, and truncating left it up to a
+             // pixel short at fractional scales, squeezing the frost at one edge.
+@@ -2633,7 +2719,33 @@ mod tests {
+             coverage,
+             background_empty: false,
+             was_paying: false,
++            fixed_background: false,
++        }
++    }
++
++    #[test]
++    fn overlapping_windows_all_get_their_turn() {
++        assert_eq!(next_turn(&[]), None);
++        let mut turns = [(0, 0), (1, 0), (2, 0)];
++        let mut order = Vec::new();
++        for _ in 0..6 {
++            let i = next_turn(&turns).unwrap();
++            order.push(i);
++            turns[i].1 = turns.iter().map(|w| w.1).max().unwrap() + 1;
+         }
++        assert_eq!(order, [0, 1, 2, 0, 1, 2]);
++    }
++
++    #[test]
++    fn one_window_over_a_fixed_background_pays() {
++        assert!(shared_backdrop_pays(&SharedPayoff {
++            fixed_background: true,
++            ..slicers(1, 0.2)
++        }));
++        assert!(!shared_backdrop_pays(&SharedPayoff {
++            fixed_background: true,
++            ..slicers(0, 0.0)
++        }));
+     }
+ 
+     #[test]
+diff --git a/src/render/mod.rs b/src/render/mod.rs
+index be9f013..0b1515a 100644
+--- a/src/render/mod.rs
++++ b/src/render/mod.rs
+@@ -1348,6 +1348,11 @@ where
+         + canvas_void_elements.len()
+         + bg_elements.len()
+         + background_layer_elements.len();
++    // Only layer surfaces behind the windows: a pan leaves the backdrop as it is.
++    let fixed_background = canvas_line_elements.is_empty()
++        && outline_elements.is_empty()
++        && canvas_void_elements.is_empty()
++        && bg_elements.is_empty();
+     all_elements.extend(cursor_elements);
+     all_elements.extend(overlay_elements);
+     all_elements.extend(top_elements);
+@@ -1382,6 +1387,7 @@ where
+             normal_prefix,
+             widget_prefix,
+             background_start,
++            fixed_background,
+         );
+     }
+ 
+diff --git a/src/shaders/blur_down.glsl b/src/shaders/blur_down.glsl
+index d626d71..8880243 100644
+--- a/src/shaders/blur_down.glsl
++++ b/src/shaders/blur_down.glsl
+@@ -4,15 +4,16 @@ varying vec2 v_coords;
+ uniform sampler2D tex;
+ uniform vec2 u_halfpixel;
+ uniform float u_offset;
++uniform vec2 u_max;
+ uniform float alpha;
+ #if defined(DEBUG_FLAGS)
+ uniform float tint;
+ #endif
+ void main() {
+-    vec4 sum = texture2D(tex, v_coords) * 4.0;
+-    sum += texture2D(tex, v_coords - u_halfpixel * u_offset);
+-    sum += texture2D(tex, v_coords + u_halfpixel * u_offset);
+-    sum += texture2D(tex, v_coords + vec2(u_halfpixel.x, -u_halfpixel.y) * u_offset);
+-    sum += texture2D(tex, v_coords - vec2(u_halfpixel.x, -u_halfpixel.y) * u_offset);
++    vec4 sum = texture2D(tex, min(v_coords, u_max)) * 4.0;
++    sum += texture2D(tex, min(v_coords - u_halfpixel * u_offset, u_max));
++    sum += texture2D(tex, min(v_coords + u_halfpixel * u_offset, u_max));
++    sum += texture2D(tex, min(v_coords + vec2(u_halfpixel.x, -u_halfpixel.y) * u_offset, u_max));
++    sum += texture2D(tex, min(v_coords - vec2(u_halfpixel.x, -u_halfpixel.y) * u_offset, u_max));
+     gl_FragColor = sum / 8.0;
+ }
+diff --git a/src/shaders/blur_up.glsl b/src/shaders/blur_up.glsl
+index e11e5ee..f397b0b 100644
+--- a/src/shaders/blur_up.glsl
++++ b/src/shaders/blur_up.glsl
+@@ -4,18 +4,19 @@ varying vec2 v_coords;
+ uniform sampler2D tex;
+ uniform vec2 u_halfpixel;
+ uniform float u_offset;
++uniform vec2 u_max;
+ uniform float alpha;
+ #if defined(DEBUG_FLAGS)
+ uniform float tint;
+ #endif
+ void main() {
+-    vec4 sum = texture2D(tex, v_coords + vec2(-u_halfpixel.x * 2.0, 0.0) * u_offset);
+-    sum += texture2D(tex, v_coords + vec2(-u_halfpixel.x, u_halfpixel.y) * u_offset) * 2.0;
+-    sum += texture2D(tex, v_coords + vec2(0.0, u_halfpixel.y * 2.0) * u_offset);
+-    sum += texture2D(tex, v_coords + vec2(u_halfpixel.x, u_halfpixel.y) * u_offset) * 2.0;
+-    sum += texture2D(tex, v_coords + vec2(u_halfpixel.x * 2.0, 0.0) * u_offset);
+-    sum += texture2D(tex, v_coords + vec2(u_halfpixel.x, -u_halfpixel.y) * u_offset) * 2.0;
+-    sum += texture2D(tex, v_coords + vec2(0.0, -u_halfpixel.y * 2.0) * u_offset);
+-    sum += texture2D(tex, v_coords + vec2(-u_halfpixel.x, -u_halfpixel.y) * u_offset) * 2.0;
++    vec4 sum = texture2D(tex, min(v_coords + vec2(-u_halfpixel.x * 2.0, 0.0) * u_offset, u_max));
++    sum += texture2D(tex, min(v_coords + vec2(-u_halfpixel.x, u_halfpixel.y) * u_offset, u_max)) * 2.0;
++    sum += texture2D(tex, min(v_coords + vec2(0.0, u_halfpixel.y * 2.0) * u_offset, u_max));
++    sum += texture2D(tex, min(v_coords + vec2(u_halfpixel.x, u_halfpixel.y) * u_offset, u_max)) * 2.0;
++    sum += texture2D(tex, min(v_coords + vec2(u_halfpixel.x * 2.0, 0.0) * u_offset, u_max));
++    sum += texture2D(tex, min(v_coords + vec2(u_halfpixel.x, -u_halfpixel.y) * u_offset, u_max)) * 2.0;
++    sum += texture2D(tex, min(v_coords + vec2(0.0, -u_halfpixel.y * 2.0) * u_offset, u_max));
++    sum += texture2D(tex, min(v_coords + vec2(-u_halfpixel.x, -u_halfpixel.y) * u_offset, u_max)) * 2.0;
+     gl_FragColor = sum / 12.0;
+ }
+diff --git a/src/state/map_pending.rs b/src/state/map_pending.rs
+index 71e6272..17a83c7 100644
+--- a/src/state/map_pending.rs
++++ b/src/state/map_pending.rs
+@@ -164,6 +164,18 @@ impl DriftWm {
+         let forced_size = applied
+             .as_ref()
+             .and_then(|a| a.size)
++            .or_else(|| {
++                let fill = applied.as_ref().is_some_and(|a| a.fill == Some(true))
++                    && !pending.fixed
++                    && !is_fullscreen
++                    && window.toplevel().is_some_and(|t| t.parent().is_none());
++                self.active_output().filter(|_| fill).map(|output| {
++                    self.pending_fit.remove(root);
++                    let usable = self.usable_area_on(&output).size;
++                    let gap = (2.0 * self.config.outer_gap_on(&output.name())) as i32;
++                    ((usable.w - gap).max(1), (usable.h - gap).max(1))
++                })
++            })
+             .filter(|_| !pending.size_forced);
+ 
+         // Capture preferred size once; later updated only by
+diff --git a/tests/window_rules_test.rs b/tests/window_rules_test.rs
+index 30dd1fc..4c27ea4 100644
+--- a/tests/window_rules_test.rs
++++ b/tests/window_rules_test.rs
+@@ -12,6 +12,7 @@ fn bare_rule(app_id: Option<&str>, title: Option<&str>) -> WindowRule {
+         size: None,
+         fullscreen: None,
+         focus_on_open: None,
++        fill: None,
+         widget: None,
+         pinned_to_screen: false,
+         suspend_on_close: None,

@@ -2,6 +2,7 @@ package dev.neru.bare
 
 import android.annotation.SuppressLint
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.GradientDrawable
@@ -13,6 +14,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -56,6 +60,7 @@ private val pressed = mutableSetOf<Int>()
 private var chorded = false
 private var unlock: Runnable? = null
 private var shade: View? = null
+private var hint: View? = null
 
 private fun Home.badge(icon: ImageView) = FrameLayout(this).apply {
     background = dot("fgMuted").apply { setColor(mix(color("card"), color("fgMuted"), 0.22f)) }
@@ -81,9 +86,9 @@ private fun Home.disc(icon: ImageView, act: () -> Unit) =
 private fun Home.words(title: TextView, detail: TextView) =
     column(title, detail).apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(12) } }
 
-private fun Home.named(value: String) = line(15f, "fg", say(value)).apply { typeface = heavy }
+private fun Home.named(value: String) = line(15f, "fg", value).apply { typeface = heavy }
 
-private fun Home.detail(value: String) = line(if (oneui) 13f else 12f, "fgMuted", say(value))
+private fun Home.detail(value: String) = line(13f, "named", value)
 
 private fun Home.flip(face: Face) {
     mark(face.toggle, if (face.toggle.contentDescription == "play") "pause" else "play", "accent")
@@ -128,7 +133,7 @@ private class Slider(private val home: Home, private val moved: (Int) -> Unit) :
     private val track = Path()
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        val radius = if (home.oneui) h / 2f else 0f
+        val radius = h / 2f
         track.reset()
         track.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, Path.Direction.CW)
     }
@@ -179,20 +184,20 @@ private fun Home.setLevel(value: Int) {
 }
 
 private fun Home.showVolume(face: Volume) {
-    face.value.text = if (face.slider.muted) say("Muted") else "${face.slider.level}%"
+    face.value.text = if (face.slider.muted) "Muted" else "${face.slider.level}%"
     mark(face.icon, if (face.slider.muted) "volume-x" else "volume-2", if (face.slider.muted) "fgMuted" else "accent")
     face.slider.invalidate()
 }
 
 fun Home.volumeTile(): View {
     val icon = glyph("volume-2", "accent", 20)
-    val value = line(13f, "fgMuted", "--").apply {
+    val value = line(13f, "number", "--").apply {
         gravity = Gravity.END
         layoutParams = LinearLayout.LayoutParams(dp(52), WRAP_CONTENT).apply { marginStart = dp(12) }
     }
     lateinit var face: Volume
     val slider = Slider(this) { showVolume(face); setLevel(it) }.apply {
-        layoutParams = LinearLayout.LayoutParams(0, dp(if (oneui) 32 else 24), 1f).apply { marginStart = dp(12) }
+        layoutParams = LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginStart = dp(12) }
     }
     val mute = disc(icon) {
         face.slider.muted = !face.slider.muted
@@ -210,7 +215,7 @@ fun Home.lockTile(): View {
     val shown = Shut(badge, icon, detail("PC out of reach"))
     lockFace = shown
     return press(tile(strip(badge, words(named("Lock PC"), shown.detail))), 0.97f) {
-        shown.detail.text = say("Locked")
+        shown.detail.text = "Locked"
         remote("lock")
         remoteState(route)
     }
@@ -263,18 +268,39 @@ private fun Home.chord(event: KeyEvent, turn: String) {
 
 private fun Home.showShade() {
     shade?.let { (it.parent as? ViewGroup)?.removeView(it) }
-    val words = text(14f, "fg", say("Touch is locked. The volume keys turn slides.\nHold both volume keys for 3 seconds to unlock.")).apply { gravity = Gravity.CENTER }
+    val words = text(14f, "fg", "Touch is locked. The volume keys turn slides.\nHold both volume keys for 3 seconds to unlock.").apply { gravity = Gravity.CENTER }
+    val note = column(glyph("lock", "accent", 40), words.below(16)).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(32), 0, dp(32), 0) }
+    hint = note
     shade = FrameLayout(this).apply {
-        setBackgroundColor(fill("bgDim", 0xe6))
+        setBackgroundColor(Color.BLACK)
         keepScreenOn = true
-        put(column(glyph("lock", "accent", 40), words.below(16)).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(32), 0, dp(32), 0) })
+        put(note)
     }
     (window.decorView as ViewGroup).addView(shade, MATCH_PARENT, MATCH_PARENT)
+    dim(true)
+    showHint()
 }
 
-fun Home.touchBlocked(): Boolean {
+private fun Home.dim(on: Boolean) {
+    window.attributes = window.attributes.apply {
+        screenBrightness = if (on) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    }
+    window.insetsController?.run {
+        systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (on) hide(WindowInsets.Type.systemBars()) else show(WindowInsets.Type.systemBars())
+    }
+}
+
+private fun Home.showHint() {
+    val note = hint ?: return
+    note.animate().cancel()
+    note.alpha = 1f
+    note.animate().alpha(0f).setStartDelay(4000).setDuration(400).start()
+}
+
+fun Home.touchBlocked(event: MotionEvent): Boolean {
     if (!touchLocked) return false
-    if (shade?.parent !== window.decorView) showShade()
+    if (shade?.parent !== window.decorView) showShade() else if (event.actionMasked == MotionEvent.ACTION_DOWN) showHint()
     return true
 }
 
@@ -292,6 +318,8 @@ private fun Home.unlockTouch() {
     unlock = null
     shade?.let { (it.parent as? ViewGroup)?.removeView(it) }
     shade = null
+    hint = null
+    dim(false)
     window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     paintSlides()
 }
@@ -307,7 +335,7 @@ private fun Home.paintSlides() {
     val face = slidesFace ?: return
     val key = if (presenting) "accent" else "fgMuted"
     tone(face.badge, face.icon, "presentation", key)
-    face.detail.text = say(if (presenting) "Volume keys turn slides" else "Not presenting")
+    face.detail.text = if (presenting) "Volume keys turn slides" else "Not presenting"
     face.detail.setTextColor(color(key))
     face.tile.keepScreenOn = presenting
     for (half in face.halves) {
@@ -326,7 +354,7 @@ fun Home.slidesTile(): View {
     val halves = listOf("arrow-left" to "back", "arrow-right" to "forward").map { (name, action) ->
         press(
             FrameLayout(this).apply {
-                background = GradientDrawable().apply { if (oneui) cornerRadius = dp(18).toFloat() }
+                background = GradientDrawable().apply { cornerRadius = dp(18).toFloat() }
                 put(glyph(name, "accent", 28))
             },
             0.94f,
@@ -364,13 +392,11 @@ private fun Home.paint(now: JSONObject?) {
     padFace?.let { (badge, icon) -> tone(badge, icon, "mouse", key) }
     lockFace?.let {
         tone(it.badge, it.icon, "lock", key)
-        it.detail.text = say(
-            when {
-                now == null -> "PC out of reach"
-                now.optBoolean("locked") -> "Locked"
-                else -> "Unlocked"
-            },
-        )
+        it.detail.text = when {
+            now == null -> "PC out of reach"
+            now.optBoolean("locked") -> "Locked"
+            else -> "Unlocked"
+        }
     }
     volumeFace?.let {
         val level = now?.optInt("level", -1) ?: -1
@@ -389,19 +415,19 @@ private fun Home.paint(shown: Face, now: JSONObject?, key: String, name: String,
     val track = now?.optString("title").orEmpty()
     val playing = now?.optBoolean("playing") == true
     tone(shown.badge, shown.icon, if (track.isEmpty()) idle else "music", key)
-    shown.title.text = track.ifEmpty { say(name) }
+    shown.title.text = track.ifEmpty { name }
     shown.detail.text = when {
-        now == null -> say("PC out of reach")
-        track.isNotEmpty() -> now.optString("artist").ifEmpty { say(if (playing) "Playing on the PC" else "Paused on the PC") }
-        route == true -> say("PC over USB")
-        else -> say("PC over the tailnet")
+        now == null -> "PC out of reach"
+        track.isNotEmpty() -> now.optString("artist").ifEmpty { if (playing) "Playing on the PC" else "Paused on the PC" }
+        route == true -> "PC over USB"
+        else -> "PC over the tailnet"
     }
     mark(shown.toggle, if (playing) "pause" else "play", "accent")
 }
 
-private fun Home.caption(value: String) = text(if (oneui) 14f else 12f, "fgMuted", say(value)).apply {
-    if (oneui) typeface = heavy
-    setPadding(dp(if (oneui) 18 else 2), dp(20), 0, dp(10))
+private fun Home.caption(value: String) = text(14f, "fgMuted", value).apply {
+    typeface = heavy
+    setPadding(dp(18), dp(20), 0, dp(10))
 }
 
 private fun Home.slab(icon: String, action: String, size: Int, tall: Int) =
@@ -428,7 +454,7 @@ fun Home.remoteScreen(): Screen {
         caption("Pointer"),
         pads(
             press(
-                strip(glyph("mouse", "accent", 20), text(15f, "fg", say("Touchpad")).after(14)).apply {
+                strip(glyph("mouse", "accent", 20), text(15f, "fg", "Touchpad").after(14)).apply {
                     background = frame()
                     setPadding(dp(18), dp(16), dp(18), dp(16))
                 },
@@ -444,7 +470,7 @@ fun Home.remoteScreen(): Screen {
         caption("PC"),
         pads(
             press(
-                strip(glyph("lock", "accent", 20), text(15f, "fg", say("Lock the PC")).after(14)).apply {
+                strip(glyph("lock", "accent", 20), text(15f, "fg", "Lock the PC").after(14)).apply {
                     background = frame()
                     setPadding(dp(18), dp(16), dp(18), dp(16))
                 },
@@ -452,5 +478,5 @@ fun Home.remoteScreen(): Screen {
             ) { remote("lock") }.apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) },
         ),
     ).apply { keepScreenOn = true }
-    return Screen("remote", surface(heading(say("Remote")), scroll(body)))
+    return Screen("remote", surface(heading("Remote"), scroll(body)))
 }

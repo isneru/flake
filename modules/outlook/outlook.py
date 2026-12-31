@@ -82,9 +82,15 @@ def read_json(path, default):
 
 
 def write_json(path, data):
+    text = json.dumps(data, ensure_ascii=False)
+    try:
+        if path.read_text() == text:
+            return
+    except (OSError, ValueError):
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False))
+    tmp.write_text(text)
     tmp.replace(path)
 
 
@@ -854,6 +860,20 @@ def cmd_prefetch(roles=None):
         m.logout()
 
 
+def cmd_peek(path, uid):
+    folder, uid = find(path), int(uid)
+    if message_file(folder, uid).exists():
+        return
+    m = imap()
+    m.select(q(folder["path"]), readonly=True)
+    _, got = m.uid("FETCH", str(uid), "(UID BODY.PEEK[])")
+    m.logout()
+    raw = next((part[1] for part in got if isinstance(part, tuple)), None)
+    if raw is None:
+        die("message no longer exists")
+    store(folder, uid, raw)
+
+
 def cmd_read(path, uid):
     folder, uid = find(path), int(uid)
     cached = message_file(folder, uid)
@@ -920,16 +940,12 @@ def cmd_move(path, uid, dest):
     m.logout()
 
 
-def cmd_send(arg=None):
-    draft = json.loads(arg) if arg else json.load(sys.stdin)
-    tok = account()
+def build(draft, tok):
     msg = EmailMessage()
     msg["From"] = email.utils.formataddr((tok["name"], tok["user"]))
     for key in ("to", "cc", "bcc"):
         if draft.get(key):
             msg[key.capitalize()] = ", ".join(draft[key])
-    if not draft.get("to") and not draft.get("cc") and not draft.get("bcc"):
-        die("no recipients")
     msg["Subject"] = draft.get("subject", "")
     msg["Date"] = email.utils.formatdate(localtime=True)
     msg["Message-ID"] = email.utils.make_msgid(domain=tok["user"].split("@")[-1])
@@ -946,6 +962,15 @@ def cmd_send(arg=None):
             msg["References"] = (
                 origin[2].get("references", "") + " " + origin[2]["id"]
             ).strip()
+    if draft.get("draft"):
+        folder, uid = find(draft["draft"]["folder"]), int(draft["draft"]["uid"])
+        raw = CACHE / "files" / folder["slug"] / str(uid) / ".message.eml"
+        if raw.is_file():
+            old = email.message_from_bytes(raw.read_bytes())
+            for key in ("In-Reply-To", "References"):
+                if old[key]:
+                    msg[key] = " ".join(old[key].split())
+            origin = locate(old["In-Reply-To"])
     msg.set_content(draft.get("body", ""))
     for path in draft.get("attachments", []):
         p = Path(path)
@@ -956,6 +981,50 @@ def cmd_send(arg=None):
         msg.add_attachment(
             p.read_bytes(), maintype=major, subtype=minor, filename=p.name
         )
+    return msg, origin
+
+
+def locate(message_id):
+    wanted = (message_id or "").strip()
+    if not wanted:
+        return None
+    for folder in read_json(STATE / "index.json", {}).get("folders", []):
+        for x in read_json(folder_file(folder), {}).get("messages", []):
+            if x["id"] == wanted:
+                return folder, x["uid"], {}
+    return None
+
+
+def cmd_draft(arg=None):
+    draft = json.loads(arg) if arg else json.load(sys.stdin)
+    msg, _ = build(draft, account())
+    drafts = find("drafts")
+    m = imap()
+    typ, data = m.append(
+        q(drafts["path"]),
+        "(\\Draft \\Seen)",
+        imaplib.Time2Internaldate(time.time()),
+        msg.as_bytes(),
+    )
+    if typ != "OK":
+        die(f"draft not saved: {data}")
+    sync_folder(m, drafts)
+    ahead(m, drafts)
+    counts(m, drafts)
+    m.logout()
+    refresh_count(drafts)
+    if draft.get("replace"):
+        cmd_move(drafts["path"], draft["replace"], "trash")
+    saved = locate(msg["Message-ID"])
+    print(json.dumps({"folder": drafts["path"], "uid": saved[1] if saved else None}))
+
+
+def cmd_send(arg=None):
+    draft = json.loads(arg) if arg else json.load(sys.stdin)
+    if not draft.get("to") and not draft.get("cc") and not draft.get("bcc"):
+        die("no recipients")
+    tok = account()
+    msg, origin = build(draft, tok)
     auth = base64.b64encode(
         f"user={tok['user']}\x01auth=Bearer {tok['access_token']}\x01\x01".encode()
     ).decode()
@@ -970,7 +1039,7 @@ def cmd_send(arg=None):
     except (OSError, smtplib.SMTPException) as e:
         die(f"send failed: {e}")
     m = imap()
-    if origin and draft["reply"].get("mode") != "forward":
+    if origin and (draft.get("reply") or {}).get("mode") != "forward":
         m.select(q(origin[0]["path"]))
         m.uid("STORE", str(origin[1]), "+FLAGS.SILENT", "(\\Answered)")
         local_mark(origin[0], {origin[1]}, answered=True)
@@ -997,6 +1066,11 @@ def cmd_send(arg=None):
             )
         sync_folder(m, sent)
     m.logout()
+    if draft.get("draft"):
+        try:
+            cmd_move(draft["draft"]["folder"], draft["draft"]["uid"], "trash")
+        except (SystemExit, OSError, imaplib.IMAP4.error) as e:
+            print(f"sent, but the draft was not removed: {e}", file=sys.stderr)
 
 
 def cmd_watch():
@@ -1027,7 +1101,7 @@ def cmd_watch():
 
 def main():
     args = sys.argv[1:]
-    usage = "usage: outlook login|sync [folder]|read <folder> <uid>|mark <folder> <uid> seen|unseen|flag|unflag|move <folder> <uid> <dest>|send [json]|prefetch|watch"
+    usage = "usage: outlook login|sync [folder]|read <folder> <uid>|peek <folder> <uid>|mark <folder> <uid> seen|unseen|flag|unflag|move <folder> <uid> <dest>|send [json]|draft [json]|prefetch|watch"
     if not args:
         die(usage)
     cmd, rest = args[0], args[1:]
@@ -1037,12 +1111,16 @@ def main():
         cmd_sync(rest[0] if rest else None)
     elif cmd == "read" and len(rest) == 2:
         cmd_read(*rest)
+    elif cmd == "peek" and len(rest) == 2:
+        cmd_peek(*rest)
     elif cmd == "mark" and len(rest) == 3:
         cmd_mark(*rest)
     elif cmd == "move" and len(rest) == 3:
         cmd_move(*rest)
     elif cmd == "send":
         cmd_send(rest[0] if rest else None)
+    elif cmd == "draft":
+        cmd_draft(rest[0] if rest else None)
     elif cmd == "prefetch":
         cmd_prefetch()
     elif cmd == "watch":

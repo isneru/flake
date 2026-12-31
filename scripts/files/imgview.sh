@@ -14,8 +14,7 @@ if [ -n "$first" ]; then
     -show_entries stream=width,height -of "csv=p=0" "$first" 2>/dev/null || true)
   IFS=, read -r w h <<<"$dims"
   if [ "${w:-0}" -gt 0 ] && [ "${h:-0}" -gt 0 ]; then
-    read -r mw mh < <(hyprctl monitors -j |
-      jq -r 'first(.[] | select(.focused)) | "\(.width) \(.height)"')
+    read -r _ mw mh < <(system-manager output)
     maxw=$((mw * 9 / 10))
     maxh=$((mh * 9 / 10))
     if [ "$w" -gt "$maxw" ]; then

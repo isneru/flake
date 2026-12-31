@@ -67,7 +67,7 @@ Drop {
                 width: parent.width - detailLabel.implicitWidth - 12
                 text: Auth.detail
                 elide: Text.ElideRight
-                color: Theme.fgDim
+                color: Theme.named
                 font.family: Theme.themeMono
                 font.pixelSize: Theme.themeSize
                 renderType: Text.NativeRendering
@@ -76,42 +76,22 @@ Drop {
 
         Item {
             id: line
-            readonly property int step: 16
-            readonly property int cells: field.length < 13 ? 13 : field.length < 17 ? 17 : 21 + Math.ceil(Math.max(0, field.length - 20) / 4) * 4
-            readonly property bool busy: !Auth.inputEnabled && field.length > 0
-            property real sweep: -3
-            width: Auth.echo ? parent.width : Math.min(cells * step, parent.width)
-            height: 36
+            width: parent.width
+            height: Auth.echo ? 36 : 72
             visible: !Auth.confirming && !Auth.displaying
             transform: Translate {
                 id: nudge
             }
 
-            NumberAnimation on sweep {
-                running: line.busy
-                from: -3
-                to: line.cells + 3
-                duration: 900
-                loops: Animation.Infinite
-            }
-
-            Repeater {
-                model: Auth.echo ? 0 : line.cells
-
-                Rectangle {
-                    required property int index
-                    readonly property bool lit: index < field.length
-                    readonly property bool caret: index === field.length && field.activeFocus && !line.busy
-                    x: index * line.step
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 10
-                    height: 10
-                    color: line.busy && lit && Math.abs(index - line.sweep) < 2 ? Theme.accent : lit ? Theme.fg : caret ? Theme.accent : Theme.alpha(Theme.fg, 0.12)
-
-                    Behavior on color {
-                        ColorAnimation { duration: 90 }
-                    }
-                }
+            Portal {
+                id: wave
+                visible: !Auth.echo
+                anchors.fill: parent
+                cell: 3
+                ink: Theme.alpha(Theme.accent, 0.5)
+                paper: "transparent"
+                length: field.length
+                busy: !Auth.inputEnabled
             }
 
             Rectangle {
@@ -134,8 +114,10 @@ Drop {
             Connections {
                 target: Auth
                 function onStatusChanged() {
-                    if (Auth.statusIsError)
+                    if (Auth.statusIsError) {
                         shake.restart();
+                        wave.reject();
+                    }
                 }
             }
 
@@ -207,6 +189,11 @@ Drop {
                     font.pixelSize: Theme.themeSize
                     renderType: Text.NativeRendering
                 }
+
+                Kbd {
+                    anchors.verticalCenter: parent.verticalCenter
+                    key: "Tab"
+                }
             }
 
             MouseArea {
@@ -222,11 +209,13 @@ Drop {
     footer: [
         TextButton {
             label: Auth.confirmLabel.toLowerCase()
+            key: "Enter"
             primary: true
             onClicked: root.submit()
         },
         TextButton {
             label: Auth.denyLabel.toLowerCase()
+            key: "Esc"
             onClicked: Auth.cancel()
         }
     ]

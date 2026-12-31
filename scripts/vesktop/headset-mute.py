@@ -13,6 +13,7 @@ CALL = (
 OUT = Path(os.environ["XDG_RUNTIME_DIR"]) / "headset-mute"
 STATE = OUT / "state"
 BATTERY = OUT / "battery"
+IDLE = OUT / "idle"
 
 CMD_MIC_MUTE = 0x55
 CMD_BATTERY = 0x21
@@ -95,13 +96,14 @@ def open_headset():
 
 def main():
     OUT.mkdir(exist_ok=True)
+    IDLE.unlink(missing_ok=True)
     publish(None)
     publish_battery(None, None, present=False)
     headset = None
     last = None
     battery_due = 0.0
     while True:
-        if time.monotonic() >= battery_due:
+        if time.monotonic() >= battery_due and not IDLE.exists():
             battery_due = time.monotonic() + BATTERY_POLL
             headset = headset or open_headset()
             try:

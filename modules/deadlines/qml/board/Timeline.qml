@@ -109,7 +109,7 @@ Item {
                 text: Qt.formatDate(new Date(parent.t), "d MMM")
                 font.family: Style.family
                 font.pixelSize: Style.tiny
-                color: Style.faint
+                color: Theme.time
             }
         }
     }

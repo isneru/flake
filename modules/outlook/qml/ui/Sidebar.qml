@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import "root:/singletons"
 import "root:/components"
 import "root:/store"
@@ -92,7 +93,10 @@ Rectangle {
             clip: true
             spacing: 2
             boundsBehavior: Flickable.StopAtBounds
-            model: Mail.folders
+            model: ScriptModel {
+                values: Mail.folders
+                objectProp: "path"
+            }
 
             delegate: Rectangle {
                 id: row
@@ -124,7 +128,7 @@ Rectangle {
                     Icon {
                         text: Mail.glyph(row.modelData.role)
                         size: 16
-                        color: row.current ? Theme.accent : Style.muted
+                        color: row.current ? Theme.accent : Theme.kind
                     }
 
                     Text {

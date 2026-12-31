@@ -24,6 +24,10 @@ Scope {
         return root.themeRows().concat(root.fontRows());
     }
 
+    function busy(lv) {
+        return lv.key === "theme" ? palettesProc.running : fontsProc.running;
+    }
+
     function emptyText(lv) {
         return "no match";
     }
@@ -71,7 +75,7 @@ Scope {
 
     function fontRows() {
         const def = { key: "font:", name: root.fontDefault, kind: "font", label: "font: theme default", short: "theme default", aliases: ["typeface", "reset"], cat: "font",
-            box: "radio", on: !root.fontOverride, detail: root.fontDefault.replace(/ Nerd Font Mono$/, "") };
+            box: "radio", on: !root.fontOverride, tint: { detail: "named" }, detail: root.fontDefault.replace(/ Nerd Font Mono$/, "") };
         return [def].concat(root.fonts.map(f => {
             const n = f.replace(/ Nerd Font Mono$/, "");
             return { key: "font:" + f, name: f, kind: "font", label: "font: " + n, short: n, aliases: ["typeface"], cat: "font", box: "radio", on: root.fontOverride === f };

@@ -69,19 +69,6 @@
       lib,
       ...
     }:
-    let
-      ezaLucide = lib.getExe (
-        pkgs.writeShellApplication {
-          name = "eza-lucide";
-          runtimeInputs = with pkgs; [
-            eza
-            ncurses
-            perl
-          ];
-          text = builtins.readFile ../../scripts/cli/eza-lucide.sh;
-        }
-      );
-    in
     {
       theme-engine.apps.bat = {
         target = "~/.config/bat/themes/system.tmTheme";
@@ -145,10 +132,10 @@
           ":q" = "exit";
           cat = "bat -p";
           cdt = ''cd "$(git rev-parse --show-toplevel)"'';
-          la = "${ezaLucide} -la --group-directories-first --git";
+          la = "eza -la --icons=always --group-directories-first --git";
           lg = "lazygit";
-          ll = "${ezaLucide} -l --group-directories-first --git";
-          ls = "${ezaLucide} --group-directories-first";
+          ll = "eza -l --icons=always --group-directories-first --git";
+          ls = "eza --icons=always --group-directories-first";
           man = "batman";
           pdf = "zathura";
           # keep-sorted end
@@ -156,7 +143,7 @@
         initContent = ''
           if [[ -n $SSH_CONNECTION && -z $WAYLAND_DISPLAY ]]; then
             for line in ''${(f)"$(systemctl --user show-environment 2>/dev/null)"}; do
-              [[ $line == (WAYLAND_DISPLAY|HYPRLAND_INSTANCE_SIGNATURE|DISPLAY)=* ]] && export "$line"
+              [[ $line == (WAYLAND_DISPLAY|HYPRLAND_INSTANCE_SIGNATURE|XDG_CURRENT_DESKTOP|DISPLAY)=* ]] && export "$line"
             done
           fi
 

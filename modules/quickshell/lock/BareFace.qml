@@ -7,6 +7,7 @@ Rectangle {
     signal submitted(string password)
     signal powerRequested(string action)
     signal mediaRequested(string action)
+    signal sessionRequested(int index)
     signal typed
 
     property string user: ""
@@ -33,6 +34,8 @@ Rectangle {
     property bool canSuspend: false
     property bool canReboot: false
     property bool canPowerOff: false
+    property var sessions: []
+    property int session: -1
 
     property color bg: "#11121a"
     property color bgDim: "#0d0e14"
@@ -55,9 +58,17 @@ Rectangle {
     property real drift: 0
     property bool backdrop: true
     property alias decor: decorSlot.data
+    readonly property alias length: field.length
 
     function focusField(): void {
         field.forceActiveFocus();
+    }
+
+    function nextSession(): void {
+        if (root.sessions.length < 2)
+            return;
+        const at = root.sessions.findIndex(s => s.index === root.session);
+        root.sessionRequested(root.sessions[(at + 1) % root.sessions.length].index);
     }
 
     function clearField(): void {
@@ -65,10 +76,7 @@ Rectangle {
     }
 
     function alpha(c, a) {
-        if (!root.solid)
-            return Qt.rgba(c.r, c.g, c.b, a);
-        const b = root.bg;
-        return Qt.rgba(b.r + (c.r - b.r) * a, b.g + (c.g - b.g) * a, b.b + (c.b - b.b) * a, 1);
+        return Qt.rgba(c.r, c.g, c.b, a);
     }
 
     component DotText: Item {
@@ -127,18 +135,11 @@ Rectangle {
 
     property date now: new Date()
     property int dots: 1
-    property real sweep: 0
-
-    NumberAnimation on sweep {
-        running: root.busy
-        from: -3
-        to: 24
-        duration: 900
-        loops: Animation.Infinite
-    }
 
     onBusyChanged: root.dots = 1
-    onStatusChanged: if (root.status) shake.restart()
+    onStatusChanged: if (root.status) {
+        shake.restart();
+    }
 
     Timer {
         interval: 300
@@ -253,8 +254,8 @@ Rectangle {
             spacing: root.showPower ? 4 : 16
 
             Text {
-                visible: !root.showPower
-                text: root.battery < 0 ? "no battery" : `battery ${root.charging ? "+" : ""}${root.battery}%` + (root.batteryTime ? `, ${root.batteryTime}` : "")
+                visible: !root.showPower && root.battery >= 0
+                text: `battery ${root.charging ? "+" : ""}${root.battery}%` + (root.batteryTime ? `, ${root.batteryTime}` : "")
                 color: root.batteryFg
                 font.family: root.mono
                 font.pixelSize: root.small
@@ -302,6 +303,62 @@ Rectangle {
                         onClicked: root.powerRequested(parent.modelData.key)
                     }
                 }
+            }
+        }
+
+        Row {
+            x: root.margin - Math.round(root.small * 0.6)
+            y: 374
+            visible: root.sessions.length > 1
+            spacing: 4
+
+            Repeater {
+                model: root.sessions
+
+                Rectangle {
+                    required property var modelData
+                    readonly property bool here: modelData.index === root.session
+                    implicitWidth: sessionName.implicitWidth + Math.round(root.small * 1.2)
+                    implicitHeight: Math.round(root.small * 1.8)
+                    color: sessionArea.containsMouse ? root.bgAlt : "transparent"
+
+                    Text {
+                        id: sessionName
+                        anchors.centerIn: parent
+                        text: parent.modelData.name
+                        color: parent.here ? root.accent : sessionArea.containsMouse ? root.fg : root.fgDim
+                        font.family: root.mono
+                        font.pixelSize: root.small
+                        renderType: Text.NativeRendering
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: parent.here
+                        width: sessionName.implicitWidth
+                        height: 2
+                        color: root.accent
+                    }
+
+                    MouseArea {
+                        id: sessionArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.sessionRequested(parent.modelData.index)
+                    }
+                }
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: Math.round(root.small * 0.4)
+                text: "[tab]"
+                color: root.fgMuted
+                font.family: root.mono
+                font.pixelSize: root.small
+                renderType: Text.NativeRendering
             }
         }
 
@@ -586,34 +643,13 @@ Rectangle {
 
         Item {
             id: line
-            readonly property int cells: field.length < 13 ? 13 : field.length < 17 ? 17 : 21 + Math.ceil(Math.max(0, field.length - 20) / 4) * 4
-            readonly property int step: 16
             x: root.margin
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 108
-            width: Math.min(cells * step, parent.width - 2 * root.margin)
+            width: Math.min(440, parent.width - 2 * root.margin)
             height: 44
             transform: Translate {
                 id: nudge
-            }
-
-            Repeater {
-                model: line.cells
-
-                Rectangle {
-                    required property int index
-                    readonly property bool lit: index < field.length
-                    readonly property bool caret: index === field.length && field.activeFocus && !root.busy
-                    x: index * line.step
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 10
-                    height: 10
-                    color: root.busy && lit && Math.abs(index - root.sweep) < 2 ? root.accent : lit ? root.fg : caret ? root.accent : root.alpha(root.fg, 0.12)
-
-                    Behavior on color {
-                        ColorAnimation { duration: 90 }
-                    }
-                }
             }
 
             SequentialAnimation {
@@ -643,6 +679,7 @@ Rectangle {
                     event.accepted = false;
                 }
                 Keys.onEscapePressed: text = ""
+                Keys.onTabPressed: root.nextSession()
             }
         }
 

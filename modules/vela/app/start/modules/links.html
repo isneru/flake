@@ -1,0 +1,42 @@
+<style>
+  h3 {
+    margin: 0 0 4px;
+    color: var(--fgDim);
+    font-size: var(--small);
+    font-weight: 400;
+  }
+</style>
+
+<h2>Links</h2>
+<div class="grid">
+  <section>
+    <h3>Nix</h3>
+    <a class="entry" href="https://search.nixos.org/packages">Packages</a>
+    <a class="entry" href="https://search.nixos.org/options">Options</a>
+    <a class="entry" href="https://home-manager-options.extranix.com/">Home Manager</a>
+    <a class="entry" href="https://noogle.dev/">Noogle</a>
+  </section>
+  <section>
+    <h3>Code</h3>
+    <a class="entry" href="https://github.com/">GitHub</a>
+    <a class="entry" href="https://wiki.archlinux.org/">Arch Wiki</a>
+    <a class="entry" href="https://quickshell.org/docs/">Quickshell</a>
+    <a class="entry" href="https://wiki.hypr.land/">Hyprland</a>
+  </section>
+  <section>
+    <h3>Watch</h3>
+    <a class="entry" href="https://www.youtube.com/">YouTube</a>
+    <a class="entry" href="https://www.youtube.com/feed/subscriptions">Subscriptions</a>
+  </section>
+  <section>
+    <h3>Local</h3>
+    <a class="entry" href="vela://history">History</a>
+    <a class="entry" href="vela://bindings">Key bindings</a>
+  </section>
+</div>
+
+<script>
+  for (const link of root.querySelectorAll("a")) {
+    link.innerHTML = html`${vela.icon(link.href)}<span>${link.textContent}</span>`;
+  }
+</script>

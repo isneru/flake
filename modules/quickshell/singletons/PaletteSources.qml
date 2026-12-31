@@ -9,7 +9,7 @@ Singleton {
 
     property int rev: 0
 
-    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, captureMenu, recordMenu, replayMenu, reposMenu, timerMenu, clipboardMenu, notesMenu, savedNetworksMenu, windowsMenu, displaysMenu, audioMenu, musicMenu, calcMenu, bluetoothMenu, sendAndShelfMenu, shareMenu, phoneMenu, monitorMenu, rebuildMenu, inputMenu, wifiMenu, nightMenu, powerMenu, fansMenu, controlMenu, themeMenu, wallpaperMenu, appsMenu]
+    readonly property var groups: [weatherMenu, trayMenu, netMenu, calendarMenu, captureMenu, recordMenu, replayMenu, reposMenu, timerMenu, clipboardMenu, notesMenu, savedNetworksMenu, windowsMenu, displaysMenu, audioMenu, musicMenu, calcMenu, bluetoothMenu, sendAndShelfMenu, shareMenu, callMenu, phoneMenu, monitorMenu, rebuildMenu, inputMenu, wifiMenu, nightMenu, powerMenu, fansMenu, controlMenu, themeMenu, wallpaperMenu, appsMenu]
 
     M.WeatherMenu {
         id: weatherMenu
@@ -71,6 +71,9 @@ Singleton {
     M.ShareMenu {
         id: shareMenu
     }
+    M.CallMenu {
+        id: callMenu
+    }
     M.PhoneMenu {
         id: phoneMenu
     }
@@ -128,6 +131,10 @@ Singleton {
                 g.hide();
     }
 
+    function url(path) {
+        return !path || path.startsWith("https://") ? path : "file://" + path;
+    }
+
     function info(label) {
         return [{ key: "info", label: label, info: true }];
     }
@@ -179,6 +186,13 @@ Singleton {
         const g = root.of(lv.key);
         if (g?.headAct)
             g.headAct(lv, c);
+    }
+
+    function setSeg(lv, c, i) {
+        if (c.key === "profile")
+            root.of("power").setProfile(i);
+        else
+            root.of(lv.key)?.setSeg?.(lv, c, i);
     }
 
     function adjust(lv, it, d) {

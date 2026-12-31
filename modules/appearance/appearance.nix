@@ -35,16 +35,8 @@ let
           --outputdir $out/share/fonts/truetype "$font"
       done
     '';
-  lucide-term =
-    pkgs:
-    pkgs.runCommand "lucide-term"
-      { nativeBuildInputs = [ (pkgs.python3.withPackages (p: [ p.fonttools ])) ]; }
-      ''
-        python3 ${../../scripts/appearance/lucide_term.py} ${pkgs.lucide}/share/fonts/truetype/Lucide.ttf $out
-      '';
 in
 {
-  flake.lib.lucide-term = lucide-term;
   flake.lib.obel-mono = obel-mono;
   flake.lib.outfit = outfit;
 
@@ -66,7 +58,6 @@ in
         nerd-fonts.martian-mono
         nerd-fonts.victor-mono
         # keep-sorted end
-        (lucide-term pkgs)
         (obel-mono pkgs)
         (outfit pkgs)
       ];

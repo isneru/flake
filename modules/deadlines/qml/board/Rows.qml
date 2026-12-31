@@ -89,7 +89,7 @@ ListView {
                 Layout.preferredWidth: root.codeW
                 text: row.modelData.course.toUpperCase()
                 font: codeMetrics.font
-                color: row.tone
+                color: Theme.named
             }
 
             Text {
@@ -110,7 +110,7 @@ ListView {
                 font.family: Style.family
                 font.pixelSize: Style.tiny
                 font.weight: Font.Medium
-                color: Theme.info
+                color: Theme.kind
             }
 
             Item {
@@ -133,7 +133,7 @@ ListView {
                 Layout.preferredWidth: root.whenW
                 text: Board.hours(row.modelData)
                 font: smallMetrics.font
-                color: Style.muted
+                color: Theme.time
             }
 
             Text {

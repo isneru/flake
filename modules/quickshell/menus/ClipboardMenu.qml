@@ -16,7 +16,7 @@ Scope {
 
     function rows(lv) {
         if (!root.clipLoaded)
-            return PaletteSources.info("reading the clipboard");
+            return [];
         if (!root.clip.length)
             return PaletteSources.info("nothing copied yet");
         const all = root.clip.map(c => root.clipRow(c));
@@ -29,7 +29,11 @@ Scope {
         const m = /^\[\[ binary data (.+) (\w+) (\d+)x(\d+) \]\]$/.exec(c.text);
         if (!m)
             return { key: c.id, label: c.text };
-        return { key: c.id, label: `image ${m[3]}×${m[4]}`, right: `${m[2]} - ${m[1]}`, thumb: root.clipReady.includes(c.id) ? root.clipDir + "/" + c.id : "" };
+        return { key: c.id, label: `image ${m[3]}×${m[4]}`, tint: { right: "number" }, right: `${m[2]} - ${m[1]}`, thumb: root.clipReady.includes(c.id) ? root.clipDir + "/" + c.id : "" };
+    }
+
+    function busy(lv) {
+        return !root.clipLoaded;
     }
 
     function enter(lv) {
@@ -70,8 +74,24 @@ Scope {
 
     Process {
         id: clipThumbs
-        stdout: StdioCollector {
-            onStreamFinished: root.clipReady = text.split("\n").filter(l => l)
+        property var seen: []
+        onStarted: clipThumbs.seen = []
+        stdout: SplitParser {
+            onRead: id => {
+                clipThumbs.seen.push(id);
+                if (!root.clipReady.includes(id) && !publish.running)
+                    publish.start();
+            }
         }
+        onExited: {
+            publish.stop();
+            root.clipReady = clipThumbs.seen;
+        }
+    }
+
+    Timer {
+        id: publish
+        interval: 120
+        onTriggered: root.clipReady = Array.from(new Set(root.clipReady.concat(clipThumbs.seen)))
     }
 }

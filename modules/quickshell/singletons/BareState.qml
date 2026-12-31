@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Bluetooth
-import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Networking
 import Quickshell.Services.Mpris
@@ -117,7 +116,7 @@ Singleton {
         return h > 0 ? h + "h " + m + "m" : m + " min";
     }
 
-    readonly property var battery: UPower.devices.values.find(d => d.isLaptopBattery) ?? UPower.displayDevice
+    readonly property var battery: UPower.devices.values.find(d => d.isLaptopBattery) ?? (UPower.displayDevice?.isPresent ? UPower.displayDevice : null)
     property int lowStage: 0
 
     Connections {
@@ -333,7 +332,7 @@ Singleton {
 
     property string layoutName: ""
     Connections {
-        target: Hyprland
+        target: Wm.api
         function onRawEvent(event) {
             if (event.name !== "activelayout")
                 return;
@@ -381,7 +380,7 @@ Singleton {
             Quickshell.execDetached(["xdg-open", d.text]);
             break;
         case "shelf":
-            PaletteState.show("shelf");
+            PaletteState.show("share");
             break;
         }
         close();

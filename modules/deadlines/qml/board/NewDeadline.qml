@@ -107,7 +107,7 @@ Rectangle {
                 font.family: Style.family
                 font.pixelSize: Style.tiny
                 font.weight: Font.Medium
-                color: Style.muted
+                color: Theme.kind
             }
 
             Flow {
@@ -145,7 +145,7 @@ Rectangle {
                 font.family: Style.family
                 font.pixelSize: Style.tiny
                 font.weight: Font.Medium
-                color: Style.muted
+                color: Theme.kind
             }
 
             Flow {

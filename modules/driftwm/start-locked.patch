@@ -1,0 +1,174 @@
+diff --git a/src/handlers/mod.rs b/src/handlers/mod.rs
+index a2b467a..e866eca 100644
+--- a/src/handlers/mod.rs
++++ b/src/handlers/mod.rs
+@@ -1551,6 +1551,7 @@ impl SessionLockHandler for DriftWm {
+             None => {}
+         }
+         tracing::info!("Session lock requested");
++        let starting = matches!(self.session_lock, SessionLock::Starting);
+         let token = self.arm_pending_deadline();
+         // A dark panel has no desktop to flash, and is the case most needing
+         // this: the standard idle setup blanks it minutes before locking, and
+@@ -1566,7 +1567,7 @@ impl SessionLockHandler for DriftWm {
+             ready_outputs: HashSet::new(),
+             // With no deadline, nothing bounds how long `Pending` could leave
+             // the desktop up with input dead — degrade to blanking instead.
+-            keep_lock_frames: token.is_none() || any_output_dark,
++            keep_lock_frames: token.is_none() || any_output_dark || starting,
+             deadline_token: token,
+         };
+ 
+@@ -1649,13 +1650,15 @@ impl SessionLockHandler for DriftWm {
+         // still parks them mid-lock — the gate there stops the pointer hand-off,
+         // not the camera move. The cursor still lands where it appears on
+         // screen, since `unlock` reads the camera as it is then.
+-        let screen_pos = driftwm::canvas::canvas_to_screen(
+-            driftwm::canvas::CanvasPos(pointer.current_location()),
+-            self.camera(),
+-            self.zoom(),
+-        )
+-        .0;
+-        pointer.set_location(screen_pos);
++        if !starting {
++            let screen_pos = driftwm::canvas::canvas_to_screen(
++                driftwm::canvas::CanvasPos(pointer.current_location()),
++                self.camera(),
++                self.zoom(),
++            )
++            .0;
++            pointer.set_location(screen_pos);
++        }
+ 
+         self.cursor.exec_cursor_show_at = None;
+         self.cursor.exec_cursor_deadline = None;
+diff --git a/src/main.rs b/src/main.rs
+index 2c9f672..10396e7 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -203,7 +203,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+     // The nested backend reads the host's display from the process environment,
+     // which stays as the host left it.
+     match backend_name.as_str() {
+-        "udev" => backend::udev::init_udev(&mut event_loop, &mut data)?,
++        "udev" => {
++            backend::udev::init_udev(&mut event_loop, &mut data)?;
++            let signed_in = std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|dir| {
++                state::session_lock::shell_starts_unlocked(std::path::Path::new(&dir))
++            });
++            if !signed_in {
++                data.start_locked();
++            }
++        }
+         _ => backend::winit::init_winit(&mut event_loop, &mut data)?,
+     }
+ 
+diff --git a/src/state/mod.rs b/src/state/mod.rs
+index 0198d65..11da28d 100644
+--- a/src/state/mod.rs
++++ b/src/state/mod.rs
+@@ -335,6 +335,9 @@ pub struct HeldBackPress {
+ /// every output has presented one.
+ pub enum SessionLock {
+     Unlocked,
++    /// Locked since startup, with no client holding the lock yet: black frames
++    /// and no input until the shell's own lock takes over.
++    Starting,
+     /// Lock granted; the lock surfaces have yet to commit.
+     Pending {
+         locker: SessionLocker,
+@@ -390,7 +393,8 @@ impl SessionLock {
+     pub fn renders_lock_frame(&self) -> bool {
+         matches!(
+             self,
+-            SessionLock::Locked { .. }
++            SessionLock::Starting
++                | SessionLock::Locked { .. }
+                 | SessionLock::Pending {
+                     keep_lock_frames: true,
+                     ..
+@@ -417,7 +421,7 @@ impl SessionLock {
+     /// client may put surfaces on the lock.
+     pub fn incumbent(&self) -> Option<&ExtSessionLockV1> {
+         match self {
+-            SessionLock::Unlocked => None,
++            SessionLock::Unlocked | SessionLock::Starting => None,
+             SessionLock::Pending { locker, .. } => Some(locker.ext_session_lock()),
+             SessionLock::Locked { lock, .. } => Some(lock),
+         }
+diff --git a/src/state/output.rs b/src/state/output.rs
+index d045de2..4b4c116 100644
+--- a/src/state/output.rs
++++ b/src/state/output.rs
+@@ -466,7 +466,7 @@ impl DriftWm {
+             SessionLock::Locked { .. } => self.focus_lock_surface(),
+             // Hands out no keyboard, as a lock-surface commit before `Locked`
+             // does not: entering `Locked` hands it out.
+-            SessionLock::Pending { .. } => {}
++            SessionLock::Pending { .. } | SessionLock::Starting => {}
+             SessionLock::Unlocked => {
+                 if menu_dismissed {
+                     // The torn-down grab left the keyboard where it was, so the
+diff --git a/src/state/session_lock.rs b/src/state/session_lock.rs
+index f0a4c9c..ef94cc8 100644
+--- a/src/state/session_lock.rs
++++ b/src/state/session_lock.rs
+@@ -44,7 +44,30 @@ pub const LOCK_CONFIRM_TIMEOUT: Duration = Duration::from_secs(1);
+ /// screen. A lock that spends both in full reaches `locked` after their sum.
+ pub const PENDING_LOCK_DEADLINE: Duration = Duration::from_secs(1);
+ 
++/// Whether the shell's lock file in `runtime_dir` says the password was already
++/// typed on the login screen, so the shell will not lock at startup. Read from
++/// the shell's own file: disagreeing with it would leave the screen black.
++pub fn shell_starts_unlocked(runtime_dir: &std::path::Path) -> bool {
++    std::fs::read_to_string(runtime_dir.join("quickshell-lock"))
++        .is_ok_and(|state| state.trim() == "unlocked")
++}
++
+ impl DriftWm {
++    /// Begin the session locked, so no key reaches it before the shell locks.
++    /// Holds the pointer in screen coords like any other lock.
++    pub fn start_locked(&mut self) {
++        let pointer = self.seat.get_pointer().unwrap();
++        let screen_pos = driftwm::canvas::canvas_to_screen(
++            driftwm::canvas::CanvasPos(pointer.current_location()),
++            self.camera(),
++            self.zoom(),
++        )
++        .0;
++        pointer.set_location(screen_pos);
++        self.session_lock = SessionLock::Starting;
++        self.mark_all_dirty();
++    }
++
+     /// Enter [`SessionLock::Locked`] on the lock surface's first commit and
+     /// start waiting for the outputs to put a lock frame on screen.
+     ///
+diff --git a/src/tests/session_lock.rs b/src/tests/session_lock.rs
+index 67d7d6d..699cf51 100644
+--- a/src/tests/session_lock.rs
++++ b/src/tests/session_lock.rs
+@@ -25,7 +25,7 @@ use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_surface_v
+ use wayland_protocols::ext::session_lock::v1::client::ext_session_lock_v1;
+ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1;
+ 
+-use crate::state::session_lock::PENDING_LOCK_DEADLINE;
++use crate::state::session_lock::{PENDING_LOCK_DEADLINE, shell_starts_unlocked};
+ use crate::state::{PointerOver, SessionLock, StageWindow};
+ 
+ use super::client::{ClientId, IdleEvent, LockEvent, TouchEvent};
+@@ -2624,3 +2624,14 @@ fn an_unplug_before_the_lock_is_entered_leaves_the_keyboard_unset() {
+ 
+     assert_eq!(keyboard_focus(&mut f), None);
+ }
++
++#[test]
++fn only_a_shell_that_says_unlocked_starts_the_session_unlocked() {
++    let dir = super::real::TempDir::new();
++    assert!(!shell_starts_unlocked(dir.path()));
++    let file = dir.path().join("quickshell-lock");
++    std::fs::write(&file, "locked 1798501790000\n").unwrap();
++    assert!(!shell_starts_unlocked(dir.path()));
++    std::fs::write(&file, "unlocked\n").unwrap();
++    assert!(shell_starts_unlocked(dir.path()));
++}

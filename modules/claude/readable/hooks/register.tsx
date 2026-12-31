@@ -22,7 +22,7 @@ const C = {
 
 const MEASURE = 90
 
-type Kind = 'math' | 'plantuml' | 'mermaid' | 'typst'
+type Kind = 'math' | 'plantuml' | 'mermaid' | 'typst' | 'sketch'
 
 type Block = (
   | { type: 'heading'; level: number; text: string }
@@ -78,6 +78,7 @@ const visualKind = (lang: string): Kind | undefined =>
   lang === 'math' ? 'math'
     : lang === 'mermaid' ? 'mermaid'
       : lang === 'typst' ? 'typst'
+      : lang === 'sketch' ? 'sketch'
       : ['plantuml', 'puml', 'uml'].includes(lang) ? 'plantuml'
         : undefined
 
@@ -502,6 +503,9 @@ export const register: Register = (on, options) => {
       '- When a flow, sequence, state machine, architecture or relationship is clearer as a picture, draw it as a ```mermaid or ```plantuml fenced block; it is drawn as an image.',
       '- A simple chart of discrete data is a ```mermaid block too: xychart-beta for bars and lines, pie for shares. An xychart has no legend, so name each series in the title or the text.',
       '- A figure computed from code (a plotted function, a geometric construction, math beside its graph) is a ```typst fenced block (Typst 0.15, so `curve`, not `path`); it is drawn as an image. Colours are the theme\'s, by name: fg, muted, accent, red, green, yellow, blue, magenta, cyan.',
+      '- To explain an idea with a picture, prefer a ```sketch fenced block, drawn by hand like Excalidraw: how parts relate, a before and after, a tree or commit graph, a physical set-up. You choose the positions, so it shows what an automatic layout cannot. Keep mermaid and plantuml for formal UML, sequences and large graphs. One piece per line, x to the right and y down, about 1200 wide:',
+      '  `box id x,y Text`, `oval id x,y Text` (centred on x,y, sized to the text), `dot id x,y Text` (small circle, name below), `a -> b: label`, `a --> b` (dashed), `a -- b` (no head), `line x,y x,y`, `arrow x,y x,y`, `curve x,y x,y x,y`, `rect x,y w,h`, `circle x,y r`, `text x,y Text`. Options go after ` | `: a colour from the list above, filled, dashed, a text size, left or right for text. `$...$` in a text is Typst math, `\\n` breaks the line.',
+      '  Define a box before linking it, align centres in rows and columns, and leave at least 330 between columns and 170 between rows (140 between dots). Links attach to the edges by themselves. Use few pieces, short labels, and one colour per meaning, but never name a colour in words: the theme changes them.',
     ].join('\n')
     return { sections: [...composed.sections, { id: 'readable:format', text, scope: 'session' as const }] }
   })

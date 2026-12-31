@@ -11,6 +11,7 @@ Singleton {
     property real now: Date.now()
     property var courses: []
     property bool loaded: false
+    property string listed: ""
     property string selected: ""
     property bool detail: false
     property bool adding: false
@@ -174,6 +175,14 @@ Singleton {
         return root.inClass(d) && left.startsWith("in ") ? "starts " + left : left;
     }
 
+    function take(text: string): void {
+        if (text === root.listed)
+            return;
+        root.courses = JSON.parse(text).courses;
+        root.listed = text;
+        root.loaded = true;
+    }
+
     function reload(): void {
         if (lister.running)
             lister.again = true;
@@ -195,6 +204,7 @@ Singleton {
     }
 
     function done(file: string): void {
+        root.listed = "";
         root.courses = root.courses.map(c => Object.assign({}, c, { deadlines: c.deadlines.filter(d => d.file !== file) }));
         root.detail = false;
         root.selected = "";
@@ -207,7 +217,7 @@ Singleton {
 
     function openNote(path: string, home: string): void {
         if (path.endsWith(".md"))
-            Quickshell.execDetached(["kitty", "--directory", home, "-e", "nvim", path]);
+            Quickshell.execDetached(["emacs", path]);
         else
             Quickshell.execDetached(["xdg-open", path]);
     }
@@ -233,6 +243,19 @@ Singleton {
     Component.onCompleted: {
         root.reload();
         watcher.running = true;
+    }
+
+    FileView {
+        id: lastFile
+        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/quickshell/deadlines-last.json`
+        printErrors: false
+        onLoaded: {
+            if (root.loaded)
+                return;
+            try {
+                root.take(text());
+            } catch (e) {}
+        }
     }
 
     FileView {
@@ -273,9 +296,11 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    root.courses = JSON.parse(text).courses;
+                    const fresh = text !== root.listed;
+                    root.take(text);
                     root.ticks = {};
-                    root.loaded = true;
+                    if (fresh)
+                        lastFile.setText(text);
                 } catch (e) {
                     root.error = "could not read the deadline notes";
                 }

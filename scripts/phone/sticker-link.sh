@@ -46,6 +46,7 @@ fit() {
     fi
     if [ "$(stat -c %s "$part")" -le $((500 << 10)) ]; then
       mv "$part" "$2"
+      cut=$seconds
       return 0
     fi
   done
@@ -53,8 +54,15 @@ fit() {
   return 1
 }
 
+sound() {
+  local peak
+  peak=$(ffmpeg -hide_banner -i "$1" -vn -t "$cut" -af volumedetect -f null - 2>&1 | sed -n 's/.*max_volume: \(-\{0,1\}[0-9]*\).*/\1/p')
+  [ -n "$peak" ] && ((peak > -60)) || return 1
+  ffmpeg -v error -y -i "$1" -vn -map_metadata -1 -t "$cut" -ac 1 -c:a libopus -b:a 64k -f ogg "$2" && [ -s "$2" ]
+}
+
 convert() {
-  local frames src=$1
+  local frames cut src=$1
   if [ "$(head -c 12 "$1" | tail -c 4)" = WEBP ]; then
     src=$1.flat.webp
     magick "$1" -coalesce -define webp:lossless=true "$src" || src=$1
@@ -62,10 +70,15 @@ convert() {
   frames=$(ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$src" || true)
   if ! [[ $frames =~ ^[0-9]+$ ]] || ((frames < 2)); then
     send "status skipped one, it is not animated"
-  elif fit "$src" "$1.webp"; then
-    send sticker "$1.webp"
-  else
+  elif ! fit "$src" "$1.webp"; then
     send "status skipped one, it does not fit under 500 KB"
+  elif ! grep -qa ANMF "$1.webp"; then
+    send "status skipped one, it converts to a single frame"
+  else
+    if sound "$1" "$1.opus"; then
+      send "sound $2" "$1.opus"
+    fi
+    send "sticker $2" "$1.webp"
   fi
 }
 
@@ -117,7 +130,7 @@ done
 if ((${#files[@]} == 0)); then
   mapfile -t files < <(
     yt-dlp -q --no-warnings --no-progress --no-simulate --print after_move:filepath \
-      -f 'bv*[height<=720]/b[height<=720]/bv*/b' --max-filesize 50M --playlist-items 1:8 \
+      -f 'bv*[height<=720]+ba/b[height<=720]/bv*[height<=720]/bv*+ba/b/bv*' --max-filesize 50M --playlist-items 1:8 \
       -o "$work/y%(autonumber)s.%(ext)s" "$url" 2>/dev/null
   )
 fi
@@ -125,6 +138,6 @@ fi
 ((${#files[@]} > 0)) || fail "no GIF or video found at that link"
 
 send "status converting ${#files[@]}"
-for f in "${files[@]}"; do
-  [ -s "$f" ] && convert "$f" &
+for i in "${!files[@]}"; do
+  [ -s "${files[i]}" ] && convert "${files[i]}" "$i" &
 done

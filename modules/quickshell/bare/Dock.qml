@@ -19,7 +19,7 @@ PanelWindow {
     readonly property string wellsKey: JSON.stringify([{ key: "shelf", label: "shelf", visible: true }]
         .concat(LocalSend.targets.map(d => ({ key: d.fingerprint, label: d.alias, visible: d.visible }))))
     readonly property var wells: JSON.parse(wellsKey)
-    readonly property int cols: Math.min(2, wells.length)
+    readonly property int cols: Math.min(3, wells.length)
     readonly property int pad: 12
 
     function describe(drag) {
@@ -52,7 +52,22 @@ PanelWindow {
     WlrLayershell.namespace: "quickshell-bare-dock"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
+    readonly property Region glass: Region {
+        item: card
+        radius: Mode.round
+        Component.onCompleted: if (Wm.canvas)
+            root.BackgroundEffect.blurRegion = this
+    }
+
     onDraggingChanged: dragging ? LocalSend.wake() : grace.restart()
+
+    component Label: Text {
+        color: Theme.fg
+        font.family: Theme.themeMono
+        font.pixelSize: Mode.barFont
+        renderType: Text.NativeRendering
+        elide: Text.ElideRight
+    }
 
     Timer {
         id: grace
@@ -69,14 +84,11 @@ PanelWindow {
         }
     }
 
-    Rectangle {
+    Frame {
         id: card
 
-        width: 460
+        width: root.cols > 2 ? 560 : 460
         height: col.implicitHeight + root.pad * 2
-        color: Mode.alpha(Theme.bgDim, 0.94)
-        border.width: 1
-        border.color: Theme.edge
         layer.enabled: root.t < 1
         layer.effect: Dither {
             progress: root.t
@@ -93,14 +105,27 @@ PanelWindow {
             width: card.width - root.pad * 2
             spacing: 10
 
-            Text {
+            Row {
                 width: parent.width
-                text: root.what || "drop here"
-                elide: Text.ElideMiddle
-                color: Theme.fg
-                font.family: Theme.themeMono
-                font.pixelSize: Theme.themeSize
-                renderType: Text.NativeRendering
+                spacing: Math.round(Mode.barFont * 0.6)
+
+                Label {
+                    text: "drop"
+                    color: Theme.fgMuted
+                }
+
+                Label {
+                    visible: root.what !== ""
+                    width: Math.min(implicitWidth, parent.width - x - onWord.implicitWidth - parent.spacing)
+                    elide: Text.ElideMiddle
+                    text: root.what
+                }
+
+                Label {
+                    id: onWord
+                    text: root.what ? "on" : "here"
+                    color: Theme.fgMuted
+                }
             }
 
             Flow {
@@ -121,8 +146,11 @@ PanelWindow {
                         readonly property bool hot: over || (root.holding && root.holdKey === modelData.key)
 
                         width: Math.floor((col.width - (root.cols - 1) * 10) / root.cols)
-                        height: root.cols === 1 ? 120 : root.wells.length > 2 ? 100 : Math.round(width * 0.75)
-                        color: Theme.bgAlt
+                        height: Math.round(Mode.barFont * 3.2)
+                        radius: Mode.roundCard
+                        color: Theme.bg
+                        border.width: 1
+                        border.color: Theme.border
 
                         onOverChanged: root.overs += over ? 1 : -1
                         Component.onDestruction: if (over) root.overs -= 1
@@ -130,32 +158,35 @@ PanelWindow {
                         Portal {
                             id: portal
                             anchors.fill: parent
-                            ink: Theme.alpha(row.dead ? Theme.fgMuted : Theme.accent, row.hot ? 0.9 : 0.25)
-                            heat: row.hot ? 1 : 0
-                            paper: Theme.bgAlt
-                            hole: Qt.vector4d(width / 2, height / 2, label.width / 2 + 4, label.height / 2)
+                            ink: Theme.alpha(row.dead ? Theme.fgMuted : Theme.accent, row.hot ? 0.9 : 0.45)
+                            heat: row.hot ? 1 : 0.4
+                            anchors.margins: 1
+                            paper: Theme.bg
+                            corner: Mode.roundCard
+                            hole: Qt.vector4d(width / 2, height / 2, wellText.width / 2 + 8, wellText.height / 2 + 2)
 
                             Behavior on ink {
                                 ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
                             }
                         }
 
-                        Rectangle {
+                        Column {
+                            id: wellText
                             anchors.centerIn: parent
-                            width: Math.min(label.implicitWidth, row.width - 24) + 12
-                            height: label.implicitHeight + 10
-                            color: "transparent"
 
-                            Text {
-                                id: label
-                                anchors.centerIn: parent
+                            Label {
+                                anchors.horizontalCenter: parent.horizontalCenter
                                 width: Math.min(implicitWidth, row.width - 24)
                                 text: row.modelData.label
-                                elide: Text.ElideRight
                                 color: row.dead ? Theme.fgMuted : Theme.fg
-                                font.family: Theme.themeMono
-                                font.pixelSize: Theme.themeSize
-                                renderType: Text.NativeRendering
+                            }
+
+                            Label {
+                                visible: row.dead
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: "not visible"
+                                color: Theme.fgMuted
+                                font.pixelSize: Math.round(Mode.barFont * 0.85)
                             }
                         }
 
@@ -193,21 +224,19 @@ PanelWindow {
             scale: Math.pow(0.15, shrink)
             width: Math.min(chipLabel.implicitWidth + 16, 220)
             height: chipLabel.implicitHeight + 8
+            radius: Mode.roundRow
             color: Theme.bg
             border.width: 1
             border.color: Theme.edge
             opacity: 0
 
-            Text {
+            Label {
                 id: chipLabel
                 anchors.centerIn: parent
                 width: Math.min(implicitWidth, 204)
                 text: root.what
                 elide: Text.ElideMiddle
-                color: Theme.fg
-                font.family: Theme.themeMono
-                font.pixelSize: Theme.themeSize - 1
-                renderType: Text.NativeRendering
+                font.pixelSize: Mode.barFont - 1
             }
         }
     }

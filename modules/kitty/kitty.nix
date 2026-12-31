@@ -45,7 +45,6 @@
         window_padding_width = "0 0 0 0";
         allow_remote_control = "socket-only";
         listen_on = "unix:/tmp/kitty-{kitty_pid}";
-        symbol_map = "U+100000-U+1006FF Lucide Term";
       };
       extraConfig = ''
         globinclude look.conf
@@ -58,7 +57,7 @@
       font_size {{sizePt}}
 
       background {{bg}}
-      transparent_background_colors {{bgDim}} {{bgAlt}}
+      transparent_background_colors {{bgDim}} {{bgAlt}} {{border}}
       foreground {{fg}}
       dim_opacity {{dimOpacity}}
       cursor {{accent}}

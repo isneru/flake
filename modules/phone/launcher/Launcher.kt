@@ -26,7 +26,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Insets
-import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.graphics.Typeface
@@ -97,8 +96,6 @@ import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.URL
-import java.util.Collections
-import java.util.WeakHashMap
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.pow
@@ -122,14 +119,12 @@ const val MORPH = 220L
 const val GLIDE = 110L
 const val SHIFT = 14
 const val RADIUS = 26
-const val DESIGN = "design"
 const val HEADED = "headed"
 private const val PICK = 7
 val SWATCHES = listOf("red", "green", "yellow", "blue", "magenta", "cyan")
 private val COLORS = listOf("bgDim", "bgAlt", "border", "fg", "fgDim", "fgMuted", "accent", "error", "success") + SWATCHES
 private val HEX = Regex("#[0-9a-fA-F]{6}")
 const val WALLS = "walls"
-const val BACKDROP = "backdrop.jpg"
 private val ID = Regex("[A-Za-z0-9._+-]+")
 
 fun mix(a: Int, b: Int, t: Float) = Color.rgb(
@@ -137,6 +132,16 @@ fun mix(a: Int, b: Int, t: Float) = Color.rgb(
     (Color.green(a) + (Color.green(b) - Color.green(a)) * t).roundToInt(),
     (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).roundToInt(),
 )
+
+fun readable(ink: Int, paper: Int, fg: Int): Int {
+    val back = Color.luminance(paper)
+    for (step in 0..9) {
+        val out = mix(ink, fg, step / 10f)
+        val front = Color.luminance(out)
+        if ((maxOf(front, back) + 0.05f) / (minOf(front, back) + 0.05f) >= 4.5f) return out
+    }
+    return fg
+}
 
 private fun render(layer: Drawable, inset: Int): IntArray {
     val full = Bitmap.createBitmap(GRID, GRID, Bitmap.Config.ARGB_8888)
@@ -176,12 +181,6 @@ class ThemeReceiver : BroadcastReceiver() {
         theme.optString("bg").takeIf(HEX::matches)?.let { clean.put("bg", it) }
         clean.put("font", theme.optString("font").filter(Char::isLetterOrDigit))
         clean.put("name", theme.optString("name").filter { it.isLetterOrDigit() || it == '-' })
-        clean.put("look", if (theme.optString("look") == "solid") "solid" else "flat")
-        val image = theme.optString("backdrop").takeIf { it.length < 400_000 }
-            ?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() }
-            ?.takeIf { BitmapFactory.decodeByteArray(it, 0, it.size) != null }
-        val file = File(context.filesDir, BACKDROP)
-        if (image == null) file.delete() else file.writeBytes(image)
         val wall = theme.optString("wall")
         context.getSharedPreferences(WALLS, Context.MODE_PRIVATE).edit().putString("current", if (ID.matches(wall)) wall else "").apply()
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -241,7 +240,7 @@ class ThemeProvider : ContentProvider() {
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): Cursor {
         val prefs = requireContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val theme = runCatching { JSONObject(prefs.getString(PREFS, null) ?: "{}") }.getOrDefault(JSONObject())
-        return MatrixCursor(arrayOf(PREFS)).apply { addRow(arrayOf(theme.put(DESIGN, prefs.getString(DESIGN, "oneui")).toString())) }
+        return MatrixCursor(arrayOf(PREFS)).apply { addRow(arrayOf(theme.toString())) }
     }
 
     override fun getType(uri: Uri) = "vnd.android.cursor.item/vnd.dev.neru.bare.theme"
@@ -280,46 +279,6 @@ class WallReceiver : BroadcastReceiver() {
             }
             else -> walls.edit().putString("status", intent.getStringExtra("status").orEmpty().filter { it.isLetter() || it == ' ' }).apply()
         }
-    }
-}
-
-class Frost(private val home: Home) : GradientDrawable() {
-    private val at = IntArray(2)
-    private val drawn = IntArray(2)
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private var framed = false
-
-    fun follow() {
-        val view = callback as? View ?: return
-        if (!framed || !view.isAttachedToWindow) return
-        view.getLocationOnScreen(at)
-        if (!at.contentEquals(drawn)) invalidateSelf()
-    }
-
-    override fun draw(canvas: Canvas) {
-        val view = callback as? View
-        val image = home.backdrop
-        framed = view != null && image != null && !nested(view)
-        if (framed) {
-            view!!.getLocationOnScreen(drawn)
-            val screen = home.windowManager.currentWindowMetrics.bounds
-            canvas.save()
-            canvas.clipRect(bounds)
-            canvas.translate(bounds.left - drawn[0].toFloat(), bounds.top - drawn[1].toFloat())
-            canvas.scale(screen.width() / image!!.width.toFloat(), screen.height() / image.height.toFloat())
-            canvas.drawBitmap(image, 0f, 0f, paint)
-            canvas.restore()
-        }
-        super.draw(canvas)
-    }
-
-    private fun nested(view: View): Boolean {
-        var parent = view.parent
-        while (parent is View) {
-            if (parent.background is Frost) return true
-            parent = parent.parent
-        }
-        return false
     }
 }
 
@@ -414,15 +373,8 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     private var colors = mapOf<String, Int>()
     var name = ""
         private set
-    private var solid = false
-    var backdrop: Bitmap? = null
-        private set
-    private val frosts: MutableSet<Frost> = Collections.newSetFromMap(WeakHashMap())
-    var face: Typeface = Typeface.MONOSPACE
-        private set
-    var oneui = true
-        private set
-    val heavy: Typeface get() = if (oneui) Typeface.create(Typeface.DEFAULT, 600, false) else face
+    val face: Typeface = Typeface.DEFAULT
+    val heavy: Typeface get() = Typeface.create(Typeface.DEFAULT, 600, false)
     private val symbols by lazy { Typeface.createFromAsset(assets, "icons.ttf") }
 
     private val minute = object : Runnable {
@@ -451,11 +403,11 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 stateListAnimator = bounce(0.9f)
-                addView(icon(if (oneui) 54 else 44))
+                addView(icon(54))
                 addView(
-                    text(if (oneui) 12f else 11f, if (oneui) "fg" else "fgDim").apply {
+                    text(12f, "fg").apply {
                         gravity = Gravity.CENTER
-                        maxLines = if (oneui) 1 else 2
+                        maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                         setPadding(0, dp(6), 0, 0)
                     },
@@ -518,10 +470,6 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         beam = Beam(this, runCatching { JSONObject(assets.open("localsend.json").bufferedReader().use { it.readText() }) }.getOrDefault(JSONObject()))
         beam.changed = ::portalTile
         Inbox.start(this)
-        window.decorView.viewTreeObserver.addOnPreDrawListener {
-            frosts.forEach(Frost::follow)
-            true
-        }
         build()
         if (saved == null) shared(intent)
     }
@@ -553,7 +501,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (touchBlocked()) return true
+        if (touchBlocked(event)) return true
         gestures.onTouchEvent(event)
         return super.dispatchTouchEvent(event)
     }
@@ -634,29 +582,18 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         return out
     }
 
-    fun say(value: String) = if (oneui) value else value.lowercase()
+    fun cap(value: CharSequence): CharSequence = if (value.isNotEmpty()) value[0].titlecase() + value.substring(1) else value
 
-    fun cap(value: CharSequence): CharSequence = if (oneui && value.isNotEmpty()) value[0].titlecase() + value.substring(1) else value
-
-    fun frost(tint: Int) = Frost(this).apply {
-        setColor(tint)
-        frosts += this
-    }
-
-    fun frame() = if (oneui) {
-        lift(frost(color("card")), color("card")).apply { cornerRadius = dp(RADIUS).toFloat() }
-    } else {
-        frost(veil(0xe0)).apply { setStroke(dp(1), color("border")) }
-    }
+    fun frame() = lift(GradientDrawable(), color("card")).apply { cornerRadius = dp(RADIUS).toFloat() }
 
     fun round(key: String, radius: Int = 999) = GradientDrawable().apply {
         setColor(color(key))
-        if (oneui) cornerRadius = dp(radius).toFloat()
+        cornerRadius = dp(radius).toFloat()
     }
 
     fun dot(key: String) = GradientDrawable().apply {
         setColor(color(key))
-        if (oneui) shape = GradientDrawable.OVAL
+        shape = GradientDrawable.OVAL
     }
 
     fun tint(view: View, key: String) {
@@ -674,12 +611,12 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     fun tile(vararg children: View) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = frame()
-        if (oneui) setPadding(dp(18), dp(13), dp(18), dp(13)) else setPadding(dp(14), dp(12), dp(14), dp(12))
+        setPadding(dp(18), dp(13), dp(18), dp(13))
         children.forEach(::addView)
     }
 
     fun group(vararg children: View) = tile(*children).apply {
-        setPadding(dp(if (oneui) 18 else 14), dp(2), dp(if (oneui) 18 else 14), dp(2))
+        setPadding(dp(18), dp(2), dp(18), dp(2))
     }
 
     private fun quick(badge: View, title: View, detail: View) =
@@ -772,7 +709,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
 
     fun meter() = FrameLayout(this).apply {
         background = round("fgMuted").apply { setColor(fill("fgMuted", 0x33)) }
-        clipToOutline = oneui
+        clipToOutline = true
         addView(View(this@Home).apply { pivotX = 0f; scaleX = 0f; background = round("accent") }, MATCH_PARENT, MATCH_PARENT)
     }
 
@@ -819,9 +756,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         return if (rows?.tag == HEADED) rows.getChildAt(1) as? ViewGroup else rows
     }
 
-    fun veil(alpha: Int) = fill("bgDim", if (solid || oneui) 0xff else alpha)
-
-    fun title(value: String) = line(if (oneui) 22f else 28f, "fg", value).apply { typeface = heavy }
+    fun title(value: String) = line(22f, "fg", value).apply { typeface = heavy }
 
     fun empty(icon: String, label: String) = column(
         glyph(icon, "fgMuted", 48).apply { alpha = 0.6f },
@@ -833,20 +768,16 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
 
     private fun icon(size: Int) = ImageView(this).apply {
         scaleType = ImageView.ScaleType.FIT_XY
-        val inset = dp(if (oneui) size * 2 / 9 else size * 3 / 22)
+        val inset = dp(size * 2 / 9)
         setPadding(inset, inset, inset, inset)
         layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
         tag = size
     }
 
     private fun draw(box: ImageView, app: App) {
-        box.background = if (oneui) {
-            lift(GradientDrawable(), color("bgAlt")).apply {
-                cornerRadius = dp(box.tag as Int) * 0.32f
-            }.also { box.elevation = dp(2).toFloat() }
-        } else {
-            frame()
-        }
+        box.background = lift(GradientDrawable(), color("bgAlt")).apply {
+            cornerRadius = dp(box.tag as Int) * 0.32f
+        }.also { box.elevation = dp(2).toFloat() }
         box.setImageDrawable(BitmapDrawable(resources, app.pixels).apply { isFilterBitmap = false })
         box.setColorFilter(color("accent"), PorterDuff.Mode.SRC_IN)
     }
@@ -863,17 +794,14 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             "page" to color("bgDim"),
             "card" to if (dark) mix(bg, color("bgAlt"), 0.35f) else bg,
         )
+        colors = colors + mapOf("number" to "cyan", "named" to "blue", "kind" to "green").mapValues { readable(color(it.value), color("card"), color("fg")) }
         name = theme.optString("name")
-        oneui = prefs.getString(DESIGN, "oneui") != "bare"
-        solid = theme.optString("look") == "solid"
-        backdrop = if (solid || oneui) null else BitmapFactory.decodeFile(File(filesDir, BACKDROP).path)
         if (name == switching) switching = null
-        face = if (oneui) Typeface.DEFAULT else font(theme.optString("font"))
         val open = stack.map { it.key }
         stack.clear()
 
-        val hour = clock("HH:mm", if (oneui) 58f else 54f, "fg").apply { if (oneui) typeface = Typeface.create(Typeface.DEFAULT, 300, false) }
-        val time = press(tile(hour, clock(if (oneui) "EEE, d MMMM" else "EEE d MMMM", if (oneui) 15f else 14f, "fgMuted")), 0.97f) {
+        val hour = clock("HH:mm", 58f, "fg").apply { typeface = Typeface.create(Typeface.DEFAULT, 300, false) }
+        val time = press(tile(hour, clock("EEE, d MMMM", 15f, "fgDim")), 0.97f) {
             runCatching { startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
         }
         sky = glyph("cloud", "fgMuted", 36)
@@ -882,14 +810,14 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         val weather = press(tile(sky, degrees, spread).apply { gravity = Gravity.CENTER }, 0.97f) { go("weather") }
 
         power = glyph("battery-medium", "accent", 14)
-        meters = List(3) { meter() to text(11f, "fgMuted").after(6) }
+        meters = List(3) { meter() to text(11f, "number").after(6) }
         val system = press(
             tile(
                 LinearLayout(this).apply {
                     for ((i, icon) in listOf(power, glyph("memory-stick", "accent", 14), glyph("hard-drive", "accent", 14)).withIndex()) {
                         val (bar, value) = meters[i]
                         addView(
-                            column(strip(icon, value), bar.apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(if (oneui) 6 else 3)) }.below(8)),
+                            column(strip(icon, value), bar.apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(6)) }.below(8)),
                             LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(16) },
                         )
                     }
@@ -914,13 +842,11 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         cover = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) }
-            if (oneui) {
-                background = round("bgAlt", 12)
-                clipToOutline = true
-            }
+            background = round("bgAlt", 12)
+            clipToOutline = true
         }
         track = line(14f, "fg")
-        artist = line(12f, "fgMuted")
+        artist = line(12f, "named")
         toggle = glyph("play", "accent", 20)
         val prev = glyph("skip-back", "accent", 20)
         val next = glyph("skip-forward", "accent", 20)
@@ -939,38 +865,27 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             ),
             0.97f,
         ) { if (granted()) go("player") else startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-        if (oneui) {
-            words.addView(progress.apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(3)) }.below(6))
-            playing.setPadding(dp(18), dp(10), dp(18), dp(10))
-        } else {
-            playing.addView(progress.apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(2)) }.below(10))
-        }
+        words.addView(progress.apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(3)) }.below(6))
+        playing.setPadding(dp(18), dp(10), dp(18), dp(10))
 
         screen = glyph("monitor", "fgMuted", 20)
-        link = if (oneui) {
-            FrameLayout(this).apply {
-                background = dot("fgMuted").apply { setColor(mix(color("card"), color("fgMuted"), 0.22f)) }
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-                put(screen)
-            }
-        } else {
-            View(this).apply {
-                background = dot("fgMuted")
-                layoutParams = LinearLayout.LayoutParams(dp(3), MATCH_PARENT)
-            }
+        link = FrameLayout(this).apply {
+            background = dot("fgMuted").apply { setColor(mix(color("card"), color("fgMuted"), 0.22f)) }
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            put(screen)
         }
-        way = line(if (oneui) 13f else 12f, "fgMuted")
-        val pc = press(quick(link, line(15f, "fg", say("PC")).apply { typeface = heavy }, way), 0.96f) { connect() }
+        way = line(13f, "named")
+        val pc = press(quick(link, line(15f, "fg", "PC").apply { typeface = heavy }, way), 0.96f) { connect() }
         scheme = line(15f, "fg")
         chips = strip().apply {
-            for (key in listOf("accent") + SWATCHES) addView(View(this@Home).apply { background = dot(key) }, LinearLayout.LayoutParams(dp(if (oneui) 10 else 8), dp(if (oneui) 10 else 8)).apply { marginEnd = dp(if (oneui) 4 else 3) })
+            for (key in listOf("accent") + SWATCHES) addView(View(this@Home).apply { background = dot(key) }, LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(4) })
         }
         val look = press(
             quick(
                 View(this).apply {
                     setBackgroundColor(color("accent"))
                     layoutParams = LinearLayout.LayoutParams(dp(3), MATCH_PARENT)
-                    if (oneui) visibility = View.GONE
+                    visibility = View.GONE
                 },
                 scheme.apply { typeface = heavy },
                 chips.below(6),
@@ -980,7 +895,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
 
         ripple = Ripple(this).apply {
             cell = 2 * resources.displayMetrics.density
-            if (oneui) corner = dp(RADIUS - 2).toFloat()
+            corner = dp(RADIUS - 2).toFloat()
         }
         gate = line(13f, "fg").apply {
             maxWidth = resources.displayMetrics.widthPixels - dp(72)
@@ -989,7 +904,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         flow = meter().apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(6)) }.below(8)
         cardTitle = line(13f, "fg")
         heroNum = text(22f, "fg")
-        heroUnit = line(12f, "fgMuted").after(8)
+        heroUnit = line(12f, "number").after(8)
         heroRow = strip(heroNum, heroUnit).apply { gravity = Gravity.BOTTOM; isBaselineAligned = true }.below(2)
         card = column(cardTitle, heroRow, flow).apply {
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -997,8 +912,8 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         }
         well = FrameLayout(this).apply {
             background = frame()
-            clipToOutline = oneui
-            minimumHeight = dp(if (oneui) 64 else 76)
+            clipToOutline = true
+            minimumHeight = dp(64)
             addView(ripple, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
             put(gate)
             addView(card, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER_VERTICAL))
@@ -1006,27 +921,27 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         sweep = Sweep(well)
         val portal = press(well, 0.97f) { portal() }
 
-        val bar = press(tile(strip(glyph("search", "fgMuted", 16), text(15f, "fgMuted", say("Search")).after(10))).apply { if (oneui) background = round("card") }, 0.98f) { open() }
-        edits = strip(pill(say("Add widget"), false) { widgets() }, pill(say("New page"), false) { extend() }.after(8), space(), pill(say("Done"), true) { board.edit(false) }).apply {
+        val bar = press(tile(strip(glyph("search", "fgMuted", 16), text(15f, "fgMuted", "Search").after(10))).apply { background = round("card") }, 0.98f) { open() }
+        edits = strip(pill("Add widget", false) { widgets() }, pill("New page", false) { extend() }.after(8), space(), pill("Done", true) { board.edit(false) }).apply {
             visibility = View.GONE
             setPadding(0, dp(8), 0, dp(4))
         }
         cards = listOf(
-            Widget("clock", say("Clock"), "clock-4", 3, 4, time, 2),
-            Widget("weather", say("Weather"), "sun", 2, 2, weather, 2),
-            Widget("system", say("System"), "cpu", 3, 6, system),
-            Widget("agenda", say("Agenda"), "calendar", 3, 6, plans),
-            Widget("deadlines", say("Deadlines"), "list-todo", 3, 6, todo, 2),
-            Widget("remote", say("Remote"), "presentation", 4, 6, remoteTile()),
-            Widget("media", say("Media"), "music", 4, 6, playing),
-            Widget("pc-media", say("PC media"), "music", 4, 6, pcMediaTile()),
-            Widget("pc-volume", say("PC volume"), "volume-2", 4, 6, volumeTile()),
-            Widget("slides", say("Slides"), "presentation", 4, 6, slidesTile(), 2),
-            Widget("pc-lock", say("Lock PC"), "lock", 3, 3, lockTile()),
-            Widget("touchpad", say("Touchpad"), "mouse", 3, 3, touchpadTile()),
-            Widget("portal", say("Portal"), "radio", 3, 6, portal),
-            Widget("pc", say("PC"), "monitor", 2, 3, pc),
-            Widget("theme", say("Theme"), "palette", 2, 3, look),
+            Widget("clock", "Clock", "clock-4", 3, 4, time, 2),
+            Widget("weather", "Weather", "sun", 2, 2, weather, 2),
+            Widget("system", "System", "cpu", 3, 6, system),
+            Widget("agenda", "Agenda", "calendar", 3, 6, plans),
+            Widget("deadlines", "Deadlines", "list-todo", 3, 6, todo, 2),
+            Widget("remote", "Remote", "presentation", 4, 6, remoteTile()),
+            Widget("media", "Media", "music", 4, 6, playing),
+            Widget("pc-media", "PC media", "music", 4, 6, pcMediaTile()),
+            Widget("pc-volume", "PC volume", "volume-2", 4, 6, volumeTile()),
+            Widget("slides", "Slides", "presentation", 4, 6, slidesTile(), 2),
+            Widget("pc-lock", "Lock PC", "lock", 3, 3, lockTile()),
+            Widget("touchpad", "Touchpad", "mouse", 3, 3, touchpadTile()),
+            Widget("portal", "Portal", "radio", 3, 6, portal),
+            Widget("pc", "PC", "monitor", 2, 3, pc),
+            Widget("theme", "Theme", "palette", 2, 3, look),
         )
         pager = Pages(this) { bead() }
         beads = strip().apply {
@@ -1039,13 +954,12 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             addView(pager, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(beads, MATCH_PARENT, WRAP_CONTENT)
             addView(edits, MATCH_PARENT, WRAP_CONTENT)
-            if (!oneui) addView(bar)
         }
 
         val clear = button(glyph("x", "fgMuted", 14)) { query.text.clear() }.apply { visibility = View.GONE }
         query = EditText(this).apply {
             background = null
-            hint = say("Search")
+            hint = "Search"
             textSize = 16f
             typeface = face
             setTextColor(color("fg"))
@@ -1074,8 +988,8 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         }
         grid = GridView(this).apply {
             adapter = cells
-            numColumns = if (oneui) 5 else 4
-            verticalSpacing = dp(if (oneui) 20 else 16)
+            numColumns = 5
+            verticalSpacing = dp(20)
             selector = ColorDrawable(Color.TRANSPARENT)
             isVerticalScrollBarEnabled = false
             setPadding(0, dp(18), 0, 0)
@@ -1091,33 +1005,28 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             isClickable = true
-            background = frost(veil(0xf0))
+            background = ColorDrawable(color("bgDim"))
+            addView(grid, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(
                 strip(glyph("search", "fgMuted", 16), query.apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }, clear).apply {
-                    background = if (oneui) round("card") else frame()
+                    background = round("card")
                     setPadding(dp(14), 0, dp(4), 0)
                 },
                 MATCH_PARENT,
                 WRAP_CONTENT,
             )
-            addView(grid, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
 
-        val margin = (minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels) * 0.08f).roundToInt() - dp(12)
         options = column().apply {
-            if (oneui) {
-                background = frame()
-                isClickable = true
-                setPadding(dp(24), dp(24), dp(24), dp(12))
-            } else {
-                setPadding(margin, margin * 3 / 4, margin, margin * 3 / 5)
-            }
+            background = frame()
+            isClickable = true
+            setPadding(dp(24), dp(24), dp(24), dp(12))
         }
         sheet = FrameLayout(this).apply {
             visibility = View.GONE
-            background = if (oneui) ColorDrawable(Color.argb(0x80, 0, 0, 0)) else frost(veil(0xd6))
+            background = ColorDrawable(Color.argb(0x80, 0, 0, 0))
             setOnClickListener { hide() }
-            if (oneui) addView(options, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM)) else addView(options, MATCH_PARENT, MATCH_PARENT)
+            addView(options, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
         }
 
         root = FrameLayout(this).apply {
@@ -1261,20 +1170,16 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         stack.lastOrNull()?.update?.invoke()
         Thread {
             val route = when {
-                tether().isNotEmpty() -> say("USB tether")
-                online() -> say("Tailnet")
+                tether().isNotEmpty() -> "USB tether"
+                online() -> "Tailnet"
                 else -> null
             }
             runOnUiThread {
-                val key = if (route == null) "fgMuted" else if (route == say("USB tether")) "success" else "accent"
-                if (oneui) {
-                    (link.background as GradientDrawable).setColor(mix(color("card"), color(key), 0.22f))
-                    mark(screen, "monitor", key)
-                } else {
-                    tint(link, key)
-                }
-                way.text = route ?: say("Offline")
-                remoteState(route?.let { it == say("USB tether") })
+                val key = if (route == null) "fgMuted" else if (route == "USB tether") "success" else "accent"
+                (link.background as GradientDrawable).setColor(mix(color("card"), color(key), 0.22f))
+                mark(screen, "monitor", key)
+                way.text = route ?: "Offline"
+                remoteState(route?.let { it == "USB tether" })
             }
         }.start()
         weather(false)
@@ -1465,7 +1370,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         agenda.removeAllViews()
         if (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
             agenda.addView(glyph("calendar", "fgMuted", 18))
-            agenda.addView(text(14f, "fgMuted", say("Allow calendar")).after(12))
+            agenda.addView(text(14f, "fgMuted", "Allow calendar").after(12))
             return
         }
         val now = System.currentTimeMillis()
@@ -1473,7 +1378,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         val next = found.firstOrNull { !it.allDay } ?: found.firstOrNull()
         if (next == null) {
             agenda.addView(glyph("calendar", "fgMuted", 18))
-            agenda.addView(text(14f, "fgMuted", say("Free this week")).after(12))
+            agenda.addView(text(14f, "fgMuted", "Free this week").after(12))
             return
         }
         val today = LocalDate.now()
@@ -1481,17 +1386,17 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         val more = found.count { it !== next && !it.allDay && it.on(today) }
         val tint = if (running) "success" else "accent"
         val bar = View(this).apply { background = round(tint) }
-        agenda.addView(bar, LinearLayout.LayoutParams(dp(if (oneui) 4 else 3), MATCH_PARENT).apply { marginEnd = dp(12) })
+        agenda.addView(bar, LinearLayout.LayoutParams(dp(4), MATCH_PARENT).apply { marginEnd = dp(12) })
         if (running) busy(bar, true)
         val where = next.where()
         agenda.addView(
-            column(line(15f, "fg", next.label()).apply { typeface = heavy }, strip(glyph("map-pin", "fgMuted", 12), line(12f, "fgDim", where).after(6)).below(4).apply { if (where.isBlank()) visibility = View.GONE }),
+            column(line(15f, "fg", next.label()).apply { typeface = heavy }, strip(glyph("map-pin", "named", 12), line(12f, "named", where).after(6)).below(4).apply { if (where.isBlank()) visibility = View.GONE }),
             LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f),
         )
         agenda.addView(
             column(
                 text(14f, tint, until(next, now)).below(0),
-                text(11f, "fgMuted", "+$more today").below(2).apply { if (more == 0) visibility = View.GONE },
+                text(11f, "number", "+$more today").below(2).apply { if (more == 0) visibility = View.GONE },
             ).apply { gravity = Gravity.END },
             LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(8) },
         )
@@ -1500,10 +1405,10 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     private fun until(event: Event, now: Long): String {
         val minutes = (event.begin - now) / 60_000
         return when {
-            event.begin <= now -> say("Now")
-            minutes < 60 -> say("In ${minutes}m")
+            event.begin <= now -> "Now"
+            minutes < 60 -> "In ${minutes}m"
             event.on(LocalDate.now()) -> DateFormat.format("HH:mm", event.begin).toString()
-            else -> say(DateFormat.format("EEE", event.begin).toString())
+            else -> DateFormat.format("EEE", event.begin).toString()
         }
     }
 
@@ -1568,7 +1473,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             mark(sky, sky(now.getInt("weather_code"), now.optInt("is_day", 1) == 1), "accent")
             degrees.text = "${now.getDouble("temperature_2m").roundToInt()}°"
             spread.text = span(
-                "↑${daily.getJSONArray("temperature_2m_max").getDouble(0).roundToInt()}°  " to "fgDim",
+                "↑${daily.getJSONArray("temperature_2m_max").getDouble(0).roundToInt()}°  " to "number",
                 "↓${daily.getJSONArray("temperature_2m_min").getDouble(0).roundToInt()}°" to "fgMuted",
             )
         }.onFailure {
@@ -1659,7 +1564,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         val current = music()
         val rows = column()
         for (app in choices) {
-            val box = icon(36).apply { if (!oneui) setPadding(dp(4), dp(4), dp(4), dp(4)) }
+            val box = icon(36)
             draw(box, app)
             rows.addView(
                 press(
@@ -1678,8 +1583,8 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
                 WRAP_CONTENT,
             )
         }
-        if (choices.isEmpty()) rows.addView(text(15f, "fgMuted", say("No music apps found")))
-        show(title(say("Default music app")), rows)
+        if (choices.isEmpty()) rows.addView(text(15f, "fgMuted", "No music apps found"))
+        show(title("Default music app"), rows)
     }
 
     fun playing() = controller?.playbackState?.state == PlaybackState.STATE_PLAYING
@@ -1713,8 +1618,8 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         controller = player
         val meta = player?.metadata
         track.text = when {
-            !allowed -> say("Allow access")
-            meta == null -> say("Nothing playing")
+            !allowed -> "Allow access"
+            meta == null -> "Nothing playing"
             else -> meta.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
         }
         track.setTextColor(color(if (meta == null) "fgMuted" else "fg"))
@@ -1723,7 +1628,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         val art = artwork(meta)
         cover.setImageBitmap(art)
         cover.visibility = if (art == null) View.GONE else View.VISIBLE
-        progress.visibility = if (meta != null) View.VISIBLE else if (oneui) View.GONE else View.INVISIBLE
+        progress.visibility = if (meta != null) View.VISIBLE else View.GONE
         if (mark(toggle, if (playing()) "pause" else "play", "accent")) bump(toggle)
         keys.forEach { (it.parent as View).visibility = if (player == null && it !== toggle) View.GONE else View.VISIBLE }
         toggle.alpha = if (allowed) 1f else 0.35f
@@ -1969,7 +1874,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         val pinned = pinned()
         val target = Uri.fromParts("package", app.component.packageName, null)
         val items = listOf<Triple<String, String, () -> Unit>>(
-            Triple(if (app.id in pinned) "pin-off" else "pin", say(if (app.id in pinned) "Unpin" else "Pin")) {
+            Triple(if (app.id in pinned) "pin-off" else "pin", if (app.id in pinned) "Unpin" else "Pin") {
                 val spots = JSONObject(state.getString("spots", "{}")).apply { remove(app.id) }
                 state.edit()
                     .putString("pins", JSONArray(if (app.id in pinned) pinned - app.id else pinned + app.id).toString())
@@ -1977,8 +1882,8 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
                     .apply()
                 pin()
             },
-            Triple("info", say("App info")) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, target)) },
-            Triple("trash-2", say("Uninstall")) { startActivity(Intent(Intent.ACTION_DELETE, target)) },
+            Triple("info", "App info") { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, target)) },
+            Triple("trash-2", "Uninstall") { startActivity(Intent(Intent.ACTION_DELETE, target)) },
         )
         val box = icon(44)
         draw(box, app)
@@ -2009,7 +1914,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     private fun widgets() {
         val rows = column()
         val missing = cards.filter { card -> boards.none { board -> board.specs.any { it.id == card.id } } }
-        if (missing.isEmpty()) rows.addView(text(15f, "fgMuted", say("Every widget is already on the home screen.")))
+        if (missing.isEmpty()) rows.addView(text(15f, "fgMuted", "Every widget is already on the home screen."))
         for (widget in missing) {
             rows.addView(
                 press(strip(glyph(widget.icon, "accent", 20), text(17f, "fg", widget.label).after(16)).apply { setPadding(0, dp(14), 0, dp(14)) }, 0.98f) {
@@ -2020,7 +1925,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
                 WRAP_CONTENT,
             )
         }
-        show(title(say("Add widget")), rows)
+        show(title("Add widget"), rows)
     }
 
     private fun show(title: View, rows: LinearLayout) {
@@ -2034,10 +1939,8 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
         sheet.visibility = View.VISIBLE
         sheet.alpha = 0f
         glide(sheet).alpha(1f).start()
-        if (oneui) {
-            options.translationY = dp(48).toFloat()
-            glide(options, MORPH).translationY(0f).start()
-        }
+        options.translationY = dp(48).toFloat()
+        glide(options, MORPH).translationY(0f).start()
         rise(rows)
     }
 
@@ -2049,7 +1952,7 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
             return
         }
         glide(sheet, EXIT).alpha(0f).withEndAction { sheet.visibility = View.GONE }.start()
-        if (oneui) glide(options, EXIT).translationY(options.translationY + dp(48)).start()
+        glide(options, EXIT).translationY(options.translationY + dp(48)).start()
     }
 
     private fun switch(theme: String) {
@@ -2061,11 +1964,6 @@ class Home : Activity(), SharedPreferences.OnSharedPreferenceChangeListener {
     }
 
     fun choose(theme: String) = switch(theme)
-
-    fun redesign() {
-        prefs.edit().putString(DESIGN, if (oneui) "bare" else "oneui").apply()
-        contentResolver.notifyChange(THEME, null)
-    }
 
     fun wallpapers() {
         val have = File(filesDir, WALLS).list().orEmpty().filter(ID::matches)

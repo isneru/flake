@@ -277,10 +277,6 @@ Singleton {
         return fresh.length;
     }
 
-    function stageShelf() {
-        return stage(Shelf.items.filter(i => i.state === "file").map(i => i.path));
-    }
-
     property var sizes: ({})
     readonly property int outboxBytes: outbox.reduce((n, p) => n + (sizes[p] ?? 0), 0)
 
@@ -397,10 +393,6 @@ Singleton {
 
     function unstage(path) {
         outbox = outbox.filter(p => p !== path);
-    }
-
-    function clearOutbox() {
-        outbox = [];
     }
 
     function sendTo(peer) {

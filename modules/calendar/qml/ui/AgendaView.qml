@@ -1,5 +1,7 @@
 import QtQuick
+import Quickshell
 import "root:/singletons"
+import "root:/components"
 import "root:/store"
 
 Item {
@@ -13,12 +15,14 @@ Item {
             if (day !== head) {
                 head = day;
                 out.push({
+                    key: `day/${day}`,
                     head: true,
                     day: day,
                     e: null
                 });
             }
             out.push({
+                key: `${e.key}/${e.s}`,
                 head: false,
                 day: day,
                 e: e
@@ -32,8 +36,15 @@ Item {
         anchors.fill: parent
         visible: !root.rows.length
 
+        Skeleton {
+            width: parent.width
+            rowHeight: 50
+            loading: !Cal.ready
+        }
+
         Empty {
             anchors.centerIn: parent
+            visible: Cal.ready
             glyph: "calendar-check"
             title: "Nothing coming up"
         }
@@ -45,7 +56,17 @@ Item {
         anchors.fill: parent
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        model: root.rows
+        model: ScriptModel {
+            values: root.rows
+            objectProp: "key"
+        }
+
+        Connections {
+            target: Cal
+            function onDayChanged(): void {
+                Qt.callLater(view.positionViewAtBeginning);
+            }
+        }
 
         delegate: Item {
             id: row
@@ -101,7 +122,7 @@ Item {
                     text: row.modelData.e ? Cal.span(row.modelData.e) : ""
                     font.family: Style.monoFamily
                     font.pixelSize: Style.small
-                    color: Style.dim
+                    color: Theme.time
                 }
 
                 Rectangle {
@@ -138,7 +159,7 @@ Item {
                         elide: Text.ElideRight
                         font.family: Style.family
                         font.pixelSize: Style.small
-                        color: Style.faint
+                        color: Theme.named
                     }
                 }
             }

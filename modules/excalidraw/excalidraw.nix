@@ -45,10 +45,13 @@
         name = "excalidraw";
         runtimeInputs = [
           # keep-sorted start
-          pkgs.hyprland
           quickshell
           # keep-sorted end
         ];
+        runtimeEnv = {
+          __EGL_VENDOR_LIBRARY_FILENAMES = "/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json";
+          VK_DRIVER_FILES = "/run/opengl-driver/share/vulkan/icd.d/intel_icd.x86_64.json";
+        };
         text = ''
           export EXCALIDRAW_WEB=${web}
         ''

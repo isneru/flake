@@ -1,4 +1,6 @@
 import json
+import os
+import re
 import shutil
 import sqlite3
 import time
@@ -22,6 +24,8 @@ def _like(word):
         "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     )
 
+
+_SCORE = "visits / (1 + max(:now - atime, 0) / 604800.0)"
 
 _CACHES = (
     "GPUCache",
@@ -68,9 +72,31 @@ def _write_pairs(path, pairs):
     path.write_text("".join(f"{k} {v}\n" for k, v in pairs.items()))
 
 
+def _read_json(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _site(url):
+    """The scheme, host and host without www of a web address, or None."""
+    m = re.match(r"(https?)://((?:www\.)?([^/?#]+))", url, re.IGNORECASE)
+    return (m[1], m[2], m[3].lower()) if m else None
+
+
+def _read_light():
+    try:
+        return set((paths.DATA / "light-sites").read_text().split())
+    except OSError:
+        return set()
+
+
 class Store(QObject):
     marksChanged = pyqtSignal()
     lightSitesChanged = pyqtSignal()
+    zoomsChanged = pyqtSignal()
+    permissionsChanged = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -83,29 +109,28 @@ class Store(QObject):
         )
         if fresh:
             self._import_qutebrowser()
+        if self._db.execute("PRAGMA user_version").fetchone()[0] < 1:
+            self._count_visits()
         self._quickmarks = _read_pairs(paths.DATA / "quickmarks")
         self._bookmarks = _read_pairs(paths.DATA / "bookmarks")
         if fresh and not self._quickmarks:
             self._quickmarks = _read_pairs(paths.QUTE_CONFIG / "quickmarks")
             self._bookmarks = _read_pairs(paths.QUTE_CONFIG / "bookmarks" / "urls")
             self._save_marks()
-        try:
-            self._light = set((paths.DATA / "light-sites").read_text().split())
-        except OSError:
-            self._light = set()
-        try:
-            self._permissions = json.loads(
-                (paths.DATA / "permissions.json").read_text()
-            )
-        except (OSError, ValueError):
-            self._permissions = {}
+        self._light = _read_light()
+        self._permissions = _read_json(paths.DATA / "permissions.json")
+        self._zooms = _read_json(paths.DATA / "zoom.json")
         try:
             self._commands = (paths.DATA / "cmd-history").read_text().splitlines()
         except OSError:
             self._commands = []
         self._commit = QTimer(self, singleShot=True, interval=2000)
         self._commit.timeout.connect(self._db.commit)
-        self._marks = [str(paths.DATA / "quickmarks"), str(paths.DATA / "bookmarks")]
+        self._marks = [
+            str(paths.DATA / "quickmarks"),
+            str(paths.DATA / "bookmarks"),
+            str(paths.DATA / "light-sites"),
+        ]
         self._watcher = QFileSystemWatcher(self)
         self._watcher.addPaths(self._marks)
         self._watcher.fileChanged.connect(self._reread_marks)
@@ -116,9 +141,17 @@ class Store(QObject):
         self._reread.start()
 
     def _load_marks(self):
-        missing = [p for p in self._marks if p not in self._watcher.files()]
+        missing = [
+            p
+            for p in self._marks
+            if p not in self._watcher.files() and os.path.exists(p)
+        ]
         if missing:
             self._watcher.addPaths(missing)
+        light = _read_light()
+        if light != self._light:
+            self._light = light
+            self.lightSitesChanged.emit()
         quickmarks = _read_pairs(paths.DATA / "quickmarks")
         bookmarks = _read_pairs(paths.DATA / "bookmarks")
         if quickmarks == self._quickmarks and bookmarks == self._bookmarks:
@@ -149,6 +182,15 @@ class Store(QObject):
         self._db.executemany(
             "INSERT INTO history (url, title, atime) VALUES (?, ?, ?)", visits
         )
+        self._db.commit()
+
+    def _count_visits(self):
+        self._db.execute(
+            "UPDATE completion SET visits = max(visits, h.n) FROM "
+            "(SELECT url, count(*) AS n FROM history GROUP BY url) AS h "
+            "WHERE h.url = completion.url"
+        )
+        self._db.execute("PRAGMA user_version = 1")
         self._db.commit()
 
     @pyqtSlot(str, str)
@@ -185,16 +227,58 @@ class Store(QObject):
         self._db.execute("DELETE FROM history WHERE url = ?", (url,))
         self._commit.start()
 
-    def _match(self, words, limit, table="completion", order="atime DESC"):
+    def _match(self, words, limit):
         where = " AND ".join(
-            "(url LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')" for _ in words
+            f"(url LIKE :w{i} ESCAPE '\\' OR title LIKE :w{i} ESCAPE '\\')"
+            for i in range(len(words))
         )
-        args = [p for w in words for p in (_like(w), _like(w))]
-        sql = f"SELECT url, title, atime FROM {table}"
+        sql = "SELECT url, title FROM completion"
         if where:
             sql += f" WHERE {where}"
-        sql += f" ORDER BY {order} LIMIT ?"
-        return self._db.execute(sql, [*args, limit]).fetchall()
+        sql += f" ORDER BY {_SCORE} DESC, atime DESC LIMIT :limit"
+        args = {f"w{i}": _like(w) for i, w in enumerate(words)}
+        args |= {"now": int(time.time()), "limit": limit}
+        return self._db.execute(sql, args).fetchall()
+
+    @pyqtSlot(int, result="QVariantList")
+    def topSites(self, limit):
+        """The sites visited most and most recently, one row per host."""
+        rows = self._db.execute(
+            f"SELECT url, {_SCORE} AS score FROM completion "
+            "WHERE url LIKE 'http%' ORDER BY score DESC LIMIT 600",
+            {"now": int(time.time())},
+        ).fetchall()
+        return self._sites(rows)[:limit]
+
+    @staticmethod
+    def _sites(rows):
+        """Rows of url and score added up per site, best first."""
+        scores = {}
+        for url, score in rows:
+            site = _site(url)
+            if site:
+                scores[site] = scores.get(site, 0) + score
+        sites = {}
+        for scheme, host, name in sorted(scores, key=scores.get, reverse=True):
+            sites.setdefault(name, {"url": f"{scheme}://{host}/", "host": name})
+        return list(sites.values())
+
+    @pyqtSlot(str, result="QVariantMap")
+    def siteFor(self, text):
+        """The most used site whose address starts with the text, or nothing."""
+        text = text.lower().removeprefix("www.")
+        if not text:
+            return {}
+        rows = self._db.execute(
+            f"SELECT url, {_SCORE} FROM completion WHERE url LIKE :a ESCAPE '\\' "
+            "OR url LIKE :b ESCAPE '\\'",
+            {
+                "now": int(time.time()),
+                "a": f"http%://{_like(text)[1:]}",
+                "b": f"http%://www.{_like(text)[1:]}",
+            },
+        ).fetchall()
+        return next((s for s in self._sites(rows) if s["host"].startswith(text)), {})
 
     @staticmethod
     def _hit(words, *fields):
@@ -225,8 +309,7 @@ class Store(QObject):
                 {
                     "name": "history",
                     "items": [
-                        {"key": url, "url": url, "title": title, "atime": atime}
-                        for url, title, atime in rows
+                        {"key": url, "url": url, "title": title} for url, title in rows
                     ],
                 }
             )
@@ -304,16 +387,41 @@ class Store(QObject):
         self.lightSitesChanged.emit()
         return host in self._light
 
+    @pyqtProperty("QVariantMap", notify=zoomsChanged)
+    def zooms(self):
+        return self._zooms
+
+    @pyqtSlot(str, float)
+    def setZoom(self, site, zoom):
+        if not site or self._zooms.get(site, 1) == zoom:
+            return
+        self._zooms[site] = zoom
+        if zoom == 1:
+            del self._zooms[site]
+        (paths.DATA / "zoom.json").write_text(json.dumps(self._zooms, indent=1))
+        self.zoomsChanged.emit()
+
+    @pyqtProperty("QVariantMap", notify=permissionsChanged)
+    def permissions(self):
+        return self._permissions
+
     @pyqtSlot(str, str, result="QVariant")
     def permission(self, origin, feature):
         return self._permissions.get(origin, {}).get(feature)
 
-    @pyqtSlot(str, str, bool)
+    @pyqtSlot(str, str, "QVariant")
     def remember(self, origin, feature, allowed):
-        self._permissions.setdefault(origin, {})[feature] = allowed
+        """Keep an answer for this site, or forget it when allowed is None."""
+        site = self._permissions.setdefault(origin, {})
+        site.pop(feature, None)
+        if allowed is not None:
+            site[feature] = allowed
+        if not site:
+            del self._permissions[origin]
         (paths.DATA / "permissions.json").write_text(
             json.dumps(self._permissions, indent=1)
         )
+        self.permissionsChanged.emit()
 
     @pyqtProperty("QStringList")
     def commandHistory(self):

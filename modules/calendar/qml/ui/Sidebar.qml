@@ -38,7 +38,7 @@ Rectangle {
             font.family: Style.family
             font.pixelSize: Style.body
             font.weight: Font.DemiBold
-            color: Style.dim
+            color: Theme.kind
         }
 
         Column {

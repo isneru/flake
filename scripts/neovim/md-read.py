@@ -63,6 +63,7 @@ VISUAL = {
     "uml": "plantuml",
     "math": "math",
     "typst": "typst",
+    "sketch": "sketch",
 }
 INKS = {
     "fg": "fg",
@@ -85,6 +86,7 @@ DIAGRAM_FILES = {
     ".iuml": "plantuml",
     ".wsd": "plantuml",
     ".typ": "typst",
+    ".sketch": "sketch",
 }
 MARKDOWN_FILES = {"", ".md", ".markdown", ".mkd", ".mdown", ".mdx"}
 VECTOR = {".svg", ".svgz"}

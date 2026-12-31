@@ -14,11 +14,11 @@ Scope {
         if (lv.key === "music")
             return root.musicRows();
         if (lv.key === "musicqueue")
-            return Music.queue.map((t, i) => ({ key: "q:" + i, label: Menu.line(t.title), right: Menu.line(t.artist) + (i === Music.pos ? " ▸" : ""), icon: t.thumb }));
+            return Music.queue.map((t, i) => ({ key: "q:" + i, label: Menu.line(t.title), tint: { right: "named" }, right: Menu.line(t.artist) + (i === Music.pos ? " ▸" : ""), icon: t.thumb }));
         if (lv.key === "seek")
             return ["-10s", "+10s", "-30s", "+30s", "start"].map(s => ({ key: s, label: s }));
         return BareState.mediaPlayers.map(p => ({ key: p.desktopEntry || p.identity, label: Menu.line(p.trackTitle || p.identity),
-                right: Menu.short(p.identity) + (p.isPlaying ? " ▸" : "") }));
+                tint: { right: "named" }, right: Menu.short(p.identity) + (p.isPlaying ? " ▸" : "") }));
     }
 
     function typed(lv, q) {
@@ -122,7 +122,7 @@ Scope {
 
     function musicRow(it, prefix) {
         const kind = ({ album: "album", artist: "artist", playlist: "playlist" })[it.kind];
-        return { key: prefix + it.kind + ":" + it.id, label: Menu.line(it.title), right: [kind, Menu.line(it.artist)].filter(x => x).join(", "),
+        return { key: prefix + it.kind + ":" + it.id, label: Menu.line(it.title), tint: { right: "named" }, right: [kind, Menu.line(it.artist)].filter(x => x).join(", "),
             icon: it.thumb, item: it };
     }
 
@@ -153,12 +153,12 @@ Scope {
         const n = root.stream();
         if (n)
             rows.push({ key: ":volume", label: "volume", menu: "audiolevel", title: "volume", args: { node: "stream:" + n.id }, adjust: true,
-                meter: n.audio.volume, muted: n.audio.muted, right: n.audio.muted ? "muted" : Math.round(n.audio.volume * 100) + "%" });
+                meter: n.audio.volume, muted: n.audio.muted, tint: { right: n.audio.muted ? "warning" : "number" }, right: n.audio.muted ? "muted" : Math.round(n.audio.volume * 100) + "%" });
         if (!Music.auth)
             rows.push({ key: ":login", label: "sign in to YouTube Music" });
         const cur = Music.current;
         if (cur)
-            rows.push({ key: ":queue", label: "queue", right: Math.max(0, Music.queue.length - Music.pos - 1) + " up next", menu: "musicqueue", title: "queue", section: "playing" },
+            rows.push({ key: ":queue", label: "queue", tint: { right: "number" }, right: Math.max(0, Music.queue.length - Music.pos - 1) + " up next", menu: "musicqueue", title: "queue", section: "playing" },
                 { key: ":radio", label: "start a radio from " + Menu.name(cur.title) },
                 { key: ":share", label: "copy the youtube link to " + Menu.name(cur.title) });
         const seen = new Set();

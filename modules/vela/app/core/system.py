@@ -153,6 +153,12 @@ class System(QObject):
     def open(self, target):
         QProcess.startDetached("xdg-open", [target])
 
+    @pyqtSlot(str)
+    def edit(self, path):
+        QProcess.startDetached(
+            "emacsclient", ["--alternate-editor=", "--create-frame", path]
+        )
+
     @pyqtSlot(str, result=bool)
     def exists(self, path):
         return Path(path).expanduser().exists()

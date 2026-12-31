@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import base64
 import concurrent.futures
 import getpass
 import hashlib
@@ -18,6 +19,8 @@ import urllib.request
 from pathlib import Path
 from typing import NoReturn
 
+from PIL import Image
+
 SITE = os.environ.get("MOODLE_SITE", "https://moodle.isep.ipp.pt").rstrip("/")
 SERVICE = "moodle_mobile_app"
 USER_AGENT = "MoodleMobile 4.5.0 (nix-moodle-client)"
@@ -28,6 +31,7 @@ INDEX_FILE = STATE_DIR / "index.json"
 SEEN_FILE = STATE_DIR / "seen.json"
 FILES_FILE = STATE_DIR / "files.json"
 SEARCH_FILE = STATE_DIR / "search.json"
+IMAGE_DIR = STATE_DIR / "images"
 PREFS_FILE = STATE_DIR / "prefs.json"
 ROOT = Path(os.environ.get("MOODLE_ROOT", str(Path.home() / "notes" / "isep")))
 ARCHIVE = ROOT / "archive"
@@ -59,9 +63,15 @@ def read_json(path, fallback):
 
 
 def write_json(path, data):
+    text = json.dumps(data)
+    try:
+        if path.read_text() == text:
+            return
+    except (OSError, ValueError):
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data))
+    tmp.write_text(text)
     tmp.replace(path)
 
 
@@ -295,6 +305,10 @@ def collect_courses(tok, userid):
 
 
 IMG_SRC = re.compile(r'(<img\b[^>]*?\bsrc=")([^"]+)(")', re.IGNORECASE)
+IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+IMG_WIDTH = re.compile(r"\bwidth=[\"']?(\d+)(?![\d%])", re.IGNORECASE)
+DATA_IMAGE = re.compile(r"data:image/([a-z0-9.+-]+);base64,(.+)", re.I | re.DOTALL)
+IMAGE_WIDTH = 1400
 PAGE_FILE = re.compile(r'(?:href|src)="[^"]*/mod_page/content/\d+/([^"?#]+)')
 
 
@@ -316,6 +330,80 @@ def page_links(course_id):
     }
 
 
+def pasted_image(uri):
+    """The file an inline data: image is kept in, or None when it cannot be read."""
+    match = DATA_IMAGE.match(uri)
+    if not match:
+        return None
+    try:
+        raw = base64.b64decode(match.group(2))
+    except ValueError:
+        return None
+    kind = match.group(1).lower().split("+")[0]
+    dest = IMAGE_DIR / f"{hashlib.sha1(raw).hexdigest()}.{kind}"
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_suffix(".tmp")
+        tmp.write_bytes(raw)
+        tmp.replace(dest)
+    return dest
+
+
+def display_copy(path, width):
+    """A copy of the image small enough to draw at once, or the image itself."""
+    stat = path.stat()
+    target = 2 * width if width else IMAGE_WIDTH
+    mark = f"{path}:{stat.st_size}:{int(stat.st_mtime)}:{target}"
+    dest = IMAGE_DIR / f"{hashlib.sha1(mark.encode()).hexdigest()}-view.png"
+    if dest.exists():
+        return dest
+    try:
+        with Image.open(path) as image:
+            if image.width <= target:
+                return path
+            image.draft("RGB", (target, target))
+            image.thumbnail((target, image.height))
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_suffix(".tmp")
+            image.convert("RGBA").save(tmp, "PNG", compress_level=3)
+            tmp.replace(dest)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return path
+    return dest
+
+
+def drawable(detail):
+    """The course with each image at display size, leaving out those not fetched yet."""
+
+    def swap(match):
+        src = IMG_SRC.search(match.group(0))
+        if not src or not src.group(2).startswith("file://"):
+            return match.group(0)
+        path = Path(urllib.parse.unquote(html.unescape(src.group(2))[7:]))
+        if not path.is_file():
+            return ""
+        width = IMG_WIDTH.search(match.group(0))
+        shown = display_copy(path, int(width.group(1)) if width else 0)
+        return IMG_SRC.sub(
+            lambda m: (
+                f"{m.group(1)}file://{urllib.parse.quote(str(shown))}{m.group(3)}"
+            ),
+            match.group(0),
+        )
+
+    def walk(value):
+        if isinstance(value, dict):
+            return {
+                k: IMG_TAG.sub(swap, v) if k == "html" and v else walk(v)
+                for k, v in value.items()
+            }
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        return value
+
+    return walk(detail)
+
+
 def embed_images(markup, course_dir, section_name):
     """Points <img> sources at local copies, returning the markup and files to fetch."""
     if not markup or "<img" not in markup.lower():
@@ -324,6 +412,11 @@ def embed_images(markup, course_dir, section_name):
 
     def swap(match):
         url = html.unescape(match.group(2))
+        if url.startswith("data:"):
+            kept = pasted_image(url)
+            if not kept:
+                return match.group(0)
+            return f"{match.group(1)}file://{urllib.parse.quote(str(kept))}{match.group(3)}"
         if not url.startswith(SITE):
             return match.group(0)
         parts = urllib.parse.urlparse(url)
@@ -930,12 +1023,13 @@ def cmd_sync(full):
 
     records = [course_record(c, classified, hidden, pinned) for c in raw_courses]
     records.sort(key=course_order)
-    prior = {
-        c["id"]: c.get("dir") for c in read_json(INDEX_FILE, {}).get("courses", [])
-    }
+    before = read_json(INDEX_FILE, {}).get("courses", [])
+    prior = {c["id"]: c.get("dir") for c in before}
+    counted = {c["id"]: c.get("files", 0) for c in before}
     place(records)
     mirror = read_json(FILES_FILE, {})
     for record in records:
+        record["files"] = counted.get(record["id"], 0)
         if record["hidden"]:
             record["dir"] = prior.get(record["id"])
         else:
@@ -975,11 +1069,10 @@ def cmd_sync(full):
     ]
     raw_by_id = {c["id"]: c for c in raw_courses}
     known = {r["id"] for r in records if not r["hidden"]}
-    refreshing = {r["id"] for r in queue}
     rows = [
         row
         for row in read_json(SEARCH_FILE, {}).get("rows", [])
-        if row.get("courseId") in known and row.get("courseId") not in refreshing
+        if row.get("courseId") in known
     ]
     details, fetched, changes = {}, 0, []
 
@@ -999,7 +1092,7 @@ def cmd_sync(full):
                 "assessments": course_assessments(course, course_dir, media),
             }
             details[record["id"]] = detail
-            write_json(COURSE_DIR / f"{record['id']}.json", detail)
+            write_json(COURSE_DIR / f"{record['id']}.json", drawable(detail))
 
             items = [
                 item
@@ -1011,10 +1104,8 @@ def cmd_sync(full):
             record["files"] = len(items)
             items += media
 
+            rows = [row for row in rows if row["courseId"] != record["id"]]
             rows.extend(search_rows(record, detail))
-            write_json(SEARCH_FILE, {"rows": rows})
-            index["updated"] = int(time.time())
-            write_json(INDEX_FILE, index)
 
             got, changed = fetch_downloads(items, mirror)
             fetched += got
@@ -1022,8 +1113,13 @@ def cmd_sync(full):
                 (record["shortname"], name, status) for name, status in changed
             )
             write_json(FILES_FILE, mirror)
+            write_json(COURSE_DIR / f"{record['id']}.json", drawable(detail))
     except KeyboardInterrupt:
         print(f"\ninterrupted - {len(details)} of {len(queue)} courses kept")
+
+    write_json(SEARCH_FILE, {"rows": rows})
+    index["updated"] = int(time.time())
+    write_json(INDEX_FILE, index)
 
     first_run = not SEEN_FILE.exists()
     seen = read_json(SEEN_FILE, {})
@@ -1120,7 +1216,7 @@ def cmd_course(course_id):
         "announcements": course_announcements({"id": wanted}, course_dir, media),
         "assessments": course_assessments({"id": wanted}, course_dir, media),
     }
-    write_json(COURSE_DIR / f"{wanted}.json", detail)
+    write_json(COURSE_DIR / f"{wanted}.json", drawable(detail))
     kept = [
         row
         for row in read_json(SEARCH_FILE, {}).get("rows", [])
@@ -1137,6 +1233,7 @@ def cmd_course(course_id):
     mirror = read_json(FILES_FILE, {})
     got, _ = fetch_downloads(items + media, mirror)
     write_json(FILES_FILE, mirror)
+    write_json(COURSE_DIR / f"{wanted}.json", drawable(detail))
     print(f"{record['shortname']}: {got} files updated")
 
 

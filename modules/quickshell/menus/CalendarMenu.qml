@@ -32,7 +32,7 @@ Scope {
         return Agenda.events
             .filter(e => new Date(e.end).getTime() > now)
             .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
-            .map(e => ({ key: e.id, lead: day(new Date(e.start)) + "  " + (!e.allDay && e.start === e.end ? Agenda.hhmm(e.start) : Agenda.span(e)), label: Menu.line(e.title), right: e.location && !e.title.includes(e.location) ? Menu.line(e.location) : "",
+            .map(e => ({ key: e.id, tint: { lead: "time", right: "named" }, lead: day(new Date(e.start)) + "  " + (!e.allDay && e.start === e.end ? Agenda.hhmm(e.start) : Agenda.span(e)), label: Menu.line(e.title), right: e.location && !e.title.includes(e.location) ? Menu.line(e.location) : "",
                 menu: "event", title: Menu.name(e.title), args: { id: e.id } }));
     }
 

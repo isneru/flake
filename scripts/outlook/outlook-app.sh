@@ -1,5 +1,3 @@
-if hyprctl -j clients | grep -q '"class": "outlook",'; then
-  hyprctl dispatch 'hl.dsp.focus({ window = "class:^(outlook)$" })'
-else
+if ! system-manager focus outlook; then
   quickshell -c outlook -d
 fi

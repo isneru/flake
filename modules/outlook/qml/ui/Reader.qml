@@ -7,6 +7,8 @@ import "root:/store"
 Rectangle {
     id: root
 
+    signal stirred
+
     readonly property var m: Mail.message
     readonly property var head: Mail.current
     readonly property bool ready: Mail.messageReady && Mail.message.uid === Mail.uid
@@ -27,6 +29,12 @@ Rectangle {
 
             Item {
                 Layout.fillWidth: true
+            }
+
+            IconButton {
+                visible: root.ready && !!Mail.folder && Mail.folder.role === "drafts"
+                glyph: "pencil"
+                onActivated: Mail.compose("draft")
             }
 
             IconButton {
@@ -135,7 +143,7 @@ Rectangle {
                             font.family: Style.family
                             font.pixelSize: Style.row
                             font.weight: Font.DemiBold
-                            color: Style.text
+                            color: Theme.named
                         }
 
                         Text {
@@ -152,7 +160,7 @@ Rectangle {
                             text: root.head ? Mail.longStamp(root.head.ts) : ""
                             font.family: Style.family
                             font.pixelSize: Style.small
-                            color: Style.muted
+                            color: Theme.time
                         }
                     }
 
@@ -207,7 +215,7 @@ Rectangle {
                             Icon {
                                 text: chip.modelData.type.startsWith("image/") ? "image" : chip.modelData.type === "application/pdf" ? "file-text" : "file-text"
                                 size: 20
-                                color: Theme.accent
+                                color: Theme.kind
                             }
 
                             Column {
@@ -226,7 +234,7 @@ Rectangle {
                                     text: Mail.size(chip.modelData.size)
                                     font.family: Style.family
                                     font.pixelSize: Style.tiny
-                                    color: Style.muted
+                                    color: Theme.number
                                 }
                             }
 
@@ -255,39 +263,60 @@ Rectangle {
             onWebChanged: if (web)
                 webUsed = true
 
-            Timer {
-                interval: 600
-                running: true
-                onTriggered: bodyArea.webUsed = true
+            Connections {
+                target: root
+                enabled: !bodyArea.webUsed
+                function onStirred(): void {
+                    warmup.restart();
+                }
             }
 
             Timer {
-                id: patience
-                interval: 300
+                id: warmup
+                interval: 2000
+                running: !bodyArea.webUsed
+                onTriggered: bodyArea.webUsed = true
             }
 
             Connections {
                 target: Mail
+                enabled: !bodyArea.webUsed
                 function onUidChanged(): void {
-                    patience.restart();
+                    warmup.restart();
                 }
+                function onFolderPathChanged(): void {
+                    warmup.restart();
+                }
+                function onQueryChanged(): void {
+                    warmup.restart();
+                }
+                function onDraftChanged(): void {
+                    warmup.restart();
+                }
+            }
+
+            Skeleton {
+                x: 10
+                width: Math.min(parent.width - 20, 860)
+                rowHeight: 46
+                count: 5
+                loading: Mail.uid !== 0 && !root.ready && !Mail.failed
             }
 
             Column {
                 x: 22
                 y: 4
-                visible: !root.ready && (Mail.failed || !patience.running)
+                visible: !root.ready && Mail.failed
                 spacing: 8
 
                 Text {
-                    text: Mail.failed ? "Couldn't load this message." : "Loading…"
+                    text: "Couldn't load this message."
                     font.family: Style.family
                     font.pixelSize: Style.body
-                    color: Mail.failed ? Theme.warning : Style.muted
+                    color: Theme.warning
                 }
 
                 Text {
-                    visible: Mail.failed
                     text: "Retry"
                     font.family: Style.family
                     font.pixelSize: Style.body

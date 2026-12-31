@@ -13,6 +13,8 @@
 (add-hook 'prog-mode-hook #'display-line-numbers-mode)
 (add-hook 'text-mode-hook #'display-line-numbers-mode)
 (add-hook 'conf-mode-hook #'display-line-numbers-mode)
+(add-hook 'find-file-hook
+          (lambda () (when (eq major-mode 'fundamental-mode) (display-line-numbers-mode 1))))
 
 (setq which-key-idle-delay 0.3
       which-key-separator " "
@@ -27,10 +29,7 @@
       colorful-only-strings nil)
 (global-colorful-mode 1)
 
-(load neru-nix-lucide nil t)
-
-(defun neru-lucide (name)
-  (string (gethash name neru-lucide-codes)))
+(require 'nerd-icons)
 
 (setq blamer-idle-time 0.3
       blamer-min-offset 2

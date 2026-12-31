@@ -53,11 +53,6 @@ _TYPES = {
     _T.ResourceTypeWebSocket: "websocket",
 }
 
-_CHROME_HOSTS = re.compile(
-    r"(^|\.)(microsoft\.com|cloud\.microsoft|sharepoint\.com|ui\.com)$"
-)
-_FIREFOX = "Mozilla/5.0 (X11; Linux x86_64; rv:149.0) Gecko/20100101 Firefox/149.0"
-
 
 class Blocker(QObject):
     changed = pyqtSignal()
@@ -285,18 +280,12 @@ class Blocker(QObject):
 
 
 class Interceptor(QWebEngineUrlRequestInterceptor):
-    def __init__(self, blocker, chrome_ua):
+    def __init__(self, blocker):
         super().__init__()
         self._blocker = blocker
-        self._chrome = chrome_ua
 
     def interceptRequest(self, info):
-        host = info.requestUrl().host()
-        if host == "accounts.google.com":
-            info.setHttpHeader(b"User-Agent", _FIREFOX.encode())
-        elif _CHROME_HOSTS.search(host):
-            info.setHttpHeader(b"User-Agent", self._chrome.encode())
-        elif host == "matchmaker.krunker.io":
+        if info.requestUrl().host() == "matchmaker.krunker.io":
             info.setHttpHeader(b"Accept-Language", b"")
         if self._blocker.blocks(info):
             info.block(True)

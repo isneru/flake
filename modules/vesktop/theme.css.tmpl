@@ -1,9 +1,10 @@
 :root, .theme-dark, .theme-light {
   --font-primary: "{{mono}}", "Helvetica Neue", Helvetica, Arial, sans-serif !important;
   --font-display: "{{mono}}", "Helvetica Neue", Helvetica, Arial, sans-serif !important;
+  --font-code: "{{mono}}", monospace !important;
 
   --neru-surface: color-mix(in srgb, {{bgAlt}} 50%, {{bg}});
-  --neru-chrome: color-mix(in srgb, {{bgDim}} 80%, transparent);
+  --neru-chrome: color-mix(in srgb, {{bg}} 80%, transparent);
   --neru-card: {{bg}};
   --neru-edge: {{line}};
 
@@ -58,6 +59,36 @@
   --brand-experiment-500: {{accent}};
   --focus-primary: {{accent}};
 
+  --control-primary-background-default: {{accent}};
+  --control-primary-background-hover: color-mix(in srgb, {{accent}} 85%, {{fg}});
+  --control-primary-background-active: color-mix(in srgb, {{accent}} 75%, {{fg}});
+  --control-primary-border-default: transparent;
+  --control-primary-border-hover: transparent;
+  --control-primary-border-active: transparent;
+  --control-primary-text-default: {{bg}};
+  --control-primary-text-hover: {{bg}};
+  --control-primary-text-active: {{bg}};
+  --control-secondary-background-default: var(--neru-surface);
+  --control-secondary-background-hover: color-mix(in srgb, {{accent}} 16%, var(--neru-surface));
+  --control-secondary-background-active: color-mix(in srgb, {{accent}} 24%, var(--neru-surface));
+  --control-secondary-border-default: transparent;
+  --control-secondary-border-hover: transparent;
+  --control-secondary-border-active: transparent;
+  --control-secondary-text-default: {{fgDim}};
+  --control-secondary-text-hover: {{fg}};
+  --control-secondary-text-active: {{fg}};
+
+  --notice-background-positive: color-mix(in srgb, {{success}} 16%, {{bg}});
+  --notice-text-positive: {{success}};
+  --notice-background-info: color-mix(in srgb, {{info}} 16%, {{bg}});
+  --notice-text-info: {{info}};
+  --notice-background-warning: color-mix(in srgb, {{warning}} 16%, {{bg}});
+  --notice-text-warning: {{warning}};
+  --notice-background-critical: color-mix(in srgb, {{error}} 16%, {{bg}});
+  --notice-text-critical: {{error}};
+
+  --md-preview-scheme: {{scheme}};
+
   --vim-nav-hint-bg: {{accent}};
   --vim-nav-hint-fg: {{bg}};
   --vim-nav-hint-match: {{bgDim}};
@@ -96,6 +127,12 @@ section[class*="panels_"] {
 [class*="callContainer_"] {
   --black: {{bg}};
   background: {{bg}} !important;
+  border-top: none !important;
+}
+
+[class*="callContainer_"]:has([class*="focusedVideo_"]) {
+  --black: #000;
+  background: #000 !important;
 }
 
 [class*="callContainer_"] [class*="videoControls_"] {
@@ -114,4 +151,184 @@ section[class*="panels_"] {
 [class*="callContainer_"] [class*="centerIcon_"] {
   width: 16px !important;
   height: 16px !important;
+}
+
+[class*="callContainer_"] [class*="contextMenuNub_"][class*="attachedCaret_"] {
+  padding: 6px 0 !important;
+}
+
+[class*="callContainer_"] [class*="buttonSection_"],
+[class*="callContainer_"] [class*="fullRegionButton_"] {
+  box-sizing: border-box !important;
+  height: 34px !important;
+}
+
+[class*="callContainer_"] [class*="fullRegionButton_"] {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+[class*="messageAttachments_"]:has([class*="footerGap_"]),
+[class*="nonVisualMediaItem"]:has([class*="footerGap_"]),
+[class*="mosaicItem"]:has([class*="footerGap_"]),
+[class*="container_"]:has(> [class*="footer_"] > [class*="footerGap_"]) {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+[class*="messageListItem"]:not(:hover) [class*="messageContent"] .vc-shiki-container {
+  background: var(--neru-surface) !important;
+}
+
+[class*="messageListItem"]:not(:hover) [class*="messageContent"] .vc-shiki-root {
+  background: transparent !important;
+}
+
+#app-mount :is(code, pre),
+#app-mount .vc-shiki-root * {
+  font-family: var(--font-code) !important;
+}
+
+.vc-shiki-root .vc-shiki-table-cell:first-child {
+  color: var(--text-muted) !important;
+}
+
+.vc-shiki-plain .vc-shiki-table-cell:last-child span,
+.vc-shiki-root .vc-shiki-table-cell:last-child span[style*="rgb(212, 212, 212)"] {
+  color: var(--text-default) !important;
+}
+
+:root,
+.refresh-title-bar-large,
+.refresh-title-bar-small {
+  --custom-app-top-bar-height: 8px !important;
+}
+
+[class*="base_"] > [class*="bar_"] {
+  display: none;
+}
+
+[class*="tabBar_"] [class*="addFriend_"] {
+  background: {{accent}} !important;
+  border-color: transparent !important;
+  color: {{bg}} !important;
+}
+
+[class*="tabBar_"] [class*="addFriend_"]:hover {
+  background: color-mix(in srgb, {{accent}} 85%, {{fg}}) !important;
+}
+
+[class*="tabBar_"] [class*="addFriend_"][aria-selected="true"] {
+  background: color-mix(in srgb, {{accent}} 16%, transparent) !important;
+  color: {{accent}} !important;
+}
+
+:root,
+#app-mount {
+  --elevation-low: none;
+  --elevation-medium: none;
+  --elevation-high: none;
+}
+
+[class*="interactiveSelected"] {
+  --interactive-background-selected: var(--brand-experiment);
+  --interactive-text-active: var(--background-base-low);
+  --text-default: var(--background-base-low);
+  --icon-strong: var(--background-base-low);
+}
+
+:root {
+  --background-gradient-app-frame: transparent;
+}
+
+body {
+  background: var(--neru-chrome) !important;
+}
+
+#app-mount,
+#app-mount [class*="app_"] {
+  background: transparent !important;
+}
+
+[class*="sidebar_"]:has(> [class*="sidebarList_"]) {
+  --app-frame-background: transparent;
+  --background-base-lowest: transparent;
+  --background-base-lower: transparent;
+}
+
+[class*="sidebarList_"] {
+  --app-frame-border: transparent;
+  --border-subtle: transparent;
+  border: none !important;
+  border-radius: 0 !important;
+}
+
+[class*="sidebar_"]:not([class*="channelListHidden_"], [data-collapsed="true"]):has(> [class*="sidebarList_"])::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  bottom: calc(var(--custom-app-panels-height, 0px) + 2 * var(--space-xs, 8px));
+  left: var(--custom-guild-list-width);
+  width: 1px;
+  background: var(--neru-edge);
+  pointer-events: none;
+}
+
+nav[class*="guilds_"],
+nav[class*="guilds_"] [class*="tree_"],
+nav[class*="guilds_"] [class*="scroller_"],
+nav[class*="guilds_"] [class*="guildSeparator_"] {
+  background: transparent !important;
+}
+
+[class*="content_"]:has(> [class*="sidebar_"] > [class*="sidebarList_"]) > [class*="page_"] {
+  --app-frame-border: transparent;
+  --background-base-lowest: var(--neru-card);
+  width: auto !important;
+  height: auto !important;
+  margin: 0 8px 8px 0;
+  background: var(--neru-card);
+  border: 1px solid var(--neru-edge) !important;
+  border-radius: 14px;
+}
+
+[class*="content_"]:has(> [class*="sidebar_"] > [class*="sidebarList_"]) > [class*="page_"]:has([class*="wrapper_"][class*="fullScreen_"]) {
+  margin: 0;
+  border: none !important;
+  border-radius: 0;
+}
+
+[class*="base_"] [class*="notice_"][class*="color"] {
+  margin: 0 8px 8px 0;
+  border: 1px solid var(--neru-edge) !important;
+  border-radius: 14px !important;
+}
+
+[data-has-banner] > :is([class*="animatedContainer_"], [class*="headerEllipse"], [class*="headerGlass_"]),
+[class*="animatedBannerHoverLayer_"] {
+  display: none !important;
+}
+
+[data-has-banner] :is([class*="headerContent_"], [class*="name_"]) {
+  color: var(--text-strong) !important;
+  filter: none !important;
+}
+
+nav:has([data-has-banner] > [class*="animatedContainer_"]) #channels > ul {
+  margin-top: -84px !important;
+}
+
+[class*="timestamp_"],
+[class*="timestamp_"] time {
+  color: {{fgDim}} !important;
+}
+
+[class*="privateChannelsHeaderContainer_"],
+[class*="privateChannelsHeaderContainer_"] [class*="headerText_"],
+[class*="containerDefault_"] [class*="mainContent_"] > h3,
+[class*="containerDefault_"] [class*="mainContent_"] > h3 * {
+  color: {{green}} !important;
 }

@@ -93,7 +93,7 @@ Column {
                 slots: root.hours.length
                 data: root.hours
                 field: "rain"
-                tint: Theme.info
+                tint: Theme.named
                 densityOf: d => 0.3 + 0.5 * d.rain / 100
             }
         }
@@ -111,12 +111,13 @@ Column {
                     x: parent.cx - width / 2
                     y: chart.ty(parent.h.temp) - height - 4
                     text: Math.round(parent.h.temp) + "°"
+                    color: Theme.number
                 }
                 Label {
                     x: parent.cx - width / 2
                     y: root.chartH + root.rainH + 4
                     text: parent.h.rain >= 10 ? parent.h.rain + "%" : "dry"
-                    color: parent.h.rain >= 10 ? Theme.info : Theme.fgMuted
+                    color: parent.h.rain >= 10 ? Theme.named : Theme.fgMuted
                 }
                 Label {
                     x: parent.cx - width / 2
@@ -152,11 +153,12 @@ Column {
                         text: Weather.codeInfo(modelData.code, 1).icon
                         size: Math.round(Mode.barFont * 1.5)
                         crisp: false
-                        color: Theme.fgDim
+                        color: modelData.rain >= 50 ? Theme.named : modelData.code <= 1 ? Theme.warning : Theme.fgDim
                     }
                     Label {
                         anchors.verticalCenter: parent.verticalCenter
                         text: Math.round(modelData.max) + "°"
+                        color: Theme.number
                     }
                     Label {
                         anchors.verticalCenter: parent.verticalCenter
@@ -166,7 +168,7 @@ Column {
                 }
                 Label {
                     text: modelData.rain > 0 ? "rain " + modelData.rain + "%" : "dry"
-                    color: modelData.rain >= 50 ? Theme.info : Theme.fgMuted
+                    color: modelData.rain >= 50 ? Theme.named : Theme.fgMuted
                 }
             }
         }

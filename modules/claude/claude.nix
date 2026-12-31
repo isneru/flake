@@ -38,6 +38,7 @@
             ))
             typst
           ];
+          runtimeEnv.SKETCH = ../../scripts/claude/sketch.typ;
           text = builtins.readFile ../../scripts/claude/render.sh;
         };
         desc = "render a diagram or formula to PNG (Claude's readable mod)";

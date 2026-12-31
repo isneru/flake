@@ -9,8 +9,8 @@
         name = "moodle";
         runtimeInputs = [
           # keep-sorted start
+          (pkgs.python3.withPackages (p: [ p.pillow ]))
           pkgs.libnotify
-          pkgs.python3
           # keep-sorted end
         ];
         text = ''exec python3 ${./moodle.py} "$@"'';
@@ -21,10 +21,10 @@
         runtimeInputs = [
           # keep-sorted start
           cli
-          pkgs.hyprland
           quickshell
           # keep-sorted end
         ];
+        runtimeEnv.__EGL_VENDOR_LIBRARY_FILENAMES = "/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json";
         text = builtins.readFile ../../scripts/moodle/moodle-app.sh;
       };
     in
@@ -33,6 +33,14 @@
         package = cli;
         desc = "Moodle login, sync and course mirror";
       };
+
+      driftwm.binds = [
+        {
+          key = "mod+i";
+          action = "spawn ${app}/bin/moodle-app";
+          desc = "Moodle";
+        }
+      ];
 
       xdg.configFile = {
         "bare/notebooks".text = "isep";

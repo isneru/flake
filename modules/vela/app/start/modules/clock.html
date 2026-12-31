@@ -1,0 +1,28 @@
+<style>
+  :scope {
+    align-content: center;
+  }
+
+  time {
+    display: block;
+    font: 600 clamp(56px, 7vw, 96px) / 1.2 var(--mono);
+    letter-spacing: -2px;
+  }
+
+  p {
+    margin: 6px 0 0;
+    color: var(--time);
+  }
+</style>
+
+<time></time>
+<p></p>
+
+<script>
+  const [time, date] = root.children;
+  await vela.live(() => {
+    const now = new Date();
+    time.textContent = now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    date.textContent = `${now.toLocaleDateString("en-GB", { weekday: "long" })}, ${now.getDate()} ${now.toLocaleDateString("en-GB", { month: "long" })}`;
+  }, 1);
+</script>

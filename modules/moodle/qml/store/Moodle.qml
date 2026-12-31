@@ -10,6 +10,7 @@ Singleton {
 
     property var index: ({})
     property bool ready: false
+    property bool missing: false
     readonly property var courses: root.index.courses ?? []
     readonly property var deadlines: root.index.deadlines ?? []
     readonly property var notices: root.index.notifications ?? []
@@ -18,7 +19,10 @@ Singleton {
 
     property int courseId: 0
     property var detail: ({})
-    property bool detailReady: false
+    property bool detailMissing: false
+    property int failedId: 0
+    readonly property bool detailReady: root.courseId !== 0 && root.detail.id === root.courseId
+    readonly property bool detailFailed: root.detailMissing && root.failedId === root.courseId && !root.refreshing
     property var rows: []
 
     property var notes: []
@@ -54,6 +58,7 @@ Singleton {
             try {
                 root.index = JSON.parse(text());
                 root.ready = true;
+                root.missing = false;
             } catch (e) {
                 root.index = ({});
             }
@@ -61,25 +66,27 @@ Singleton {
         onLoadFailed: {
             root.index = ({});
             root.ready = false;
+            root.missing = true;
         }
     }
 
     FileView {
+        id: detailView
         path: root.courseId ? `${root.stateDir}/courses/${root.courseId}.json` : ""
         watchChanges: true
         onFileChanged: reload()
         onLoaded: {
             try {
                 root.detail = JSON.parse(text());
-                root.detailReady = true;
+                root.detailMissing = false;
             } catch (e) {
                 root.detail = ({});
-                root.detailReady = false;
+                root.detailMissing = true;
             }
         }
         onLoadFailed: {
             root.detail = ({});
-            root.detailReady = false;
+            root.detailMissing = true;
         }
     }
 
@@ -120,11 +127,15 @@ Singleton {
     Process {
         id: refresher
         property int next: 0
+        property int current: 0
         stderr: StdioCollector {
             id: refreshErr
         }
         onExited: code => {
             root.report(code, refreshErr.text, "course");
+            root.failedId = code !== 0 ? refresher.current : 0;
+            if (code === 0 && root.detailMissing)
+                detailView.reload();
             const id = refresher.next;
             refresher.next = 0;
             if (id)
@@ -177,6 +188,7 @@ Singleton {
     function select(id: int): void {
         if (root.courseId === id)
             return;
+        root.detailMissing = false;
         root.courseId = id;
         root.tab = "content";
         root.refresh(id);
@@ -202,7 +214,7 @@ Singleton {
 
     function openNote(path: string): void {
         if (root.course?.home)
-            Quickshell.execDetached(["kitty", "--directory", root.course.home, "-e", "nvim", path]);
+            Quickshell.execDetached(["emacs", path]);
     }
 
     function newNote(): void {
@@ -217,6 +229,7 @@ Singleton {
             refresher.next = id;
             return;
         }
+        refresher.current = id;
         refresher.command = ["moodle", "course", String(id)];
         refresher.running = true;
         root.listNotes();
@@ -258,7 +271,7 @@ Singleton {
             return [];
         const terms = q.split(/\s+/);
         return root.rows.filter(r => {
-            const hay = `${r.course} ${r.name} ${r.text}`.toLowerCase();
+            const hay = r.hay ?? (r.hay = `${r.course} ${r.name} ${r.text}`.toLowerCase());
             return terms.every(t => hay.indexOf(t) >= 0);
         }).slice(0, 200);
     }

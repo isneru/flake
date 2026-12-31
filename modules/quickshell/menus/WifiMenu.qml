@@ -24,7 +24,8 @@ Scope {
             .filter(n => n.name && !seen[n.name] && (seen[n.name] = true))
             .sort((a, b) => (b.connected - a.connected) || (b.signalStrength - a.signalStrength));
         const rows = nets.map(n => ({ key: "net:" + n.name, label: Menu.line(n.name), cat: "", box: "check", on: n.connected,
-            detail: Math.round(n.signalStrength * 100) + "%" + (n.security === WifiSecurityType.Open ? " (open)" : "") + (n.known && !n.connected ? " (saved)" : "") + (n.stateChanging ? " (working)" : "") }));
+            tint: { detail: n.stateChanging ? "warning" : "fgMuted", right: n.signalStrength < 0.3 ? "error" : "number" }, right: Math.round(n.signalStrength * 100) + "%",
+            detail: (n.security === WifiSecurityType.Open ? "open " : "") + (n.known && !n.connected ? "saved " : "") + (n.stateChanging ? "working" : "") }));
         rows.push({ key: "rescan", label: "rescan", cat: "" });
         rows.push({ key: "saved", label: "saved networks", cat: "", menu: "saved" });
         return rows;

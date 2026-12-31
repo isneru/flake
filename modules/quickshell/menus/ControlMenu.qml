@@ -23,11 +23,11 @@ Scope {
         const t = BareState.toggles;
         const rows = [
             { key: "scope:wifi", label: "wifi", aliases: ["wireless", "network", "internet", "ssid"], cat: "control", box: "check", on: t.wifi, flip: "wifi", menu: "wifi",
-                detail: t.wifi ? (BareState.ssid ? Menu.name(BareState.ssid) : "not connected") : "off" },
+                tint: { right: t.wifi && BareState.ssid ? "named" : "fgMuted" }, right: t.wifi ? BareState.ssid || "not connected" : "off" },
             { key: "scope:bt", label: "bluetooth", aliases: ["bt", "headphones", "earbuds", "pair"], cat: "control", box: "check", on: t.bt, flip: "bt", menu: "bt",
-                detail: t.bt ? BareState.btConnected + " connected" : "off" },
+                tint: { right: t.bt && BareState.btConnected > 0 ? "success" : "fgMuted" }, right: t.bt ? BareState.btConnected + " connected" : "off" },
             { key: "scope:night", label: "night light", aliases: ["redshift", "warm", "blue light", "gamma"], cat: "control", box: "check", on: t.night, flip: "night", menu: "night",
-                detail: NightLight.temperature + " K" },
+                tint: { right: "number" }, right: NightLight.temperature + " K" },
             { key: "toggle:dnd", label: "do not disturb", aliases: ["dnd", "notifications", "quiet", "silence"], cat: "control", box: "check", on: t.dnd },
             { key: "toggle:idleInhibit", label: "keep the screen on", aliases: ["idle", "inhibit", "no lock", "presentation", "movie"], cat: "control", box: "check", on: t.idleInhibit },
             { key: "toggle:caffeinate", label: "keep running with the lid shut", aliases: ["caffeinate", "lid", "clamshell"], cat: "control", box: "check", on: root.caffeinate }

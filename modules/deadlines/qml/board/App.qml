@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import "root:/singletons"
+import "root:/components"
 import "root:/store"
 import "root:/ui"
 import "root:/data"
@@ -317,6 +318,11 @@ Item {
                 anchors.fill: parent
                 visible: Board.view === "list"
                 items: Board.view === "list" ? Board.open : []
+            }
+
+            Skeleton {
+                width: Math.min(parent.width - 24, 620)
+                loading: !Board.loaded && !Board.error
             }
 
             Empty {

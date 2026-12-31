@@ -19,10 +19,10 @@
         name = "deadlines-app";
         runtimeInputs = [
           # keep-sorted start
-          pkgs.hyprland
           quickshell
           # keep-sorted end
         ];
+        runtimeEnv.__EGL_VENDOR_LIBRARY_FILENAMES = "/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json";
         text = builtins.readFile ../../scripts/deadlines/deadlines-app.sh;
       };
     in

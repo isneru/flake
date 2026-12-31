@@ -88,20 +88,12 @@ while :; do
   sync termux -termux "$rendered/phone-termux.properties"
   family=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["font"])' "$rendered/phone.json" 2>/dev/null || true)
   sync font -font "$(fc-match -f '%{file}' "$family:style=Regular" 2>/dev/null || true)"
-  if python3 -c 'import base64, io, json, sys
+  if python3 -c 'import json, sys
 from pathlib import Path
-from PIL import Image, ImageFilter, ImageOps
 d = json.load(open(sys.argv[1]))
-d["look"] = sys.argv[2]
-source = Path(sys.argv[5])
+source = Path(sys.argv[3])
 d["wall"] = ("plates+" if source.parent.name == "plates" else "") + source.name
-try:
-    out = io.BytesIO()
-    ImageOps.fit(Image.open(sys.argv[4]).convert("RGB"), (180, 390)).filter(ImageFilter.GaussianBlur(10)).save(out, "JPEG", quality=90)
-    d["backdrop"] = base64.b64encode(out.getvalue()).decode()
-except OSError:
-    pass
-json.dump(d, open(sys.argv[3], "w"))' "$rendered/phone.json" "$(cat "$state/quickshell/look" 2>/dev/null || echo flat)" "$theme" "$(cat "$state/quickshell/wallpaper" 2>/dev/null || true)" "$(cat "$state/quickshell/wallpaper-source" 2>/dev/null || true)" 2>/dev/null; then
+json.dump(d, open(sys.argv[2], "w"))' "$rendered/phone.json" "$theme" "$(cat "$state/quickshell/wallpaper-source" 2>/dev/null || true)" 2>/dev/null; then
     sync theme -theme "$theme"
   fi
   [ -n "$changed" ] || exit 0

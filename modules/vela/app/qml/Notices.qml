@@ -154,7 +154,7 @@ Column {
                     width: parent.width
                     elide: Text.ElideMiddle
                     text: download.state === 2 ? "Saved in " + download.folder.replace(Sys.home, "~") : download.state === 3 ? "Cancelled" : download.state === 4 ? "Failed" + (download.reason ? ": " + download.reason : "") : download.total > 0 ? Math.floor(download.ratio * 100) + "%  " + notices.browser.fmtBytes(download.received) + " of " + notices.browser.fmtBytes(download.total) : notices.browser.fmtBytes(download.received)
-                    color: download.state === 4 ? Theme.error : Theme.fgMuted
+                    color: download.state === 4 ? Theme.error : download.state === 2 ? Theme.named : download.state === 3 ? Theme.warning : Theme.number
                     font.family: Theme.mono
                     font.pixelSize: Theme.sizeTiny
                 }

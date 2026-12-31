@@ -21,7 +21,7 @@
       </intent-filter>
     </activity>
     <activity
-        android:name=".Browse"
+        android:name=".Sort"
         android:exported="false" />
     <activity
         android:name=".Share"

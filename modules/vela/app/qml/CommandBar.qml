@@ -19,8 +19,9 @@ Item {
     readonly property int rowHeight: Theme.sizeSmall + 18
     readonly property int headerHeight: Theme.sizeTiny + 16
     readonly property int pad: 16
+    readonly property int titleX: pad + (rows.some(r => r.site !== undefined || r.icon) ? 26 : 0)
     property real titleWidth: 0
-    readonly property real detailX: pad + Math.min(titleWidth, width * 0.42) + 28
+    readonly property real detailX: titleX + Math.min(titleWidth, width * 0.42) + 28
 
     onRowsChanged: {
         let w = 0;
@@ -95,9 +96,12 @@ Item {
 
     function accept() {
         const line = input.text;
+        const row = rows[selected];
         Store.pushCommand(line);
         close();
-        if (line.startsWith("/"))
+        if (row && row.run && row.fill === line)
+            row.run();
+        else if (line.startsWith("/"))
             win.commands.run("search " + line.slice(1), 0);
         else if (line.startsWith("?")) {
             if (win.currentPage)
@@ -138,6 +142,72 @@ Item {
     function keysFor(name) {
         const table = Core.bindings.normal || {};
         return Object.keys(table).filter(k => table[k] === name).sort((a, b) => (a[0] === "<") - (b[0] === "<") || a.length - b.length).slice(0, 3).map(k => k === " " ? "Space" : k.replace(/^<(.+)>$/, "$1"));
+    }
+
+    function best(query, words, text, go) {
+        const c = win.commands;
+        const search = {
+            title: mark(query, []),
+            detail: "Search Google",
+            prose: true,
+            icon: "\ue151",
+            fill: text,
+            run: () => go(c.searchUrl + encodeURIComponent(query))
+        };
+        const engine = c.engine(query);
+        if (engine)
+            return [
+                {
+                    title: mark(engine.query, []),
+                    detail: "Search " + engine.name,
+                    prose: true,
+                    site: engine.url,
+                    fill: text,
+                    run: () => go(engine.url)
+                },
+                search
+            ];
+        const url = c.resolve(query);
+        if (!url.startsWith(c.searchUrl))
+            return [
+                {
+                    title: mark(Store.quickmarks[query] !== undefined ? query : c.pretty(url), words),
+                    detail: Store.quickmarks[query] !== undefined ? esc(url) : "Open",
+                    prose: Store.quickmarks[query] === undefined,
+                    site: url,
+                    fill: text,
+                    run: () => go(url)
+                }
+            ];
+        const site = query.length > 1 && words.length === 1 ? Store.siteFor(query) : {};
+        if (!site.url)
+            return [search];
+        return [
+            {
+                title: mark(site.host, words),
+                detail: "Open",
+                prose: true,
+                site: site.url,
+                fill: text,
+                run: () => go(site.url)
+            },
+            search
+        ];
+    }
+
+    function tabRows(tabs, words, prefix) {
+        return tabs.filter(t => words.every(w => (t.title + " " + t.url).toLowerCase().indexOf(w) >= 0)).map(t => ({
+                    title: mark(t.title, words),
+                    detail: mark(t.url, words),
+                    site: t.url,
+                    index: t.label,
+                    fill: prefix + t.label,
+                    remove: {
+                        kind: "tab",
+                        key: t.uid,
+                        window: t.window
+                    }
+                }));
     }
 
     function refresh() {
@@ -183,10 +253,28 @@ Item {
         switch (cmd) {
         case "open":
         case "bookmark-load":
+            const open = {};
+            if (cmd === "open" && words.length && !/\s;;\s/.test(query)) {
+                const f = win.commands.flags(fm[1], ["-t", "-b", "-w", "-p", "-s", "-r", "-T"]);
+                const go = url => win.commands.open(url, win.commands.openTarget(f), {
+                        related: f["-r"]
+                    });
+                out.push(...best(query.trim(), words, text, go));
+                selected = 0;
+                const tabs = f["-p"] ? [] : win.browser.allTabs().filter(t => t.uid !== win.currentUid && t.private === win.isPrivate);
+                const found = tabRows(tabs, words, prefix).slice(0, 5);
+                for (const row of found) {
+                    row.fill = prefix + row.site;
+                    row.run = () => win.browser.showTab(win, win.browser.windows[row.remove.window], row.remove.key);
+                    open[row.site] = true;
+                }
+                add("open tabs", found);
+            }
             for (const g of Store.complete(query, 80)) {
                 if (cmd === "bookmark-load" && g.name !== "bookmarks")
                     continue;
-                add(g.name, g.items.map(it => ({
+                add(g.name, g.items.filter(it => g.name !== "history" || !open[it.url]).map(it => ({
+                            site: it.url,
                             title: mark(g.name === "quickmarks" ? it.key : (it.title || it.url), words),
                             detail: mark(it.url, words),
                             fill: prefix + (g.name === "quickmarks" ? it.key : it.url),
@@ -204,17 +292,7 @@ Item {
             }
             break;
         case "tab-select":
-            add("tabs", win.browser.allTabs().filter(t => words.every(w => (t.title + " " + t.url).toLowerCase().indexOf(w) >= 0)).map(t => ({
-                        title: mark(t.title, words),
-                        detail: mark(t.url, words),
-                        index: t.label,
-                        fill: prefix + t.label,
-                        remove: {
-                            kind: "tab",
-                            key: t.uid,
-                            window: t.window
-                        }
-                    })));
+            add("tabs", tabRows(win.browser.allTabs(), words, prefix));
             break;
         case "split-tab":
             {
@@ -225,6 +303,7 @@ Item {
                         own.push({
                             title: mark(t.title, words),
                             detail: mark(t.url, words),
+                            site: t.url,
                             index: String(i + 1),
                             fill: prefix + (i + 1)
                         });
@@ -239,6 +318,7 @@ Item {
                 add("quickmarks", Object.keys(marks).filter(k => words.every(w => (k + " " + marks[k]).toLowerCase().indexOf(w) >= 0)).map(k => ({
                             title: mark(k, words),
                             detail: mark(marks[k], words),
+                            site: marks[k],
                             fill: prefix + k
                         })));
                 break;
@@ -327,9 +407,10 @@ Item {
         const r = rows[selected].remove;
         if (!r)
             return;
-        if (r.kind === "history")
+        if (r.kind === "history") {
             Store.forget(r.key);
-        else if (r.kind === "quickmark")
+            Thumbs.forget(r.key);
+        } else if (r.kind === "quickmark")
             Store.dropQuickmark(r.key);
         else if (r.kind === "bookmark")
             Store.toggleBookmark(r.key, "");
@@ -472,7 +553,7 @@ Item {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 4
                     text: row.modelData.header ? row.modelData.title : ""
-                    color: Theme.accent
+                    color: Theme.kind
                     font.family: Theme.sans
                     font.pixelSize: Theme.sizeTiny
                     font.weight: Font.Medium
@@ -496,12 +577,29 @@ Item {
                         color: Theme.accent
                     }
 
+                    SiteIcon {
+                        visible: row.modelData.site !== undefined
+                        x: bar.pad - 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        url: row.modelData.site ?? ""
+                    }
+
+                    Text {
+                        visible: row.modelData.icon !== undefined
+                        x: bar.pad - 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: row.modelData.icon ?? ""
+                        color: Theme.fgMuted
+                        font.family: Theme.icons
+                        font.pixelSize: 16
+                    }
+
                     Text {
                         id: title
                         anchors.left: parent.left
-                        anchors.leftMargin: bar.pad - 6
+                        anchors.leftMargin: bar.titleX - 6
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, row.modelData.detail ? bar.detailX - bar.pad - 28 : parent.width - bar.pad - 4)
+                        width: Math.min(implicitWidth, row.modelData.detail ? bar.detailX - bar.titleX - 28 : parent.width - bar.titleX - 4)
                         text: row.modelData.header ? "" : row.modelData.title
                         textFormat: Text.StyledText
                         elide: Text.ElideRight
@@ -519,8 +617,8 @@ Item {
                         text: row.modelData.header ? "" : (row.modelData.detail || "")
                         textFormat: Text.StyledText
                         elide: Text.ElideRight
-                        color: row.active ? Theme.fgDim : Theme.fgMuted
-                        font.family: bar.kind === "command" ? Theme.sans : Theme.mono
+                        color: Theme.named
+                        font.family: bar.kind === "command" || row.modelData.prose ? Theme.sans : Theme.mono
                         font.pixelSize: Theme.sizeTiny
                     }
 
@@ -553,7 +651,7 @@ Item {
                                     elide: Text.ElideRight
                                     text: keyCap.modelData
                                     textFormat: Text.PlainText
-                                    color: row.active ? Theme.fg : Theme.fgDim
+                                    color: row.active ? Theme.fg : Theme.number
                                     font.family: Theme.mono
                                     font.pixelSize: Theme.sizeTiny
                                 }

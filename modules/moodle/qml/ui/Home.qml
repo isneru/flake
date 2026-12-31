@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import "root:/singletons"
 import "root:/components"
 import "root:/store"
@@ -33,7 +34,7 @@ Item {
 
     Empty {
         anchors.centerIn: parent
-        visible: !Moodle.ready
+        visible: Moodle.missing
         glyph: "cloud-off"
         title: "Nothing synced yet"
         detail: "Run system-manager moodle login in a terminal."
@@ -169,7 +170,7 @@ Item {
                                 elide: Text.ElideRight
                                 font.family: Style.family
                                 font.pixelSize: Style.small
-                                color: Style.muted
+                                color: Theme.time
                             }
                         }
                     }
@@ -215,7 +216,10 @@ Item {
                     }
 
                     Repeater {
-                        model: Moodle.notices
+                        model: ScriptModel {
+                            values: Moodle.notices
+                            objectProp: "id"
+                        }
 
                         delegate: Rectangle {
                             id: notice
@@ -276,7 +280,7 @@ Item {
                                         font.family: Style.monoFamily
                                         font.pixelSize: Style.tiny
                                         font.letterSpacing: 0.6
-                                        color: Theme.accent
+                                        color: Theme.named
                                     }
 
                                     Text {
@@ -293,7 +297,7 @@ Item {
                                         text: Moodle.stamp(notice.modelData.time)
                                         font.family: Style.family
                                         font.pixelSize: Style.small
-                                        color: Style.faint
+                                        color: Theme.time
                                     }
                                 }
 

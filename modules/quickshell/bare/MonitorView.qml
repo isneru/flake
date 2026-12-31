@@ -134,7 +134,7 @@ Column {
             tint: Sensors.cpu >= 85 ? Theme.error : Theme.accent
         }
         Chart {
-            series: [{ field: "cpu", name: "cpu", color: Theme.accent, fill: true }, { field: "ram", name: "ram", color: Theme.fgDim, fill: false }]
+            series: [{ field: "cpu", name: "cpu", color: Theme.accent, fill: true }, { field: "ram", name: "ram", color: Theme.number, fill: false }]
             ticks: [0, 50, 100]
             unit: "%"
         }
@@ -150,10 +150,10 @@ Column {
             value: Sensors.netDown >= 1 ? Sensors.netDown.toFixed(1) : Math.round(Sensors.netDown * 1024)
             unit: Sensors.netDown >= 1 ? "MB/s down" : "KB/s down"
             sub: root.rate(Sensors.netUp) + " up"
-            tint: Theme.info
+            tint: Theme.named
         }
         Chart {
-            series: [{ field: "down", name: "download", color: Theme.info, fill: true }, { field: "up", name: "upload", color: Theme.fgDim, fill: false }]
+            series: [{ field: "down", name: "download", color: Theme.named, fill: true }, { field: "up", name: "upload", color: Theme.number, fill: false }]
             peak: root.netMax * 1.15
             ticks: [0, root.netMax / 2, root.netMax]
             unit: "net"
@@ -212,12 +212,13 @@ Column {
                     width: Math.round(Mode.barFont * 5)
                     horizontalAlignment: Text.AlignRight
                     text: modelData.cpu + "%"
+                    color: parseFloat(modelData.cpu) >= 50 ? Theme.warning : Theme.fg
                 }
                 Label {
                     width: Math.round(Mode.barFont * 6)
                     horizontalAlignment: Text.AlignRight
                     text: modelData.mem + " MB"
-                    color: Theme.fgMuted
+                    color: Theme.number
                 }
             }
         }

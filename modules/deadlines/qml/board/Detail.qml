@@ -57,7 +57,7 @@ Rectangle {
                 Chip {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.item ? root.item.course.toUpperCase() : ""
-                    tint: root.tone
+                    tint: Theme.named
                 }
 
                 Text {
@@ -67,7 +67,7 @@ Rectangle {
                     font.family: Style.family
                     font.pixelSize: Style.tiny
                     font.weight: Font.Medium
-                    color: Theme.info
+                    color: Theme.kind
                 }
             }
 
@@ -97,7 +97,7 @@ Rectangle {
                 text: root.item ? Board.span(root.item) : ""
                 font.family: Style.family
                 font.pixelSize: Style.body
-                color: Style.muted
+                color: Theme.time
             }
 
             Text {
@@ -140,7 +140,7 @@ Rectangle {
             font.family: Style.family
             font.pixelSize: Style.tiny
             font.weight: Font.Medium
-            color: Style.muted
+            color: Theme.kind
         }
 
         Flow {
@@ -164,7 +164,7 @@ Rectangle {
             font.family: Style.family
             font.pixelSize: Style.tiny
             font.weight: Font.Medium
-            color: Style.muted
+            color: Theme.kind
         }
 
         Flow {
@@ -211,7 +211,7 @@ Rectangle {
             }
 
             Repeater {
-                model: root.item ? root.item.blocks : []
+                model: root.visible && root.item ? root.item.blocks : []
 
                 Item {
                     id: block

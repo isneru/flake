@@ -12,6 +12,7 @@ apksigner sign --ks "$key" --ks-pass pass:android --out "$signed" "$apk"
 if [ "$(adb get-state 2>/dev/null)" = device ]; then
   adb install -r "$signed"
   adb shell pm grant dev.neru.bare android.permission.POST_NOTIFICATIONS
+  adb shell appops set --uid dev.neru.bare RECEIVE_SENSITIVE_NOTIFICATIONS allow
   adb shell dumpsys deviceidle whitelist +dev.neru.bare
   adb shell appops set com.termux REQUEST_INSTALL_PACKAGES allow
   adb shell appops set com.termux SYSTEM_ALERT_WINDOW allow

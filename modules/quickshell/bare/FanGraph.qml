@@ -146,7 +146,7 @@ Column {
         title: "fans"
         value: Fans.rpm || "-"
         unit: "rpm"
-        tint: Fans.full ? Theme.warning : Theme.fg
+        tint: Fans.full ? Theme.warning : Theme.number
         sub: Fans.full ? "full speed" : "automatic"
         subColor: Fans.full ? Theme.warning : Theme.fgMuted
         plot: Plot {
@@ -156,7 +156,7 @@ Column {
             hi: 6000
             ticks: [0, 2000, 4000, 6000]
             unit: "rpm"
-            tint: Theme.fg
+            tint: Theme.number
             shade: true
         }
     }

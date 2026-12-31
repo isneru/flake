@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import "root:/singletons"
 
 Scope {
@@ -33,7 +32,7 @@ Scope {
     function enter(lv) {
         if (lv.key !== "displays")
             return;
-        Hyprland.refreshMonitors();
+        Wm.api.refreshMonitors();
         settle.restart();
     }
 
@@ -55,7 +54,7 @@ Scope {
     }
 
     function monitor(name) {
-        return Hyprland.monitors.values.find(m => m.name === name) ?? null;
+        return Wm.api.monitors.values.find(m => m.name === name) ?? null;
     }
 
     function label(name) {
@@ -65,7 +64,7 @@ Scope {
         const vrr = Display.ruleFor(name).vrr ?? "0";
         return `${g.width ?? 0}x${g.height ?? 0} @ ${Math.round(g.refreshRate ?? 0)} Hz, scale ${(g.scale ?? 1).toFixed(2)}, `
             + `rotated ${90 * ((g.transform ?? 0) % 4)}°, vrr ${vrr === "1" ? "on" : (vrr === "2" ? "fullscreen" : "off")}`
-            + (Display.ruleFor(name).mirror ? ", mirroring " + Display.ruleFor(name).mirror : "");
+            + (!Wm.canvas && Display.ruleFor(name).mirror ? ", mirroring " + Display.ruleFor(name).mirror : "");
     }
 
     function mirrored() {
@@ -76,7 +75,7 @@ Scope {
     function screenRows() {
         const names = Menu.screens();
         const list = names.map(n => [n, `${n}: ${root.label(n)}`]);
-        if (names.length > 1)
+        if (names.length > 1 && !Wm.canvas)
             list.unshift(["mode", `mode: ${root.mirrored() ? "mirror" : "extend"}`, { sub: true }]);
         return Menu.rows(list);
     }
@@ -86,8 +85,10 @@ Scope {
         const list = [];
         if (on && root.monitor(name)) {
             list.push(["mode", "resolution and refresh", { sub: true }], ["scale", "scale", { sub: true }],
-                ["transform", "rotation", { sub: true }], ["vrr", "variable refresh", { sub: true }]);
-            if (Hyprland.monitors.values.length > 1)
+                ["transform", "rotation", { sub: true }]);
+            if (!Wm.canvas)
+                list.push(["vrr", "variable refresh", { sub: true }]);
+            if (!Wm.canvas && Wm.api.monitors.values.length > 1)
                 list.push(["mirror", "mirror", { sub: true }]);
         }
         list.push(["disabled", "enabled", Menu.check(on)], ["reset", "reset to defaults"]);
@@ -115,7 +116,7 @@ Scope {
             opts = [["0", "off"], ["1", "on"], ["2", "fullscreen only"]].map(o => [o[0], o[1], o[0] === now]);
         } else if (key === "mirror") {
             const now = rule.mirror ?? "";
-            opts = [["", "none"]].concat(Hyprland.monitors.values.filter(m => m.name !== name).map(m => [m.name, m.name]))
+            opts = [["", "none"]].concat(Wm.api.monitors.values.filter(m => m.name !== name).map(m => [m.name, m.name]))
                 .map(o => [o[0] || "none", o[1], o[0] === now]);
         }
         return Menu.rows(opts.map(o => [o[0], o[1], { box: "radio", on: !!o[2] }]));
@@ -140,7 +141,7 @@ Scope {
         id: settle
         interval: 1000
         onTriggered: {
-            Hyprland.refreshMonitors();
+            Wm.api.refreshMonitors();
             PaletteSources.settleSoon();
         }
     }

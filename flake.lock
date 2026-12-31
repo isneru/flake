@@ -15,6 +15,27 @@
         "type": "github"
       }
     },
+    "driftwm": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797963153,
+        "narHash": "sha256-l5Qjo+p0AviavO0ISHJht6UL/4cxwrrbfr8Y1c0VA48=",
+        "owner": "malbiruk",
+        "repo": "driftwm",
+        "rev": "e4b705c27e03e0cab47a99dfeadfd37bc7b79fa4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "malbiruk",
+        "ref": "v0.24.0",
+        "repo": "driftwm",
+        "type": "github"
+      }
+    },
     "fenix": {
       "inputs": {
         "nixpkgs": [
@@ -62,27 +83,6 @@
         "owner": "hercules-ci",
         "repo": "flake-parts",
         "rev": "31729ca8cbdb4fa927b34e5f4353e6a83f39e993",
-        "type": "github"
-      },
-      "original": {
-        "owner": "hercules-ci",
-        "repo": "flake-parts",
-        "type": "github"
-      }
-    },
-    "flake-parts_2": {
-      "inputs": {
-        "nixpkgs-lib": [
-          "nixvim",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1793576659,
-        "narHash": "sha256-V1h85lUaJBQoHFrB2vpXZOE0Ju1MYSnIpsehoVZYlDo=",
-        "owner": "hercules-ci",
-        "repo": "flake-parts",
-        "rev": "ea2630b7470978622c7689a1ff75d2b389175399",
         "type": "github"
       },
       "original": {
@@ -149,6 +149,30 @@
         "type": "github"
       }
     },
+    "nib": {
+      "inputs": {
+        "fenix": [
+          "fenix"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798656675,
+        "narHash": "sha256-mwVRHVOiDlRDLqoepx+9XtePuZvwJ/v2TBISPu3vrx0=",
+        "owner": "manic-systems",
+        "repo": "nib",
+        "rev": "d92048f6f03740c2799939cc95114b5fd14f957e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "manic-systems",
+        "repo": "nib",
+        "rev": "d92048f6f03740c2799939cc95114b5fd14f957e",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1797460341,
@@ -182,7 +206,9 @@
     },
     "nixvim": {
       "inputs": {
-        "flake-parts": "flake-parts_2",
+        "flake-parts": [
+          "flake-parts"
+        ],
         "nixpkgs": [
           "nixpkgs"
         ],
@@ -233,24 +259,26 @@
       "locked": {
         "lastModified": 1792651682,
         "narHash": "sha256-TiCGqLMpNIy7FERewgfKVluPsLVF96uc6x6xwZnMjdQ=",
-        "ref": "refs/heads/master",
+        "owner": "quickshell-mirror",
+        "repo": "quickshell",
         "rev": "9b0f339b19057f4731bf3b48293307d7ef241671",
-        "revCount": 879,
-        "type": "git",
-        "url": "https://git.outfoxxed.me/outfoxxed/quickshell"
+        "type": "github"
       },
       "original": {
-        "type": "git",
-        "url": "https://git.outfoxxed.me/outfoxxed/quickshell"
+        "owner": "quickshell-mirror",
+        "repo": "quickshell",
+        "type": "github"
       }
     },
     "root": {
       "inputs": {
+        "driftwm": "driftwm",
         "fenix": "fenix",
         "flake-parts": "flake-parts",
         "home-manager": "home-manager",
         "import-tree": "import-tree",
         "lanzaboote": "lanzaboote",
+        "nib": "nib",
         "nixpkgs": "nixpkgs",
         "nixvim": "nixvim",
         "quickshell": "quickshell",
@@ -336,11 +364,11 @@
     "vesktop-plugins": {
       "flake": false,
       "locked": {
-        "lastModified": 1796818505,
-        "narHash": "sha256-uEYmqoidA07jCBFha/5MuQEz9fR7zXByTyjf0cVR7sk=",
+        "lastModified": 1798550962,
+        "narHash": "sha256-NzBnnqgRzS9aEj3ZRgfX6VfYkdBBogSgjqJ0u6YG/fU=",
         "owner": "isneru",
         "repo": "vesktop-custom-plugins",
-        "rev": "fa2f2eb6acb416f13b6186b543f242bcd783519d",
+        "rev": "1af5fbd22b926c6126d759640883b00ca6ada79a",
         "type": "github"
       },
       "original": {

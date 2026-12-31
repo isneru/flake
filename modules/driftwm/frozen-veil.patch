@@ -1,0 +1,534 @@
+diff --git a/docs/ipc-protocol.md b/docs/ipc-protocol.md
+index 54993df..4f6c2b1 100644
+--- a/docs/ipc-protocol.md
++++ b/docs/ipc-protocol.md
+@@ -40,6 +40,7 @@ A window is its `id` as a number, or a part of its `app_id` as a string, see
+ | get / set resize  | `{"Resize":{}}` / `{"Resize":{"window":5,"to":[800,600]}}` (both optional)          |
+ | get / set opacity | `{"Opacity":{}}` / `{"Opacity":{"window":5,"value":0.5}}` (both optional)           |
+ | get / set pin     | `{"Pin":{}}` / `{"Pin":{"window":5,"value":true}}` (both optional)                  |
++| veil              | `{"Veil":{"window":5,"color":[17,18,26,166],"icons":["/a.png"]}}` washes the window with that RGBA and draws the first readable PNG in its middle / `{"Veil":{"window":5}}` lifts it |
+ | close             | `{"Close":null}` / `{"Close":5}` / `{"Close":"alacritty"}`                          |
+ | suspend           | `{"Suspend":null}` / `{"Suspend":5}` / `{"Suspend":"alacritty"}`                    |
+ | relaunch          | `{"Relaunch":null}` / `{"Relaunch":5}` / `{"Relaunch":"alacritty"}`                 |
+diff --git a/src/ipc/mod.rs b/src/ipc/mod.rs
+index b0d13fc..eb6e983 100644
+--- a/src/ipc/mod.rs
++++ b/src/ipc/mod.rs
+@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
+ 
+ use smithay::reexports::calloop::generic::Generic;
+ use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
++use smithay::reexports::wayland_server::Resource;
+ use smithay::utils::{Logical, Point, Rectangle, Size};
+ use smithay::wayland::seat::WaylandFocus;
+ 
+@@ -283,6 +284,11 @@ pub(crate) fn dispatch(request: Request, state: &mut DriftWm) -> Reply {
+         Request::Resize { window, to } => cmd_resize(window, to, state),
+         Request::Opacity { window, value } => cmd_opacity(window, value, state),
+         Request::Pin { window, value } => cmd_pin(window, value, state),
++        Request::Veil {
++            window,
++            color,
++            icons,
++        } => cmd_veil(&window, color, &icons, state),
+         Request::Close(sel) => cmd_close(sel, state),
+         Request::Suspend(sel) => cmd_suspend(sel, state),
+         Request::Relaunch(sel) => cmd_relaunch(sel, state),
+@@ -313,6 +319,7 @@ fn is_mutating(request: &Request) -> bool {
+             | Request::Resize { to: Some(_), .. }
+             | Request::Opacity { value: Some(_), .. }
+             | Request::Pin { value: Some(_), .. }
++            | Request::Veil { .. }
+             | Request::Close(_)
+             | Request::Suspend(_)
+             | Request::Relaunch(_)
+@@ -1003,6 +1010,27 @@ fn cmd_opacity(window: Option<WindowSelector>, value: Option<f64>, state: &mut D
+     }
+ }
+ 
++fn cmd_veil(
++    window: &WindowSelector,
++    color: Option<[u8; 4]>,
++    icons: &[String],
++    state: &mut DriftWm,
++) -> Reply {
++    let window = window_by_selector(state, Some(window))?;
++    let id = window
++        .wl_surface()
++        .ok_or_else(|| "window has no surface".to_string())?
++        .id();
++    let veils = &mut state.render.veils;
++    if let Some(color) = color {
++        let veil = crate::render::Veil::new(color, icons).taking_over(veils.remove(&id));
++        veils.insert(id, veil);
++    } else if let Some(veil) = veils.get_mut(&id) {
++        veil.lift();
++    }
++    Ok(Response::Ok)
++}
++
+ /// Screen-pinning as a bool: the scriptable form of `toggle-pin-to-screen`.
+ fn cmd_pin(window: Option<WindowSelector>, value: Option<bool>, state: &mut DriftWm) -> Reply {
+     let window = match element_by_selector(state, window.as_ref())? {
+diff --git a/src/ipc/protocol.rs b/src/ipc/protocol.rs
+index 5453264..944bd55 100644
+--- a/src/ipc/protocol.rs
++++ b/src/ipc/protocol.rs
+@@ -88,6 +88,16 @@ pub enum Request {
+         #[serde(default)]
+         value: Option<bool>,
+     },
++    /// Wash `window`'s picture with `color` (RGBA, straight alpha) and draw the
++    /// first of `icons` that is a readable PNG in its middle, or lift that with
++    /// no `color`. Both fade.
++    Veil {
++        window: WindowSelector,
++        #[serde(default)]
++        color: Option<[u8; 4]>,
++        #[serde(default)]
++        icons: Vec<String>,
++    },
+     /// Close a window (the focused one when `None`); errors when nothing matches.
+     Close(Option<WindowSelector>),
+     /// Suspend a window (the focused one when `None`) — routes through the same
+diff --git a/src/render/mod.rs b/src/render/mod.rs
+index 0b1515a..c9bd3c3 100644
+--- a/src/render/mod.rs
++++ b/src/render/mod.rs
+@@ -21,6 +21,7 @@ mod suspended;
+ mod tile_chunks;
+ mod tile_chunks_tiff;
+ mod tile_worker;
++mod veil;
+ mod window;
+ 
+ pub use background::{
+@@ -67,6 +68,7 @@ pub(crate) use suspended::launching_label;
+ pub use tile_chunks::BgChunkCache;
+ #[cfg(test)]
+ pub(crate) use tile_chunks_tiff::MAX_WHOLE_LOD_DIM;
++pub use veil::Veil;
+ 
+ #[cfg(test)]
+ pub(crate) use capture::render_elements_to_rgba;
+diff --git a/src/render/veil.rs b/src/render/veil.rs
+new file mode 100644
+index 0000000..a5d8c10
+--- /dev/null
++++ b/src/render/veil.rs
+@@ -0,0 +1,151 @@
++//! The veil over a frozen game: a wash of the theme's background with the app's
++//! icon in the middle, faded in and out over the window's last picture. A
++//! client asks for it over IPC, the compositor only draws it.
++
++use std::path::Path;
++use std::time::Duration;
++
++use smithay::backend::allocator::Fourcc;
++use smithay::backend::renderer::element::Kind;
++use smithay::backend::renderer::element::memory::{
++    MemoryRenderBuffer, MemoryRenderBufferRenderElement,
++};
++use smithay::backend::renderer::gles::GlesPixelProgram;
++use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
++
++use super::PixelSnapRescaleElement;
++use super::chrome::{push_chrome, push_fill};
++use super::elements::OutputRenderElements;
++use super::renderer::DriftRenderer;
++use super::shaders::FillCacheEntry;
++use super::window::WindowPlacement;
++
++const FADE: Duration = Duration::from_millis(250);
++const MAX_ICON: u32 = 512;
++
++pub struct Veil {
++    color: [u8; 4],
++    icon: Option<(MemoryRenderBuffer, Size<i32, Logical>)>,
++    up: bool,
++    progress: f64,
++    wash: Option<FillCacheEntry>,
++}
++
++impl Veil {
++    pub fn new(color: [u8; 4], icons: &[String]) -> Self {
++        Self {
++            color,
++            icon: icons.iter().find_map(|path| load_icon(Path::new(path))),
++            up: true,
++            progress: 0.0,
++            wash: None,
++        }
++    }
++
++    /// Carry on from where `old`, the veil this one replaces, was.
++    pub fn taking_over(mut self, old: Option<Self>) -> Self {
++        self.progress = old.map_or(0.0, |old| old.progress);
++        self
++    }
++
++    pub fn lift(&mut self) {
++        self.up = false;
++    }
++
++    pub fn is_moving(&self) -> bool {
++        !self.up || self.progress < 1.0
++    }
++
++    /// Advance the fade by `dt`; false once a lifted veil is gone.
++    pub fn tick(&mut self, dt: Duration) -> bool {
++        let step = dt.as_secs_f64() / FADE.as_secs_f64();
++        self.progress = if self.up {
++            (self.progress + step).min(1.0)
++        } else {
++            (self.progress - step).max(0.0)
++        };
++        self.up || self.progress > 0.0
++    }
++
++    fn opacity(&self) -> f64 {
++        self.progress * self.progress * (3.0 - 2.0 * self.progress)
++    }
++}
++
++fn load_icon(path: &Path) -> Option<(MemoryRenderBuffer, Size<i32, Logical>)> {
++    let mut reader = image::ImageReader::open(path).ok()?;
++    let mut limits = image::Limits::default();
++    limits.max_image_width = Some(MAX_ICON);
++    limits.max_image_height = Some(MAX_ICON);
++    reader.limits(limits);
++    let mut pixels = reader.decode().ok()?.into_rgba8();
++    for p in pixels.pixels_mut() {
++        let a = u16::from(p.0[3]);
++        for c in &mut p.0[..3] {
++            *c = (u16::from(*c) * a / 255) as u8;
++        }
++    }
++    let size = (pixels.width() as i32, pixels.height() as i32);
++    let buffer =
++        MemoryRenderBuffer::from_slice(&pixels, Fourcc::Abgr8888, size, 1, Transform::Normal, None);
++    Some((buffer, Size::from(size)))
++}
++
++/// Push `veil` over a window whose content is at `geometry`.
++pub(super) fn push_veil<R: DriftRenderer>(
++    target: &mut Vec<OutputRenderElements<R>>,
++    renderer: &mut R,
++    veil: &mut Veil,
++    shader: Option<&GlesPixelProgram>,
++    geometry: Rectangle<f64, Logical>,
++    radii: [f32; 4],
++    place: &WindowPlacement,
++) {
++    let opacity = veil.opacity() * place.opacity;
++    if opacity <= 0.0 {
++        return;
++    }
++    if let Some((buffer, size)) = &veil.icon
++        && f64::from(size.w) <= geometry.size.w
++        && f64::from(size.h) <= geometry.size.h
++    {
++        let at: Point<f64, Physical> = Point::from((
++            (geometry.loc.x + (geometry.size.w - f64::from(size.w)) / 2.0) * place.scale.x,
++            (geometry.loc.y + (geometry.size.h - f64::from(size.h)) / 2.0) * place.scale.y,
++        ));
++        if let Ok(elem) = MemoryRenderBufferRenderElement::from_buffer(
++            renderer,
++            at,
++            buffer,
++            Some(opacity as f32),
++            None,
++            None,
++            Kind::Unspecified,
++        ) {
++            push_chrome(
++                target,
++                PixelSnapRescaleElement::from_element(
++                    elem,
++                    Point::<i32, Physical>::from((0, 0)),
++                    place.zoom,
++                ),
++                place.animation,
++            );
++        }
++    }
++    if let Some(shader) = shader {
++        push_fill(
++            target,
++            &mut veil.wash,
++            shader,
++            geometry.loc,
++            geometry.size.to_i32_round(),
++            radii,
++            veil.color,
++            opacity,
++            place.scale,
++            place.zoom,
++            place.animation,
++        );
++    }
++}
+diff --git a/src/render/window.rs b/src/render/window.rs
+index e279b45..449b28e 100644
+--- a/src/render/window.rs
++++ b/src/render/window.rs
+@@ -9,11 +9,14 @@ use smithay::backend::renderer::element::surface::{
+ };
+ use smithay::backend::renderer::element::{AsRenderElements, Kind};
+ use smithay::desktop::{PopupManager, Window};
++use smithay::reexports::wayland_server::Resource;
+ use smithay::utils::{Logical, Physical, Point, Rectangle, Scale};
++use smithay::wayland::seat::WaylandFocus;
+ 
+ use super::chrome::{WindowChrome, barred_inner, push_border_and_shadow, push_title_bar};
+ use super::elements::corner_round_rect;
+ use super::renderer::DriftRenderer;
++use super::veil::push_veil;
+ use super::{
+     OutputRenderElements, WindowRenderAnimation, nudge_run, painted_rect,
+     push_corner_clipped_elements, push_plain_elements, zoom_pixel_offset,
+@@ -94,8 +97,6 @@ pub(super) fn push_window<R: DriftRenderer>(
+             place.animation,
+         );
+     }
+-    let overlay_at = target.len();
+-
+     let geometry = Rectangle::new(
+         Point::<f64, Logical>::from((
+             place.render_loc.x + geo.loc.x as f64,
+@@ -103,6 +104,21 @@ pub(super) fn push_window<R: DriftRenderer>(
+         )),
+         (geo.size.w as f64, geo.size.h as f64).into(),
+     );
++    if let Some(veil) = window
++        .wl_surface()
++        .and_then(|s| render.veils.get_mut(&s.id()))
++    {
++        push_veil(
++            target,
++            renderer,
++            veil,
++            render.fill_shader.as_ref(),
++            geometry,
++            chrome.content_clip().unwrap_or_default(),
++            place,
++        );
++    }
++    let overlay_at = target.len();
+     let clipped = match (chrome.content_clip(), render.corner_clip_shader.as_ref()) {
+         (Some(radii), Some(shader)) => {
+             push_corner_clipped_elements(
+diff --git a/src/state/redraw.rs b/src/state/redraw.rs
+index 910bca0..d6fac8b 100644
+--- a/src/state/redraw.rs
++++ b/src/state/redraw.rs
+@@ -150,6 +150,7 @@ impl DriftWm {
+         // fire from a tick, so it has to keep the loop awake.
+         camera_active
+             || velocity_settling
++            || self.render.veils.values().any(|v| v.is_moving())
+             || self.output_shows_window_animations(output, camera, zoom, None)
+     }
+ 
+diff --git a/src/state/render_cache.rs b/src/state/render_cache.rs
+index 9cd251c..a57ad58 100644
+--- a/src/state/render_cache.rs
++++ b/src/state/render_cache.rs
+@@ -77,6 +77,7 @@ pub struct RenderCache {
+     pub background_tick_armed: bool,
+     pub shadow_cache: HashMap<DecorationKey, ShadowCacheEntry>,
+     pub border_cache: HashMap<DecorationKey, BorderCacheEntry>,
++    pub veils: HashMap<ObjectId, crate::render::Veil>,
+     /// One element per output for the configured background (shader / tile /
+     /// wallpaper / textured shader — the mode lives inside `BackgroundElement`).
+     /// Reload and output-disconnect clear it.
+@@ -131,6 +132,7 @@ impl RenderCache {
+             background_tick_armed: false,
+             shadow_cache: HashMap::new(),
+             border_cache: HashMap::new(),
++            veils: HashMap::new(),
+             cached_bg: HashMap::new(),
+             capture_state: HashMap::new(),
+             tile_shader: None,
+diff --git a/src/state/window_animation_driver.rs b/src/state/window_animation_driver.rs
+index 913618d..c69b0e3 100644
+--- a/src/state/window_animation_driver.rs
++++ b/src/state/window_animation_driver.rs
+@@ -732,6 +732,10 @@ impl DriftWm {
+     /// Advance every window animation, closing snapshot, and adoption fade.
+     /// `now` is injectable so tests drive endpoint-hold deadlines deterministically.
+     pub(crate) fn tick_window_animations_at(&mut self, dt: Duration, now: Instant) {
++        if self.render.veils.values().any(|v| v.is_moving()) {
++            self.render.veils.retain(|_, v| v.tick(dt));
++            self.mark_all_dirty();
++        }
+         let speed = self.config.effects.animation_speed;
+         let frame_factor = 1.0 - (1.0 - speed).powf(dt.as_secs_f64() * 60.0);
+ 
+diff --git a/src/state/window_lifecycle.rs b/src/state/window_lifecycle.rs
+index a2e797f..44f762b 100644
+--- a/src/state/window_lifecycle.rs
++++ b/src/state/window_lifecycle.rs
+@@ -113,6 +113,7 @@ impl DriftWm {
+         // Captured close pixels are consumed at teardown; drop any that outlive
+         // their surface (never-closed hide-to-tray captures, skipped animations).
+         self.close_pixels.remove(&id);
++        self.render.veils.remove(&id);
+         self.map_pending.remove(surface);
+         self.pending_fit.remove(surface);
+         self.pending_fullscreen.remove(surface);
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+index 945bcfa..5893486 100644
+--- a/src/tests/mod.rs
++++ b/src/tests/mod.rs
+@@ -161,6 +161,7 @@ mod translation;
+ mod translucent_fullscreen;
+ mod typed_limits;
+ mod user_moved;
++mod veil;
+ mod view_velocity;
+ mod virtual_keyboard;
+ mod widget_snap;
+diff --git a/src/tests/render_pixels.rs b/src/tests/render_pixels.rs
+index fb19396..9a85981 100644
+--- a/src/tests/render_pixels.rs
++++ b/src/tests/render_pixels.rs
+@@ -183,7 +183,7 @@ fn assert_ring_hugs_content(line: &[Rgba<u8>], ring_px: usize, content_px: usize
+ }
+ 
+ /// The id of the fixture's only window, over the same IPC the capture uses.
+-fn only_window_id(f: &mut Fixture, ipc: &Path) -> u64 {
++pub(super) fn only_window_id(f: &mut Fixture, ipc: &Path) -> u64 {
+     let reply = ipc_request(f, ipc, &Request::State);
+     let Ok(Response::State(info)) = reply else {
+         panic!("expected a State reply, got {reply:?}");
+@@ -193,7 +193,7 @@ fn only_window_id(f: &mut Fixture, ipc: &Path) -> u64 {
+ }
+ 
+ /// Capture window `id` in isolation at `scale` and read the PNG back.
+-fn capture_window(
++pub(super) fn capture_window(
+     f: &mut Fixture,
+     ipc: &Path,
+     dir: &Path,
+diff --git a/src/tests/veil.rs b/src/tests/veil.rs
+new file mode 100644
+index 0000000..bfd13f8
+--- /dev/null
++++ b/src/tests/veil.rs
+@@ -0,0 +1,115 @@
++//! The wash and icon a client puts over a window's picture.
++
++use std::time::{Duration, Instant};
++
++use driftwm::canvas::CanvasLoc;
++use image::{Rgba, RgbaImage};
++
++use super::real::TempDir;
++use super::render_pixels::{capture_window, only_window_id, solid_bgra};
++use super::{Fixture, gl, map_window, map_window_shm, window_by_app_id};
++use crate::ipc::protocol::{Request, WindowSelector};
++use crate::state::StageWindow;
++
++const GAME: &str = "steam_app_250900";
++const WASH: [u8; 4] = [0, 0, 0, 128];
++
++fn tick(f: &mut Fixture, ms: u64) {
++    f.state()
++        .tick_window_animations_at(Duration::from_millis(ms), Instant::now());
++}
++
++fn veil(id: u64, color: Option<[u8; 4]>, icons: Vec<String>) -> Request {
++    Request::Veil {
++        window: WindowSelector::Id(id),
++        color,
++        icons,
++    }
++}
++
++fn near(p: &Rgba<u8>, want: [u8; 3]) -> bool {
++    p.0.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 3)
++}
++
++#[test]
++#[ignore]
++fn the_wash_and_the_icon_fade_in_over_the_picture_and_back_out() {
++    let _gl = gl::lock();
++    let Some(renderer) = gl::surfaceless_renderer("veil") else {
++        return;
++    };
++    let temp = TempDir::new();
++    let mut f = Fixture::new();
++    f.add_output(1, (1920, 1080));
++    gl::install(&mut f, renderer);
++    let ipc = f.start_ipc(temp.path());
++    let client = f.add_client();
++    let pixels = solid_bgra(400, 300, [0, 0, 200, 255], false);
++    map_window_shm(&mut f, client, GAME, (400, 300), (400, 300), &pixels);
++    let window = window_by_app_id(&mut f, GAME).unwrap();
++    f.state()
++        .map_window(StageWindow::Client(window), CanvasLoc::from((0, 0)), true);
++    tick(&mut f, 5000);
++    let id = only_window_id(&mut f, &ipc);
++    let icon = temp.path().join("icon.png");
++    RgbaImage::from_pixel(64, 64, Rgba([0, 255, 0, 255]))
++        .save(&icon)
++        .unwrap();
++    let icons = vec!["/nowhere.png".into(), icon.to_string_lossy().into_owned()];
++
++    let look = |f: &mut Fixture, name: &str| {
++        let img = capture_window(f, &ipc, temp.path(), name, id, 1.0);
++        let (w, h) = img.dimensions();
++        (*img.get_pixel(w / 2, h / 2), *img.get_pixel(w / 2, h / 4))
++    };
++    let (middle, side) = look(&mut f, "bare.png");
++    assert!(
++        near(&middle, [200, 0, 0]) && near(&side, [200, 0, 0]),
++        "{middle:?} {side:?}"
++    );
++
++    crate::ipc::dispatch(veil(id, Some(WASH), icons), f.state()).unwrap();
++    assert!(f.state().has_active_animations());
++    tick(&mut f, 125);
++    let (_, half) = look(&mut f, "half.png");
++    assert!(near(&half, [150, 0, 0]), "{half:?}");
++    tick(&mut f, 200);
++    let (middle, side) = look(&mut f, "up.png");
++    assert!(
++        near(&middle, [0, 255, 0]) && near(&side, [100, 0, 0]),
++        "{middle:?} {side:?}"
++    );
++
++    crate::ipc::dispatch(veil(id, None, vec![]), f.state()).unwrap();
++    tick(&mut f, 300);
++    assert!(f.state().render.veils.is_empty());
++    let (middle, side) = look(&mut f, "gone.png");
++    assert!(
++        near(&middle, [200, 0, 0]) && near(&side, [200, 0, 0]),
++        "{middle:?} {side:?}"
++    );
++
++    f.kill_client(client);
++    f.pump(10);
++    for _ in 0..400 {
++        tick(&mut f, 33);
++    }
++}
++
++#[test]
++fn a_veil_at_rest_asks_for_no_frames_and_goes_with_its_window() {
++    let mut f = Fixture::new();
++    f.add_output(1, (1920, 1080));
++    let client = f.add_client();
++    let surface = map_window(&mut f, client, GAME, (400, 300));
++    let window = window_by_app_id(&mut f, GAME).unwrap();
++    let id = f.state().stage.id_of(&window).unwrap().0;
++    crate::ipc::dispatch(veil(id, Some(WASH), vec![]), f.state()).unwrap();
++    for _ in 0..400 {
++        tick(&mut f, 33);
++    }
++    assert!(f.state().render.veils.values().all(|v| !v.is_moving()));
++    f.client(client).window(&surface).destroy();
++    f.double_roundtrip(client);
++    assert!(f.state().render.veils.is_empty());
++}

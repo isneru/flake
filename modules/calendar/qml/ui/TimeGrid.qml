@@ -41,7 +41,7 @@ Item {
 
     readonly property double first: root.days === 1 ? Cal.day : Cal.monday(Cal.day)
     readonly property double last: Cal.addDays(root.first, root.days)
-    readonly property var span: Cal.within(Cal.shown, root.first, root.last)
+    readonly property var span: root.visible ? Cal.within(Cal.shown, root.first, root.last) : []
     readonly property var timed: root.span.filter(e => !e.allDay)
     readonly property var allDay: root.span.filter(e => e.allDay)
     readonly property int strip: Math.min(3, Math.max(0, ...root.starts().map(d => Cal.within(root.allDay, d, Cal.addDays(d, 1)).length)))
@@ -248,7 +248,7 @@ Item {
                     text: `+${cell.items.length - root.strip + 1} more`
                     font.family: Style.family
                     font.pixelSize: Style.tiny
-                    color: Style.muted
+                    color: Theme.number
 
                     TapHandler {
                         onTapped: {
@@ -294,7 +294,7 @@ Item {
                         text: String(index).padStart(2, "0") + ":00"
                         font.family: Style.monoFamily
                         font.pixelSize: Style.tiny
-                        color: Style.faint
+                        color: Theme.time
                     }
 
                     Rectangle {
@@ -452,7 +452,7 @@ Item {
                                     elide: Text.ElideRight
                                     font.family: Style.family
                                     font.pixelSize: Style.small
-                                    color: Style.faint
+                                    color: Theme.named
                                 }
                             }
                         }
@@ -469,6 +469,7 @@ Item {
                     y: Cal.hourOf(root.sweepA) * root.hourH + 2
                     width: root.widths[Math.max(0, root.sweepIndex)] - 10
                     height: (root.sweepB - root.sweepA) / 3600000 * root.hourH - 4
+                    radius: Style.r(8)
                     color: Theme.alpha(Theme.accent, 0.3)
 
                     Text {
@@ -503,11 +504,13 @@ Item {
                             y: 3
                             width: parent.width
                             height: parent.height
+                            radius: Style.r(8)
                             color: Theme.alpha(Theme.bgDim, 0.6)
                         }
 
                         Rectangle {
                             anchors.fill: parent
+                            radius: Style.r(8)
                             color: root.activeTint
                             border.color: Theme.edge
                             border.width: 1

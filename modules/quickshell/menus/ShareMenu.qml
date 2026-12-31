@@ -12,6 +12,7 @@ Scope {
     readonly property var cols: ({ share: 6 })
     readonly property string home: Quickshell.env("HOME")
     property var marked: []
+    property var aim: null
 
     function rows(lv) {
         switch (lv.key) {
@@ -21,6 +22,26 @@ Scope {
             .concat([{ key: ":rescan", label: "rescan" }]);
         }
         return [];
+    }
+
+    function placeholder(lv) {
+        return lv.key === "share" ? "filter the shelf" : "";
+    }
+
+    function typed(lv, q) {
+        return lv.key === "share" ? root.tail() : [];
+    }
+
+    function tab(lv, d) {
+        if (lv.key !== "share")
+            return false;
+        const items = PaletteState.items;
+        const onDevice = !!PaletteState.current?.device;
+        const i = onDevice ? Math.max(0, items.findIndex(x => x.key === root.aim?.key))
+            : (d > 0 ? items.findIndex(x => x.device) : items.map(x => !!x.device).lastIndexOf(true));
+        if (i >= 0)
+            PaletteState.select(i);
+        return true;
     }
 
     function emptyText(lv) {
@@ -43,22 +64,38 @@ Scope {
             return {
                 key: i.path, label: Shelf.name(i.path), path: i.path,
                 kind: i.state === "dir" ? "dir" : i.state === "missing" ? "missing" : "file",
+                ext: i.state === "dir" ? "dir" : root.ext(Shelf.name(i.path)),
+                right: i.state === "missing" ? "missing" : [root.tilde(Shelf.dir(i.path)), i.state === "dir" ? "" : Shelf.fmtSize(i.size)].filter(x => x).join("   "),
                 image: Shelf.isImage(i), size: Shelf.fmtSize(i.size), dir: root.tilde(Shelf.dir(i.path)),
                 on: marks.includes(i.path), menu: "shareitem", title: group ? what.label : Menu.name(Shelf.name(i.path)), args: { what: what }
             };
         });
         const msg = LocalSend.compose ? [{
-            key: ":msg", label: Menu.line(LocalSend.compose), kind: "message", body: LocalSend.compose,
+            key: ":msg", label: Menu.line(LocalSend.compose), kind: "message", body: LocalSend.compose, ext: "text",
+            right: LocalSend.compose.length + " characters",
             menu: "shareitem", title: "message", args: { what: { paths: [], text: LocalSend.compose, label: "a message" } }
         }] : [];
-        const acts = [{ key: ":add", label: "add a file", action: true, menu: "browse", title: "~", args: { dir: root.home, purpose: "shelf", home: "share" } },
+        return files.concat(msg, PaletteState.query.trim() ? [] : root.tail());
+    }
+
+    function ext(name) {
+        const i = name.lastIndexOf(".");
+        return i > 0 ? name.slice(i + 1).toLowerCase().slice(0, 4) : "file";
+    }
+
+    function tail() {
+        const acts = [{ key: ":add", label: "add a file", action: true, menu: "browse", title: "~", args: { dir: root.home, home: "share" } },
             { key: ":paste", label: "paste", action: true }];
         if (!LocalSend.compose)
             acts.push({ key: ":write", label: "write a message", action: true, menu: "input", title: "message", args: { target: "share" } });
         acts.push({ key: ":devices", label: "devices", action: true, menu: "trusted", title: "trusted devices" });
         if (Shelf.items.length)
             acts.push({ key: ":clear", label: "clear", action: true, ask: true, askLabel: "clear the shelf" });
-        return files.concat(msg, acts);
+        if (!LocalSend.alive || !(Shelf.items.length || LocalSend.compose))
+            return acts;
+        const devs = LocalSend.targets.map(d => ({ key: "dev:" + d.fingerprint, fp: d.fingerprint, label: d.alias, device: true, visible: d.visible }));
+        devs.push({ key: ":other", label: "another device", device: true, other: true, visible: true });
+        return acts.concat(devs);
     }
 
     function sendRows(w) {
@@ -101,6 +138,7 @@ Scope {
 
     function hide() {
         root.marked = [];
+        root.aim = null;
     }
 
     function mark(lv, it) {
@@ -132,7 +170,7 @@ Scope {
     }
 
     function chosen() {
-        const it = PaletteState.current;
+        const it = PaletteState.current?.args?.what ? PaletteState.current : root.aim;
         if (root.marked.length && !(it?.key === ":msg"))
             return root.whatOf(root.marked);
         return it?.args?.what ?? null;
@@ -160,6 +198,13 @@ Scope {
     function run(lv, it) {
         const S = PaletteState, k = it.key;
         if (lv.key === "share") {
+            if (k.startsWith("dev:")) {
+                if (root.sendChosen(it.fp))
+                    S.close();
+                return;
+            }
+            if (k === ":other")
+                return root.pickPeer(root.chosen());
             if (k === ":paste")
                 LocalSend.paste("shelf");
             else if (k === ":clear") {

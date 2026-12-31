@@ -55,7 +55,7 @@ Rectangle {
                 }
 
                 Text {
-                    visible: Chats.state !== "connected"
+                    visible: Chats.ready && Chats.state !== "connected"
                     text: Chats.state === "connecting" ? "connecting…" : Chats.state === "outdated" ? "client outdated" : Chats.state === "replaced" ? "replaced by another session" : Chats.state === "logged-out" ? "not linked" : "daemon not running"
                     font.family: Style.family
                     font.pixelSize: Style.small
@@ -147,7 +147,7 @@ Rectangle {
             font.pixelSize: Style.tiny
             font.weight: Font.DemiBold
             font.letterSpacing: 1
-            color: Style.muted
+            color: Theme.kind
         }
 
         ListView {
@@ -160,10 +160,49 @@ Rectangle {
             clip: true
             spacing: 2
             boundsBehavior: Flickable.StopAtBounds
-            model: Chats.shown
+            model: ScriptModel {
+                values: Chats.shown
+                objectProp: "jid"
+            }
             currentIndex: Chats.shown.findIndex(c => c.jid === Chats.jid)
-            onCurrentIndexChanged: if (currentIndex >= 0)
-                positionViewAtIndex(currentIndex, ListView.Contain)
+
+            Skeleton {
+                parent: chats
+                width: chats.width
+                rowHeight: 60
+                face: true
+                loading: !Chats.ready
+            }
+
+            property bool atTop: true
+
+            function settle(): void {
+                chats.atTop = chats.atYBeginning;
+            }
+
+            function reveal(): void {
+                if (chats.currentIndex >= 0)
+                    chats.positionViewAtIndex(chats.currentIndex, ListView.Contain);
+            }
+
+            onContentYChanged: Qt.callLater(chats.settle)
+
+            Connections {
+                target: Chats
+                function onJidChanged(): void {
+                    Qt.callLater(chats.reveal);
+                }
+                function onQueryChanged(): void {
+                    Qt.callLater(chats.positionViewAtBeginning);
+                }
+                function onArchivedChanged(): void {
+                    Qt.callLater(chats.positionViewAtBeginning);
+                }
+                function onIndexChanged(): void {
+                    if (chats.atTop)
+                        Qt.callLater(chats.positionViewAtBeginning);
+                }
+            }
             onTapped: root.picked()
 
             delegate: Rectangle {
@@ -240,7 +279,7 @@ Rectangle {
                             text: Chats.stamp(row.modelData.ts)
                             font.family: Style.family
                             font.pixelSize: Style.tiny
-                            color: row.modelData.unread ? Theme.accent : Style.muted
+                            color: row.modelData.unread ? Theme.accent : Theme.time
                         }
                     }
 
@@ -252,7 +291,7 @@ Rectangle {
                             visible: !row.modelData.typing && !!row.last && !row.last.deleted && Chats.glyph(row.last.kind) !== ""
                             text: row.last ? Chats.glyph(row.last.kind) : ""
                             size: 13
-                            color: Style.muted
+                            color: Theme.kind
                         }
 
                         Text {
@@ -271,7 +310,7 @@ Rectangle {
                             font.family: Style.family
                             font.pixelSize: Style.body
                             font.italic: !!row.modelData.typing || (!!row.last && row.last.deleted)
-                            color: row.modelData.typing ? Theme.accent : Style.dim
+                            color: row.modelData.typing ? Theme.success : Style.dim
                         }
 
                         Icon {

@@ -1,13 +1,14 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Networking
 import "root:/singletons"
 
 Scope {
     id: root
 
     readonly property var levels: ["wall"]
-    readonly property var kinds: ["wall"]
+    readonly property var kinds: ["wall", "wallhaven"]
     readonly property var width: ({ wall: 900 })
     readonly property var grid: ["wall"]
     readonly property string home: Quickshell.env("HOME")
@@ -19,38 +20,137 @@ Scope {
     property var walls: []
     property var hues: ({})
     property bool recolor: true
+    readonly property string trendApi: "https://wallhaven.cc/api/v1/search?sorting=toplist&topRange=1w&purity=100&categories=110&ratios=16x9&atleast=1920x1080"
+    property bool online: [NetworkConnectivity.Full, NetworkConnectivity.Unknown].includes(Networking.connectivity)
+    property bool metered: false
+    property bool trending: false
+    property var trends: []
+    property double trendsAt: 0
+    property bool trendsFailed: false
+    property var trendHues: ({})
+    property string sharp: ""
+    property string wanted: ""
+    readonly property string aim: PaletteState.current?.key ?? ""
+
+    onAimChanged: dwell.restart()
+    onOnlineChanged: {
+        meteredProc.running = true;
+        root.loadTrends();
+    }
 
     function rows(lv) {
-        return root.wallRows();
+        return root.trending ? root.trendRows() : root.wallRows();
     }
 
     function rootRows() {
         return root.wallRows();
     }
 
+    function busy(lv) {
+        return root.trending ? trendsProc.running : wallsProc.running;
+    }
+
     function emptyText(lv) {
-        return "no match";
+        if (!root.trending)
+            return "no match";
+        return !root.online ? "no internet connection" : root.trends.length ? "no match"
+            : trendsProc.running ? "loading" : root.trendsFailed ? "could not reach Wallhaven" : "nothing trending";
     }
 
     function header(lv) {
-        return [{ type: "check", key: "recolor", label: "recolor", on: root.recolor }];
+        return [{ type: "check", key: "recolor", label: "recolor", on: root.recolor },
+            { type: "seg", key: "source", label: "source", options: ["yours", "trending"], value: root.trending ? 1 : 0 }];
     }
 
-    function headAct(lv, c) {
-        if (c.key === "recolor")
-            root.setRecolor(!root.recolor);
+    function setSeg(lv, c, i) {
+        root.setTrending(i === 1);
+    }
+
+    function tab(lv, d) {
+        root.setTrending(!root.trending);
+        return true;
+    }
+
+    function setTrending(on) {
+        if (on === root.trending)
+            return;
+        PaletteState.movedAt = Date.now();
+        root.trending = on;
+        PaletteState.select(0);
+        root.loadTrends();
+    }
+
+    function loadTrends() {
+        if (root.trending && root.online && !trendsProc.running && Date.now() - root.trendsAt > 3600000)
+            trendsProc.running = true;
+    }
+
+    function own(id) {
+        return root.walls.find(w => w.name.startsWith("wallhaven-") && w.name.split(/[-_.]/)[1] === id);
+    }
+
+    function trendRows() {
+        return !root.online ? [] : root.trends.map(t => {
+            const mine = root.own(t.id);
+            return { key: "wallhaven:" + t.id, name: t.id + (mine ? "  saved" : ""), path: mine?.path ?? (root.sharp === t.id ? t.full : t.thumb), thumb: t.thumb, kind: "wall", label: t.id, cat: "wallpaper" };
+        });
+    }
+
+    function untold(path) {
+        return root.recolor && path.startsWith("https://") && root.trendHues[path] === undefined;
+    }
+
+    function learn(ids, hue) {
+        const found = {};
+        for (const t of root.trends.filter(x => ids.includes(x.id)))
+            found[t.thumb] = found[t.full] = hue;
+        root.trendHues = Object.assign({}, root.trendHues, found);
+    }
+
+    function untoldIds() {
+        return root.trends.filter(t => root.untold(t.thumb)).map(t => t.id);
+    }
+
+    function readTrendHues() {
+        const ids = root.untoldIds();
+        if (!ids.length || trendHuesProc.running)
+            return;
+        trendHuesProc.command = ["system-manager", "wallhaven", "hues"].concat(ids);
+        trendHuesProc.running = true;
     }
 
     function show() {
+        root.trending = false;
+        meteredProc.running = true;
         wallsProc.running = true;
         thumbsProc.running = true;
     }
 
     function act(kind, arg) {
-        const w = root.walls.find(x => x.name === arg);
+        const w = kind === "wallhaven" ? root.own(arg) : root.walls.find(x => x.name === arg);
+        const t = kind === "wallhaven" ? root.trends.find(x => x.id === arg) : null;
         PaletteState.close();
         if (w)
-            Quickshell.execDetached(["system-manager", "theme", "wallpaper", w.path].concat(root.recolor ? [] : ["--no-recolor"]));
+            root.apply(w.path);
+        else if (t) {
+            root.wanted = t.id;
+            PaletteSources.busy("Wallpaper", "downloading");
+            root.save();
+        }
+    }
+
+    function save() {
+        const t = root.trends.find(x => x.id === root.wanted);
+        if (!t || saveProc.running)
+            return;
+        saveProc.wallId = t.id;
+        saveProc.command = ["system-manager", "wallhaven", "save", t.id, t.full.split(".").pop()];
+        saveProc.running = true;
+    }
+
+    function apply(path) {
+        root.wanted = "";
+        Quickshell.execDetached(["system-manager", "theme", "wallpaper", path].concat(root.recolor ? [] : ["--no-recolor"]));
     }
 
     function wallRows() {
@@ -58,7 +158,7 @@ Scope {
     }
 
     function tint(path) {
-        const src = root.recolor ? root.hues[path] : undefined;
+        const src = root.recolor ? (root.hues[path] ?? root.trendHues[path]) : undefined;
         if (!src)
             return null;
         const r = Theme.accent.r, g = Theme.accent.g, b = Theme.accent.b;
@@ -76,6 +176,7 @@ Scope {
 
     function setRecolor(on) {
         root.recolor = on;
+        root.readTrendHues();
         Quickshell.execDetached(["sh", "-c", 'src=$(cat "$1/wallpaper-source" 2>/dev/null) || src=; '
             + 'if [ -n "$src" ]; then if [ "$2" = 1 ]; then system-manager theme wallpaper "$src"; else system-manager theme wallpaper "$src" --no-recolor; fi; '
             + 'else mkdir -p "$1" && echo "$2" >"$1/wallpaper-recolor"; fi', "sh", root.stateDir, on ? "1" : "0"]);
@@ -100,6 +201,71 @@ Scope {
                     .concat(root.walls.filter(w => !w.name.startsWith("plates/")).map(w => w.path));
                 huesProc.running = true;
             }
+        }
+    }
+
+    Timer {
+        id: dwell
+        interval: 250
+        onTriggered: if (PaletteState.open && !root.metered && root.aim.startsWith("wallhaven:"))
+            root.sharp = root.aim.slice(10)
+    }
+
+    Process {
+        id: meteredProc
+        command: ["busctl", "get-property", "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", "Metered"]
+        stdout: StdioCollector {
+            onStreamFinished: root.metered = ["u 1", "u 3"].includes(text.trim())
+        }
+    }
+
+    Process {
+        id: trendsProc
+        command: ["curl", "-fsS", "--max-time", "15", root.trendApi]
+        stdout: StdioCollector {
+            id: trendsOut
+        }
+        onExited: code => {
+            try {
+                root.trends = JSON.parse(trendsOut.text).data
+                    .filter(w => /^[a-z0-9]+$/.test(w.id) && /^https:\/\/w\.wallhaven\.cc\/.+\.(jpg|png)$/.test(w.path) && /^https:\/\/th\.wallhaven\.cc\//.test(w.thumbs.large))
+                    .map(w => ({ id: w.id, full: w.path, thumb: w.thumbs.large }));
+                root.trendsAt = Date.now();
+                root.trendsFailed = false;
+                root.readTrendHues();
+            } catch (e) {
+                root.trendsFailed = true;
+            }
+        }
+    }
+
+    Process {
+        id: trendHuesProc
+        stdout: SplitParser {
+            onRead: line => {
+                const [id, hue, sat] = line.split(" ");
+                root.learn([id], [Number(hue), Number(sat)]);
+            }
+        }
+        onExited: root.learn(root.untoldIds(), null)
+    }
+
+    Process {
+        id: saveProc
+        property string wallId: ""
+        stdout: StdioCollector {
+            id: saveOut
+        }
+        onExited: code => {
+            if (root.wanted && root.wanted !== saveProc.wallId)
+                return Qt.callLater(root.save);
+            PaletteSources.settleSoon();
+            if (!root.wanted)
+                return;
+            if (code === 0)
+                return root.apply(saveOut.text.trim());
+            root.wanted = "";
+            Quickshell.execDetached(["notify-send", "-a", "Wallpaper", "-u", "critical", "Could not download the wallpaper", root.online ? "Wallhaven did not answer" : "No internet connection"]);
         }
     }
 

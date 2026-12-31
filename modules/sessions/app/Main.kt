@@ -43,6 +43,7 @@ import android.widget.TableLayout
 import android.widget.TableRow
 import android.widget.TextView
 import android.window.OnBackInvokedDispatcher
+import dev.neru.bare.Side
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -79,6 +80,9 @@ class Main : Activity() {
     private var scroller: ScrollView? = null
     private var ask: LinearLayout? = null
     private var action: FrameLayout? = null
+    private var side: Side? = null
+    private var pulse: View? = null
+    private var search = ""
     private var ending = false
     private var end: TextView? = null
     private var again: TextView? = null
@@ -112,6 +116,7 @@ class Main : Activity() {
         observer = look.follow { recreate() }
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
             when {
+                side?.shown == true -> side?.close()
                 key != null -> leave()
                 creating -> {
                     creating = false
@@ -172,6 +177,9 @@ class Main : Activity() {
     private fun render() {
         tools.clear()
         asked = ""
+        side = null
+        pulse = null
+        search = ""
         when {
             key != null -> chat()
             creating -> create()
@@ -181,29 +189,95 @@ class Main : Activity() {
 
     private fun fresh() = Link.state == "connecting" && Link.last.isNotEmpty() && SystemClock.elapsedRealtime() - Link.since < SETTLE
 
-    private fun stateWord() = look.say(
-        when {
-            fresh() -> if (Link.last == "tether") "Connected over USB" else "Connected over the tailnet"
-            else -> when (Link.state) {
-                "connected" -> if (Link.route == "tether") "Connected over USB" else "Connected over the tailnet"
-                "connecting" -> "Connecting"
-                "unauthorized" -> "Not allowed on the PC"
-                else -> "Offline"
-            }
-        },
-    )
-
-    private fun list() = with(look) {
-        feed = null
-        state = line(14f, "fgMuted", stateWord()).apply { setPadding(dp(if (oneui) 8 else 2), 0, 0, dp(4)) }
-        if (fresh()) state?.postDelayed({ if (key == null && Link.state == "connecting") state?.text = stateWord() }, SETTLE)
-        val start = word(say("New"), "accent") {
-            creating = true
-            render()
+    private fun stateWord() = when {
+        fresh() -> if (Link.last == "tether") "Connected over USB" else "Connected over the tailnet"
+        else -> when (Link.state) {
+            "connected" -> if (Link.route == "tether") "Connected over USB" else "Connected over the tailnet"
+            "connecting" -> "Connecting"
+            "unauthorized" -> "Not allowed on the PC"
+            else -> "Offline"
         }
-        rows = column()
-        show(page(text(20f, "fg", say("Sessions")), scroll(column(state!!, rows!!)), null, start))
-        fillRows()
+    }
+
+    private fun begun() {
+        creating = true
+        if (key != null) leave() else render()
+    }
+
+    private fun index(status: View?): LinearLayout = with(look) {
+        rows = column().apply { setPadding(0, 0, 0, dp(12)) }
+        val head = strip(title("Sessions", 30f)).apply {
+            minimumHeight = dp(64)
+            setPadding(dp(4), 0, dp(12), 0)
+        }
+        val find = field("Search").apply {
+            background = round(color("card"))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setPadding(dp(18), 0, dp(18), 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+            addTextChangedListener(
+                object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+
+                    override fun afterTextChanged(s: Editable?) {
+                        search = s?.toString().orEmpty().trim()
+                        fillRows()
+                    }
+                },
+            )
+        }
+        val dock = strip(find, disc("square-pen", "bgDim", color("accent"), 44) { begun() }.after(8)).apply { setPadding(dp(4), dp(8), dp(4), 0) }
+        val body = scroll(rows!!).apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f) }
+        column(*listOfNotNull(head, status?.apply { setPadding(dp(12), 0, dp(12), 0) }, body, dock).toTypedArray())
+    }
+
+    private fun matches(row: JSONObject) = search.isEmpty() || row.optString("name").contains(search, true) || row.optString("cwd").contains(search, true)
+
+    private fun entry(row: JSONObject, tail: View?): View = with(look) {
+        val target = row.getString("key")
+        val top = strip(line(16f, "fg", row.optString("name")).grow())
+        tail?.let { top.addView(it.after(12)) }
+        val card = column(top, line(13f, "fgMuted", row.optString("cwd") + if (row.has("via") && row.optString("via").isEmpty()) "  (watch only)" else "").below(1)).apply {
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            if (target == key) background = round(color("bgAlt"), 14)
+        }
+        row.optJSONObject("ask")?.let { card.addView(line(13f, "accent", "${it.optString("name")}: ${it.optString("head")}").below(3)) }
+        press(card, 0.98f) {
+            val shut = side
+            when {
+                shut == null -> open(target)
+                target == key -> shut.close()
+                else -> shut.close { open(target) }
+            }
+        }.apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT) }
+    }
+
+    private fun lamp(status: String): View = with(look) {
+        val dot = View(this@Main).apply {
+            background = round(color(if (status == "idle") "fgMuted" else "accent"))
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8))
+        }
+        if (status == "busy") busy(dot)
+        if (status == "idle") strip(dot) else strip(line(13f, statusColor(status), statusWord(status)), dot.after(8))
+    }
+
+    private fun composer(add: View?, action: View, hint: String): LinearLayout = with(look) {
+        field = field(hint).apply {
+            minHeight = dp(36)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(if (add == null) 10 else 12), dp(4), dp(10), dp(4))
+        }
+        strip(*listOfNotNull(add, field!!.grow(), action.after(6)).toTypedArray()).apply { gravity = Gravity.BOTTOM }
+    }
+
+    private fun boxed(vararg parts: View): LinearLayout = with(look) {
+        column(*parts).apply {
+            background = round(color("card"), 24)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = wide(8)
+        }
     }
 
     private fun create() = with(look) {
@@ -211,37 +285,39 @@ class Main : Activity() {
         feed = null
         state = null
         folders = group()
-        prompt = field(say("First message (optional)"))
-        status = text(13f, "fgDim").apply { visibility = View.GONE }
-        val go = word(say("Start"), "accent") { begin() }
-        val body = column(
-            section("Folder"),
-            folders!!.apply { layoutParams = wide(0) },
-            section("Message"),
-            prompt!!.apply {
-                background = if (oneui) round(color("card"), 20) else frame()
-                layoutParams = wide(0)
-            },
-            strip(go).apply {
-                gravity = Gravity.END
-                layoutParams = wide(16)
-            },
-            status!!.below(10),
-        )
-        val back = icon("arrow-left") {
-            creating = false
-            render()
+        status = text(13f, "fgDim").apply {
+            visibility = View.GONE
+            setPadding(dp(12), dp(8), dp(12), 0)
         }
-        show(page(text(20f, "fg", say("New session")), scroll(body), back))
+        val input = composer(null, disc("arrow-up", "bgDim", color("accent"), 36) { begin() }, "First message (optional)")
+        prompt = field
+        field = null
+        val head = strip(
+            icon("arrow-left") {
+                creating = false
+                render()
+            },
+            title("New session"),
+        ).apply { minimumHeight = dp(56) }
+        val body = scroll(column(section("Folder"), folders!!.apply { layoutParams = wide(0) }).apply { setPadding(dp(6), 0, dp(6), dp(12)) })
+        show(column(head, well(body), status!!, boxed(input)))
         fillDirs()
         Link.send(JSONObject().put("t", "dirs"))
+    }
+
+    private fun list() = with(look) {
+        feed = null
+        state = line(14f, "fgMuted", stateWord()).apply { setPadding(dp(8), 0, 0, dp(4)) }
+        if (fresh()) state?.postDelayed({ if (key == null && Link.state == "connecting") state?.text = stateWord() }, SETTLE)
+        show(index(state))
+        fillRows()
     }
 
     private fun fillDirs(): Unit = with(look) {
         val box = folders ?: return
         box.removeAllViews()
         if (dirs.isEmpty()) {
-            box.addView(text(15f, "fgMuted", say(if (Link.state == "connected") "Loading" else "Not connected to the PC")).apply { setPadding(0, dp(14), 0, dp(14)) })
+            box.addView(text(15f, "fgMuted", if (Link.state == "connected") "Loading" else "Not connected to the PC").apply { setPadding(dp(12), dp(14), 0, dp(14)) })
             return
         }
         if (chosen == null || dirs.none { it.optString("full") == chosen }) chosen = dirs.first().optString("full")
@@ -250,9 +326,12 @@ class Main : Activity() {
             val on = full == chosen
             val tile = strip(
                 glyph("folder", if (on) "accent" else "fgMuted", 18),
-                line(15f, if (on) "accent" else "fg", dir.optString("path")).grow().after(14),
+                line(16f, "fg", dir.optString("path")).grow().after(14),
                 glyph("check", "accent", 18).apply { visibility = if (on) View.VISIBLE else View.INVISIBLE },
-            ).apply { setPadding(0, dp(14), 0, dp(14)) }
+            ).apply {
+                setPadding(dp(12), dp(14), dp(12), dp(14))
+                if (on) background = round(color("bgAlt"), 14)
+            }
             box.addView(
                 press(tile, 0.98f) {
                     chosen = full
@@ -266,9 +345,9 @@ class Main : Activity() {
     private fun begin() {
         val cwd = chosen ?: return
         if (status?.text?.startsWith("starting", ignoreCase = true) == true) return
-        if (Link.state != "connected") return say(look.say("Not connected to the PC"), "error")
+        if (Link.state != "connected") return say("Not connected to the PC", "error")
         Link.send(JSONObject().put("t", "new").put("cwd", cwd).put("text", prompt?.text?.toString()?.trim().orEmpty()))
-        say(look.say("Starting Claude in ") + (dirs.firstOrNull { it.optString("full") == cwd }?.optString("path") ?: cwd), "fgDim")
+        say("Starting Claude in " + (dirs.firstOrNull { it.optString("full") == cwd }?.optString("path") ?: cwd), "fgDim")
     }
 
     private fun say(text: String, key: String) {
@@ -297,53 +376,40 @@ class Main : Activity() {
             )
             return
         }
-        meters()?.let {
-            box.addView(section("Usage"))
-            box.addView(it, wide(0))
-        }
         box.addView(section("On the PC"))
         if (Link.rows.isEmpty()) {
             if (Link.state != "connecting") {
                 val why = if (Link.state == "connected") "Nothing is running on the PC." else "Not connected to the PC."
-                box.addView(text(14f, "fgMuted", why).apply { setPadding(dp(if (oneui) 18 else 2), dp(4), 0, 0) })
-                if (Link.state != "connected" && Link.reason.isNotEmpty()) box.addView(text(13f, "fgDim", Link.reason).apply { setPadding(dp(if (oneui) 18 else 2), 0, 0, 0) }.below(8))
+                box.addView(text(14f, "fgMuted", why).apply { setPadding(dp(18), dp(4), 0, 0) })
+                if (Link.state != "connected" && Link.reason.isNotEmpty()) box.addView(text(13f, "fgDim", Link.reason).apply { setPadding(dp(18), 0, 0, 0) }.below(8))
             }
             fillEnded(box)
             return
         }
         val list = group().apply { alpha = if (Link.state == "offline") 0.5f else 1f }
-        for (row in Link.rows) {
+        for (row in Link.rows.filter(::matches)) {
             val status = row.optString("status")
-            val dot = View(this@Main).apply {
-                background = round(color(statusColor(status)))
-                layoutParams = LinearLayout.LayoutParams(dp(10), dp(10))
-            }
-            if (status == "busy") busy(dot)
-            val top = strip(
-                dot,
-                line(16f, "fg", row.optString("name")).apply { typeface = heavy }.grow().after(12),
-                line(13f, statusColor(status), statusWord(status)).after(8),
-            )
-            val under = line(13f, "fgMuted", row.optString("cwd") + if (row.optString("via").isEmpty()) say("  (watch only)") else "").apply { setPadding(dp(22), 0, 0, 0) }
-            val card = column(top, under.below(2)).apply { setPadding(0, dp(14), 0, dp(14)) }
-            row.optJSONObject("ask")?.let { card.addView(line(13f, "accent", "${it.optString("name")}: ${it.optString("head")}").apply { setPadding(dp(22), 0, 0, 0) }.below(6)) }
-            list.addView(press(card, 0.98f) { open(row.getString("key")) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            list.addView(entry(row, lamp(status)))
         }
         box.addView(list, wide(0))
         fillEnded(box)
     }
 
+    private fun usage(box: LinearLayout): Unit = with(look) {
+        meters()?.let {
+            box.addView(section("Usage"))
+            box.addView(it, wide(0))
+        }
+    }
+
     private fun fillEnded(box: LinearLayout): Unit = with(look) {
-        if (Link.ended.isEmpty()) return
+        if (search.isEmpty()) usage(box)
+        val ended = Link.ended.filter(::matches)
+        if (ended.isEmpty()) return
         box.addView(section("Ended"))
         val list = group().apply { alpha = if (Link.state == "offline") 0.5f else 1f }
-        for (row in Link.ended) {
-            val top = strip(
-                line(16f, "fg", row.optString("name")).apply { typeface = heavy }.grow(),
-                line(13f, "fgMuted", ago(row.optLong("since"))).after(8),
-            )
-            val card = column(top, line(13f, "fgMuted", row.optString("cwd")).below(2)).apply { setPadding(0, dp(14), 0, dp(14)) }
-            list.addView(press(card, 0.98f) { open(row.getString("key")) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        for (row in ended) {
+            list.addView(entry(row, line(13f, "fgMuted", ago(row.optLong("since")))))
         }
         box.addView(list, wide(0))
     }
@@ -356,7 +422,7 @@ class Main : Activity() {
             left.toDays() < 1 -> "${left.toHours()} h ago"
             else -> Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE d MMM"))
         }
-        return look.say(text)
+        return text
     }
 
     private fun meters(): View? = with(look) {
@@ -374,15 +440,15 @@ class Main : Activity() {
             }
             val bar = FrameLayout(this@Main).apply {
                 background = round(fill("fgMuted", 0x33))
-                clipToOutline = oneui
+                clipToOutline = true
                 addView(fillBar, MATCH_PARENT, MATCH_PARENT)
             }
             box.addView(
                 column(
-                    strip(text(16f, "fg", say(label)).grow(), text(15f, key, "${percent.roundToInt()}%").apply { typeface = heavy }),
+                    strip(text(16f, "fg", label).grow(), text(15f, key, "${percent.roundToInt()}%").apply { typeface = heavy }),
                     bar.apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(6)).apply { topMargin = dp(10) } },
                     line(13f, "fgMuted", resets(limit.optString("resets"), kind == "seven_day")).below(8),
-                ).apply { setPadding(0, dp(14), 0, dp(14)) },
+                ).apply { setPadding(dp(12), dp(9), dp(12), dp(9)) },
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
             )
         }
@@ -402,7 +468,7 @@ class Main : Activity() {
             left.toHours() > 0 -> "Resets in ${left.toHours()} h ${left.toMinutesPart()} min"
             else -> "Resets in ${left.toMinutesPart()} min"
         }
-        return look.say(text)
+        return text
     }
 
     private fun busy(view: View) {
@@ -419,13 +485,11 @@ class Main : Activity() {
         enter()
     }
 
-    private fun statusWord(status: String) = look.say(
-        when (status) {
-            "busy" -> "Working"
-            "waiting" -> "Waiting"
-            else -> "Idle"
-        },
-    )
+    private fun statusWord(status: String) = when (status) {
+        "busy" -> "Working"
+        "waiting" -> "Waiting"
+        else -> "Idle"
+    }
 
     private fun statusColor(status: String) = when (status) {
         "busy" -> "fgDim"
@@ -443,30 +507,31 @@ class Main : Activity() {
         resuming = false
         sid = key?.takeIf { it.startsWith("s:") }?.drop(2) ?: row?.optString("id")?.takeIf { it.isNotEmpty() }
         lateinit var stop: TextView
-        stop = word(say("End"), "error") {
+        stop = word("End", "error") {
             val target = key ?: return@word
             if (!ending) {
                 ending = true
-                stop.text = say("End?")
+                stop.text = "End?"
                 stop.postDelayed({
                     ending = false
-                    stop.text = say("End")
+                    stop.text = "End"
                 }, 3000)
             } else {
                 Link.send(JSONObject().put("t", "kill").put("key", target))
-                stop.text = say("Ending")
+                stop.text = "Ending"
             }
         }
         end = stop
-        again = word(say("Resume"), "accent") { submit(true) }
+        again = word("Resume", "accent") { submit(true) }
         val name = row?.optString("name") ?: Link.ended.firstOrNull { it.optString("key") == key }?.optString("name")
-        val title = line(17f, "fg", name ?: say("Session")).apply {
-            typeface = heavy
-            gravity = Gravity.CENTER
-        }
         val head = strip(
-            icon("arrow-left") { leave() }.apply { layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = -dp(8) } },
-            column(title, state!!).apply { gravity = Gravity.CENTER_HORIZONTAL }.grow().after(4),
+            icon("panel-left") {
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(window.decorView.windowToken, 0)
+                fillRows()
+                side?.open()
+            },
+            title(name ?: "Session"),
+            icon("square-pen") { begun() },
             stop.after(4),
             again!!.after(4),
         ).apply { minimumHeight = dp(56) }
@@ -476,12 +541,12 @@ class Main : Activity() {
         scroller!!.setOnScrollChangeListener { view, _, y, _, _ -> stick = y + view.height >= feed!!.height - dp(48) }
         feed!!.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> if (stick) scroller?.scrollTo(0, view.height) }
         ask = column().apply { visibility = View.GONE }
-        field = field(say("Reply to Claude"))
-        action = disc("arrow-up", "bgDim", color("accent"), 40) { act() }
-        val add = icon("plus", "fgMuted") { pick() }
+        action = disc("arrow-up", "bgDim", color("accent"), 36) { act() }
+        val add = disc("plus", "fg", color("bgAlt"), 36) { pick() }
+        val input = composer(add, action!!, "Reply to Claude")
         hints = ScrollView(this@Main).apply {
             visibility = View.GONE
-            background = if (oneui) round(color("card"), 22) else frame()
+            background = round(color("card"), 22)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
         }
         tray = strip().apply {
@@ -501,17 +566,27 @@ class Main : Activity() {
                 }
             },
         )
-        val input = strip(add, field!!.grow(), action!!.after(6)).apply { gravity = Gravity.BOTTOM }
-        val composer = column(HorizontalScrollView(this@Main).apply {
+        val shelf = HorizontalScrollView(this@Main).apply {
             isHorizontalScrollBarEnabled = false
             addView(tray)
-        }, input).apply {
-            background = if (oneui) round(color("card"), 26) else frame()
-            setPadding(dp(2), dp(2), dp(6), dp(6))
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
         }
-        show(column(head, scroller!!, ask!!, hints!!, composer))
-        feed!!.addView(note(say("Loading")))
+        feed!!.setPadding(dp(16), dp(4), dp(16), dp(16))
+        pulse = strip(View(this@Main).apply {
+            background = round(color("accent"))
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8))
+            busy(this)
+        }, state!!.apply { textSize = 14f }.after(10)).apply {
+            setPadding(dp(16), dp(10), dp(12), dp(2))
+            visibility = View.GONE
+        }
+        val stage = column(head, well(scroller!!), pulse!!, ask!!, hints!!, boxed(shelf, input))
+        val panel = index(null)
+        side = Side(this@Main, stage, panel, color("bgDim"))
+        show(side!!) { bars ->
+            stage.setPadding(bars.left + dp(8), bars.top + dp(4), bars.right + dp(8), bars.bottom + dp(8))
+            panel.setPadding(bars.left + dp(12), bars.top + dp(4), dp(8), bars.bottom + dp(8))
+        }
+        feed!!.addView(note("Loading"))
         refresh()
     }
 
@@ -521,8 +596,9 @@ class Main : Activity() {
         val button = action ?: return
         val empty = field?.text.isNullOrBlank() && attached.isEmpty()
         val stopping = working() && empty
-        look.mark(button.getChildAt(0) as ImageView, if (stopping) "square" else "arrow-up", "bgDim")
-        button.alpha = if (stopping || !empty) 1f else 0.4f
+        val quiet = stopping || empty
+        look.mark(button.getChildAt(0) as ImageView, if (stopping) "square" else "arrow-up", if (!quiet) "bgDim" else if (stopping) "fg" else "fgMuted")
+        button.background = look.round(look.color(if (quiet) "bgAlt" else "accent"))
     }
 
     private fun act() {
@@ -536,7 +612,7 @@ class Main : Activity() {
         val over = row() == null
         if (text.isEmpty() && attached.isEmpty() && !(over && wake)) return
         if (over && (resuming || sid == null)) return
-        if (over && Link.state != "connected") return append(listOf(note(look.say("Not connected to the PC"))))
+        if (over && Link.state != "connected") return append(listOf(note("Not connected to the PC")))
         Link.send(
             JSONObject().put("t", if (over) "resume" else "send").put("key", target).put("text", text).apply {
                 if (over) put("id", sid)
@@ -546,7 +622,7 @@ class Main : Activity() {
         box.text.clear()
         attached.clear()
         paint()
-        append(listOf(note(look.say(if (over) "Resuming on the PC" else "Sent"))))
+        append(listOf(note(if (over) "Resuming on the PC" else "Sent")))
         if (over) {
             resuming = true
             refresh()
@@ -632,7 +708,7 @@ class Main : Activity() {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 setImageBitmap(entry.second)
                 background = round(color("bgAlt"), 14)
-                clipToOutline = oneui
+                clipToOutline = true
             }
             val drop = disc("x", "fg", color("bgAlt"), 22) {
                 attached.remove(entry)
@@ -652,12 +728,14 @@ class Main : Activity() {
     private fun refresh(): Unit = with(look) {
         val row = row()
         val status = row?.optString("status").orEmpty()
-        state?.text = if (row == null) say("Ended") else statusWord(status)
-        state?.setTextColor(color(statusColor(status)))
+        state?.text = if (row == null) "Ended" else statusWord(status)
+        state?.setTextColor(color("fgMuted"))
+        pulse?.visibility = if (row == null || status == "busy") View.VISIBLE else View.GONE
+        (pulse as? LinearLayout)?.getChildAt(0)?.visibility = if (row == null) View.GONE else View.VISIBLE
         row?.optString("id")?.takeIf { it.isNotEmpty() }?.let { sid = it }
         end?.visibility = if (row == null) View.GONE else View.VISIBLE
         again?.visibility = if (row == null && sid != null) View.VISIBLE else View.GONE
-        again?.text = say(if (resuming) "Resuming" else "Resume")
+        again?.text = if (resuming) "Resuming" else "Resume"
         flip()
         val panel = ask ?: return
         val pending = row?.optJSONObject("ask")
@@ -673,9 +751,9 @@ class Main : Activity() {
         val questions = pending?.optJSONArray("questions")
         val card = column().apply {
             background = frame()
-            if (oneui) setPadding(dp(18), dp(16), dp(18), dp(16)) else setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(dp(18), dp(16), dp(18), dp(16))
         }
-        if (questions == null || questions.length() == 0) card.addView(line(13f, "accent", say("Waiting for ") + row?.optString("waiting")).apply { typeface = heavy })
+        if (questions == null || questions.length() == 0) card.addView(line(13f, "accent", "Waiting for " + row?.optString("waiting")).apply { typeface = heavy })
         if (pending != null && questions == null) {
             card.addView(text(14f, "fg", "${pending.optString("name")}: ${pending.optString("head")}").below(4))
         }
@@ -688,9 +766,9 @@ class Main : Activity() {
                 val keys = Array(i) { "down" } + "enter"
                 buttons.addView(word(options.getString(i)) { Link.keys(target, *keys) }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }.below(6))
             }
-            buttons.addView(word(say("Dismiss"), "error") { Link.keys(target, "esc") }.below(6))
+            buttons.addView(word("Dismiss", "error") { Link.keys(target, "esc") }.below(6))
         } else {
-            buttons.addView(strip(word(say("Allow"), "success") { Link.keys(target, "enter") }, word(say("Deny"), "error") { Link.keys(target, "esc") }.after(8)).below(8))
+            buttons.addView(strip(word("Allow", "success") { Link.keys(target, "enter") }, word("Deny", "error") { Link.keys(target, "esc") }.after(8)).below(8))
         }
         card.addView(buttons)
         val cap = resources.displayMetrics.heightPixels / 2
@@ -732,7 +810,7 @@ class Main : Activity() {
 
         private fun multi(q: Int) = asks[q].optBoolean("multi")
 
-        private fun header(q: Int) = asks[q].optString("header").ifEmpty { look.say("Question ${q + 1}") }
+        private fun header(q: Int) = asks[q].optString("header").ifEmpty { "Question ${q + 1}" }
 
         private fun answer(q: Int) = picks[q].sorted().joinToString(", ") {
             if (it == size(q)) typed[q].trim() else asks[q].getJSONArray("options").getString(it)
@@ -747,7 +825,7 @@ class Main : Activity() {
             if (!quick) {
                 for (s in 0..asks.size) {
                     val done = s < asks.size && picks[s].isNotEmpty()
-                    val name = line(13f, if (s == at) "accent" else if (done) "fg" else "fgMuted", if (s == asks.size) say("Submit") else header(s)).apply { typeface = heavy }
+                    val name = line(13f, if (s == at) "accent" else if (done) "fg" else "fgMuted", if (s == asks.size) "Submit" else header(s)).apply { typeface = heavy }
                     val top = strip(name).apply { setPadding(dp(12), dp(8), dp(12), dp(6)) }
                     if (done && s != at) top.addView(glyph("check", "fgDim", 14).after(4))
                     val bar = View(this@Main).apply {
@@ -765,7 +843,7 @@ class Main : Activity() {
 
         private fun question(q: Int) = with(look) {
             page.addView(text(16f, "fg", asks[q].optString("question")).apply { typeface = heavy }.below(if (quick) 0 else 12))
-            if (multi(q)) page.addView(line(12f, "fgMuted", say("Pick any")).below(2))
+            if (multi(q)) page.addView(line(12f, "fgMuted", "Pick any").below(2))
             val notes = asks[q].optJSONArray("notes")
             val list = column().below(8)
             for (i in 0 until size(q)) {
@@ -775,7 +853,7 @@ class Main : Activity() {
             }
             list.addView(other(q))
             page.addView(list)
-            footer(if (quick) say("Send") else say("Next")) { if (quick) send() else show(q + 1) }
+            footer(if (quick) "Send" else "Next") { if (quick) send() else show(q + 1) }
         }
 
         private fun review() = with(look) {
@@ -784,18 +862,18 @@ class Main : Activity() {
                 val answered = picks[q].isNotEmpty()
                 val item = column(
                     line(12f, "fgMuted", header(q)),
-                    text(15f, if (answered) "fg" else "fgMuted", if (answered) answer(q) else say("Not answered")).below(2),
+                    text(15f, if (answered) "fg" else "fgMuted", if (answered) answer(q) else "Not answered").below(2),
                 ).apply { setPadding(dp(12), dp(10), dp(12), dp(10)) }
                 list.addView(press(item, 0.98f) { show(q) })
             }
             page.addView(list)
-            footer(say("Send")) { send() }
+            footer("Send") { send() }
         }
 
         private fun footer(label: String, act: () -> Unit) = with(look) {
             go = word(label, "accent") { if (ready(at)) act() }
             page.addView(
-                strip(word(say("Dismiss"), "error") { Link.keys(target, "esc") }, View(this@Main).grow(), go!!).below(12),
+                strip(word("Dismiss", "error") { Link.keys(target, "esc") }, View(this@Main).grow(), go!!).below(12),
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
             )
         }
@@ -813,8 +891,8 @@ class Main : Activity() {
             paints += {
                 val on = i in picks[q]
                 mark.background = GradientDrawable().apply {
-                    shape = if (oneui && !multi(q)) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
-                    if (oneui && multi(q)) cornerRadius = dp(6).toFloat()
+                    shape = if (!multi(q)) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
+                    if (multi(q)) cornerRadius = dp(6).toFloat()
                     if (on) setColor(color("accent")) else setStroke(dp(2), color("fgMuted"))
                 }
                 tick.visibility = if (on) View.VISIBLE else View.GONE
@@ -825,7 +903,7 @@ class Main : Activity() {
 
         private fun other(q: Int): View = with(look) {
             val n = size(q)
-            val input = field(say("Type something else")).apply {
+            val input = field("Type something else").apply {
                 setText(typed[q])
                 textSize = 15f
                 setPadding(0, 0, 0, 0)
@@ -912,7 +990,7 @@ class Main : Activity() {
             "state" -> {
                 val settle = {
                     state?.let { if (key == null) it.text = stateWord() }
-                    if (key == null) fillRows()
+                    if (key == null || side?.shown == true) fillRows()
                 }
                 if (Link.state == "connecting") {
                     state?.postDelayed({ if (Link.state == "connecting") settle() }, SETTLE)
@@ -920,14 +998,17 @@ class Main : Activity() {
                     settle()
                 }
             }
-            "usage" -> if (key == null && !creating) fillRows()
+            "usage" -> if (key == null && !creating || side?.shown == true) fillRows()
             "image" -> picture(message)
             "commands" -> if (mine) {
                 val list = message.getJSONArray("list")
                 commands = (0 until list.length()).map { list.getJSONObject(it) }
                 hint()
             }
-            "sessions" -> if (key == null) fillRows() else refresh()
+            "sessions" -> {
+                if (key == null || side?.shown == true) fillRows()
+                if (key != null) refresh()
+            }
             "history" -> if (mine) {
                 feed?.removeAllViews()
                 tools.clear()
@@ -938,7 +1019,7 @@ class Main : Activity() {
                 val items = message.getJSONArray("items")
                 append((0 until items.length()).mapNotNull { item(items.getJSONObject(it)) })
             }
-            "gone" -> if (mine) append(listOf(note(look.say("This session has ended"))))
+            "gone" -> if (mine) append(listOf(note("This session has ended")))
             "note" -> if (mine) append(listOf(note(message.optString("text"))))
             "dirs" -> {
                 val list = message.getJSONArray("list")
@@ -979,12 +1060,12 @@ class Main : Activity() {
     private fun item(item: JSONObject): View? = with(look) {
         when (item.optString("k")) {
             "user" -> strip(
-                text(15f, "fg", item.optString("text")).apply {
+                text(16f, "fg", item.optString("text")).apply {
                     setTextIsSelectable(true)
-                    setLineSpacing(0f, 1.15f)
+                    setLineSpacing(0f, 1.2f)
                     maxWidth = resources.displayMetrics.widthPixels * 4 / 5
-                    background = if (oneui) round(color("bgAlt"), 20) else marked()
-                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    background = round(fill("accent", 0x2e), 20)
+                    setPadding(dp(16), dp(12), dp(16), dp(12))
                 },
             ).apply {
                 gravity = Gravity.END
@@ -1016,7 +1097,7 @@ class Main : Activity() {
             minimumWidth = dp(160)
             minimumHeight = dp(120)
             background = round(color("card"), 14)
-            clipToOutline = oneui
+            clipToOutline = true
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
             press(this, 0.97f) { pictures[id]?.let(::viewer) }
             load(id, this)
@@ -1097,7 +1178,7 @@ class Main : Activity() {
                     while (i < lines.size && !lines[i].trimStart().startsWith("```")) code.add(lines[i++])
                     i++
                     val block = column().apply {
-                        background = if (oneui) round(color("card"), 14) else frame("border", color("bgAlt"))
+                        background = round(color("card"), 14)
                         setPadding(dp(12), dp(10), dp(12), dp(10))
                     }
                     if (language.isNotEmpty()) block.addView(line(11f, "fgMuted", language))
@@ -1125,7 +1206,7 @@ class Main : Activity() {
                 }
                 HEADING.find(line) != null -> {
                     flush()
-                    add(text(if (oneui) 17f else 15f, if (oneui) "fg" else "accent", inline(HEADING.find(line)!!.groupValues[2])).apply { if (oneui) typeface = heavy else setTypeface(face, Typeface.BOLD) }, if (box.childCount == 0) 0 else 14)
+                    add(text(17f, "fg", inline(HEADING.find(line)!!.groupValues[2])).apply { typeface = heavy }, if (box.childCount == 0) 0 else 14)
                     i++
                 }
                 RULE.matches(line) -> {
@@ -1185,9 +1266,9 @@ class Main : Activity() {
         }
     }
 
-    private fun body(source: String) = look.text(if (look.oneui) 15f else 14f, "fg", inline(source)).apply {
+    private fun body(source: String) = look.text(16f, "fg", inline(source)).apply {
         setTextIsSelectable(true)
-        setLineSpacing(0f, if (look.oneui) 1.25f else 1.15f)
+        setLineSpacing(0f, 1.25f)
     }
 
     private fun list(items: List<Triple<Int, String, List<String>>>): View = with(look) {
@@ -1310,14 +1391,12 @@ class Main : Activity() {
             line(13f, "fgMuted", item.optString("head")).grow().after(8),
             mark.after(8),
         )
+        val chevron = glyph("chevron-right", "fgMuted", 16)
+        chevron?.let { top.addView(it.after(4)) }
         val detail = column().apply {
             visibility = View.GONE
-            if (oneui) {
-                background = round(color("card"), 14)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-            } else {
-                setPadding(0, dp(6), 0, 0)
-            }
+            background = round(color("card"), 14)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         val body = item.optString("body")
         if (body.isNotEmpty()) detail.addView(text(12f, "fgDim", colored(body)).apply { typeface = mono; setTextIsSelectable(true) })
@@ -1329,22 +1408,20 @@ class Main : Activity() {
         detail.addView(result.below(6))
         val shots = column()
         val box = column(top, detail.below(6), shots).apply {
-            if (oneui) {
-                setPadding(dp(2), dp(6), dp(2), dp(6))
-            } else {
-                background = frame()
-                setPadding(dp(10), dp(8), dp(10), dp(8))
-            }
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(if (oneui) 4 else 6) }
+            setPadding(dp(2), dp(6), dp(2), dp(6))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) }
         }
-        press(top, 0.98f) { detail.visibility = if (detail.visibility == View.GONE) View.VISIBLE else View.GONE }
+        press(top, 0.98f) {
+            detail.visibility = if (detail.visibility == View.GONE) View.VISIBLE else View.GONE
+            chevron?.rotation = if (detail.visibility == View.VISIBLE) 90f else 0f
+        }
         tools[item.optString("ref")] = Tool(mark, detail, result, shots)
         box
     }
 
     private fun attach(tool: Tool, item: JSONObject) {
         val error = item.optBoolean("error")
-        tool.mark.text = look.say(if (error) "Failed" else if (look.oneui) "" else "Done")
+        tool.mark.text = if (error) "Failed" else ""
         tool.mark.setTextColor(look.color(if (error) "error" else "fgMuted"))
         item.optJSONArray("images")?.let { ids ->
             for (i in 0 until ids.length()) tool.shots.addView(with(look) { shot(ids.getString(i)).below(8) })

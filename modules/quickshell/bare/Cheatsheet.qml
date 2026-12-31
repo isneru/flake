@@ -89,7 +89,7 @@ Drop {
 
                             Text {
                                 text: group.modelData.title.toUpperCase()
-                                color: Theme.fgMuted
+                                color: Theme.kind
                                 font.family: Theme.themeMono
                                 font.pixelSize: Math.round(Mode.barFont * 0.8)
                                 font.letterSpacing: 1

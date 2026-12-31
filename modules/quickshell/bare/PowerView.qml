@@ -69,7 +69,7 @@ Item {
                 id: num
                 text: root.b ? root.pct : "-"
                 font.pixelSize: Math.round(Mode.barFont * 2.2)
-                color: root.pct <= 15 && !root.charging ? Theme.error : root.charging ? Theme.success : Theme.fg
+                color: root.pct <= 15 && !root.charging ? Theme.error : root.charging ? Theme.success : Theme.number
             }
             Label {
                 anchors.baseline: num.baseline
@@ -86,7 +86,7 @@ Item {
         Label {
             visible: !!root.b && Math.abs(root.b.changeRate) > 0.05
             text: root.b ? Math.abs(root.b.changeRate).toFixed(1) + " W " + (root.charging ? "in" : "draw") : ""
-            color: Theme.fgMuted
+            color: Theme.number
         }
         Label {
             visible: !!root.b && root.b.energyCapacity > 0

@@ -1,0 +1,10 @@
+<h2>Quickmarks</h2>
+<div class="grid"></div>
+
+<script>
+  await vela.live(async () => {
+    const marks = (await vela.data("quickmarks")).slice(0, root.getAttribute("count") || 12);
+    root.hidden = marks.length === 0;
+    root.querySelector(".grid").innerHTML = html`${marks.map(m => html`<a class="entry" href="${m.url}" data-remove="quickmark:${m.name}">${vela.icon(m.url)}<span>${m.name}</span></a>`)}`;
+  });
+</script>

@@ -22,7 +22,8 @@
       android:hardwareAccelerated="true"
       android:icon="@drawable/icon"
       android:label="Vela"
-      android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+      android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+      android:usesCleartextTraffic="true">
     <activity
         android:name=".Main"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density"

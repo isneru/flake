@@ -1,0 +1,349 @@
+diff --git a/src/handlers/mod.rs b/src/handlers/mod.rs
+index e866eca..9c6957e 100644
+--- a/src/handlers/mod.rs
++++ b/src/handlers/mod.rs
+@@ -898,9 +898,7 @@ impl ForeignToplevelHandler for DriftWm {
+ 
+     fn unset_fullscreen(&mut self, wl_surface: WlSurface) {
+         self.pending_fullscreen.remove(&wl_surface);
+-        if let Some(output) = self.find_fullscreen_output_for_surface(&wl_surface) {
+-            self.exit_fullscreen_on(&output);
+-        }
++        self.end_fullscreen_of(&wl_surface);
+     }
+ 
+     fn set_maximized(&mut self, wl_surface: WlSurface) {
+diff --git a/src/handlers/xdg_shell.rs b/src/handlers/xdg_shell.rs
+index 1a99392..5340bff 100644
+--- a/src/handlers/xdg_shell.rs
++++ b/src/handlers/xdg_shell.rs
+@@ -226,9 +226,7 @@ impl XdgShellHandler for DriftWm {
+ 
+     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+         self.pending_fullscreen.remove(surface.wl_surface());
+-        if let Some(output) = self.find_fullscreen_output_for_surface(surface.wl_surface()) {
+-            self.exit_fullscreen_on(&output);
+-        }
++        self.end_fullscreen_of(surface.wl_surface());
+     }
+ 
+     fn maximize_request(&mut self, surface: ToplevelSurface) {
+diff --git a/src/input/actions.rs b/src/input/actions.rs
+index acd7a6e..503e18c 100644
+--- a/src/input/actions.rs
++++ b/src/input/actions.rs
+@@ -592,16 +592,16 @@ impl DriftWm {
+                     // Input-layer code exited the active output's fullscreen
+                     // before this ran — the toggle is done; don't re-enter or
+                     // reach into another output's fullscreen.
+-                } else if let Some(output) = focused
++                } else if let Some(surface) = focused
+                     .as_ref()
+                     .and_then(|w| w.wl_surface())
+-                    .and_then(|s| self.find_fullscreen_output_for_surface(&s))
++                    .filter(|s| self.find_fullscreen_output_for_surface(s).is_some())
+                 {
+                     // Toggle the focused window, not the active output: Mod+F
+                     // exits a fullscreen window wherever it lives — keyboard focus
+                     // can be on it while the pointer is on another monitor, where
+                     // `is_fullscreen()` (active output) reads false.
+-                    self.exit_fullscreen_on(&output);
++                    self.end_fullscreen_of(&surface);
+                 } else if self.is_fullscreen() {
+                     // The focused window isn't fullscreen (focus on a layer, a
+                     // windowed window, or nothing) but the active output is.
+diff --git a/src/state/fullscreen.rs b/src/state/fullscreen.rs
+index 33c87d6..79caa1d 100644
+--- a/src/state/fullscreen.rs
++++ b/src/state/fullscreen.rs
+@@ -1,6 +1,10 @@
+ use smithay::{
+     desktop::Window,
+     output::Output,
++    reexports::{
++        wayland_protocols::xdg::shell::server::xdg_toplevel,
++        wayland_server::protocol::wl_surface::WlSurface,
++    },
+     utils::{Logical, Point, Rectangle, Size},
+     wayland::seat::WaylandFocus,
+ };
+@@ -12,6 +16,16 @@ use crate::surface_tree::focus_belongs_to_toplevel;
+ use driftwm::canvas::CanvasLoc;
+ use driftwm::window_ext::WindowExt;
+ 
++fn is_game(window: &Window) -> bool {
++    window
++        .app_id_or_class()
++        .is_some_and(|id| id.starts_with("steam_app_"))
++}
++
++fn half_difference(a: Size<i32, Logical>, b: Size<i32, Logical>) -> Point<i32, Logical> {
++    Point::from(((a.w - b.w) / 2, (a.h - b.h) / 2))
++}
++
+ impl DriftWm {
+     pub fn is_fullscreen(&self) -> bool {
+         self.active_output()
+@@ -183,6 +197,13 @@ impl DriftWm {
+             (os.camera, os.zoom)
+         };
+ 
++        // Its own size goes back around the middle of the one it kept.
++        let saved_location = if pre_pin_site.is_none() && self.keeps_fullscreen_size(window) {
++            saved_location + half_difference(windowed_size, saved_size)
++        } else {
++            saved_location
++        };
++
+         // A game that maps straight into fullscreen commits its first buffer at
+         // a throwaway default before it learns it's fullscreen, and that size is
+         // frozen into its own size (X11 clients via xwayland-satellite often map
+@@ -378,6 +399,56 @@ impl DriftWm {
+         }
+     }
+ 
++    /// Whether `window` is a game that was not told it left fullscreen. A game
++    /// rebuilds its picture on every resize, black meanwhile, so one the user
++    /// only looked away from keeps the screen's size on the canvas and comes
++    /// back with nothing to redraw. [`Self::end_fullscreen_of`] tells it.
++    fn keeps_fullscreen_size(&self, window: &Window) -> bool {
++        is_game(window)
++            && window.toplevel().is_some_and(|t| {
++                t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen))
++            })
++    }
++
++    /// Whether `window` is a game opening about as large as `output`, which is
++    /// about to go fullscreen by itself: a launcher opens smaller.
++    pub(super) fn game_opens_fullscreen(&self, window: &Window, size: Size<i32, Logical>) -> bool {
++        is_game(window)
++            && window.parent_surface().is_none()
++            && self.active_output().is_some_and(|output| {
++                let screen = super::output_logical_size(&output);
++                size.w * 10 >= screen.w * 8 && size.h * 10 >= screen.h * 8
++            })
++    }
++
++    /// End `surface`'s fullscreen because the user or the client asked for that,
++    /// where a view that merely moves away goes through
++    /// [`Self::exit_fullscreen_on`].
++    pub(crate) fn end_fullscreen_of(&mut self, surface: &WlSurface) {
++        let Some(window) = self.window_for_surface(surface) else {
++            return;
++        };
++        let kept = self.keeps_fullscreen_size(&window);
++        if kept && let Some(toplevel) = window.toplevel() {
++            toplevel.with_pending_state(|s| s.states.unset(xdg_toplevel::State::Fullscreen));
++        }
++        if let Some(output) = self.find_fullscreen_output_for_surface(surface) {
++            self.exit_fullscreen_on(&output);
++        } else if kept && let Some(loc) = self.stage.position_of(&window) {
++            let own = self.own_size(&window);
++            let loc = loc + half_difference(window.geometry().size, own);
++            let center = super::visual_frame_center(loc, own, self.window_ssd_bar(&window) as f64);
++            window.exit_fullscreen_configure(own);
++            self.establish_exit_placement(
++                &StageWindow::Client(window),
++                loc,
++                own,
++                Some(center),
++                false,
++            );
++        }
++    }
++
+     /// Exit fullscreen on the active output: restore window position, camera, and zoom.
+     pub fn exit_fullscreen(&mut self) {
+         let Some(output) = self.active_output() else {
+@@ -398,9 +469,19 @@ impl DriftWm {
+             "fullscreen halves diverged for {}",
+             output.name()
+         );
+-        let (Some(ret), Some(entry)) = (ret, entry) else {
++        let (Some(ret), Some(mut entry)) = (ret, entry) else {
+             return;
+         };
++        let keeps_size = ret.pinned.is_none()
++            && entry
++                .window
++                .client()
++                .is_some_and(|w| self.keeps_fullscreen_size(w));
++        if keeps_size {
++            let size = super::output_logical_size(output);
++            entry.saved_location = entry.saved_location - half_difference(size, entry.saved_size);
++            entry.saved_size = size;
++        }
+ 
+         // Capture the currently presented rect before the stage/camera change,
+         // so reversing a still-running entry starts from the visual rather than
+@@ -426,7 +507,9 @@ impl DriftWm {
+                 )
+             });
+ 
+-        entry.window.exit_fullscreen_configure(entry.saved_size);
++        if !keeps_size {
++            entry.window.exit_fullscreen_configure(entry.saved_size);
++        }
+ 
+         // Restore the window's position; the camera and zoom follow below.
+         let bar = self.window_ssd_bar(&entry.window) as f64;
+diff --git a/src/state/map_pending.rs b/src/state/map_pending.rs
+index 581f972..8112569 100644
+--- a/src/state/map_pending.rs
++++ b/src/state/map_pending.rs
+@@ -369,7 +369,8 @@ impl DriftWm {
+                 self.pending_fit.remove(root);
+             } else if !matches!(placement, Placement::Adopted)
+                 && !hidden_for_adopt
+-                && applied.as_ref().is_some_and(|a| a.fullscreen == Some(true))
++                && (applied.as_ref().is_some_and(|a| a.fullscreen == Some(true))
++                    || self.game_opens_fullscreen(window, geo.size))
+             {
+                 self.pending_fullscreen.entry(root.clone()).or_insert(None);
+             }
+diff --git a/src/tests/game_fullscreen.rs b/src/tests/game_fullscreen.rs
+new file mode 100644
+index 0000000..f408ee1
+--- /dev/null
++++ b/src/tests/game_fullscreen.rs
+@@ -0,0 +1,128 @@
++//! A game the view leaves keeps the screen's size on the canvas, so it has
++//! nothing to redraw on the way out or back in.
++
++use driftwm::config::Action;
++use smithay::utils::{Logical, Point, Size};
++use wayland_client::protocol::wl_surface::WlSurface;
++
++use super::client::ClientId;
++use super::{
++    Fixture, PositionOfI32, adopt_last_configure, map_window, server_surface, window_by_app_id,
++};
++use crate::state::StageWindow;
++
++const GAME: &str = "steam_app_250900";
++const SCREEN: (i32, i32) = (1920, 1080);
++
++fn playing(app_id: &str, size: (u16, u16)) -> (Fixture, ClientId, WlSurface) {
++    let mut f = Fixture::new();
++    f.add_output(1, (1920, 1080));
++    let id = f.add_client();
++    let surface = map_window(&mut f, id, app_id, size);
++    let window = window_by_app_id(&mut f, app_id).unwrap();
++    f.state()
++        .map_window(StageWindow::Client(window), (100, 50), true);
++    f.client(id).window(&surface).set_fullscreen(None);
++    f.double_roundtrip(id);
++    adopt_last_configure(&mut f, id, &surface);
++    (f, id, surface)
++}
++
++fn configures(f: &mut Fixture, id: ClientId, surface: &WlSurface) -> usize {
++    f.double_roundtrip(id);
++    f.client(id).window(surface).configures_received.len()
++}
++
++fn rect(f: &mut Fixture, app_id: &str) -> (Point<i32, Logical>, Size<i32, Logical>) {
++    let window = window_by_app_id(f, app_id).unwrap();
++    let at = f.state().stage.position_of_i32(&window).unwrap();
++    (at, window.geometry().size)
++}
++
++fn asked_size(f: &mut Fixture, id: ClientId, surface: &WlSurface) -> (i32, i32) {
++    f.double_roundtrip(id);
++    f.client(id)
++        .window(surface)
++        .configures_received
++        .last()
++        .unwrap()
++        .1
++        .size
++}
++
++#[test]
++fn a_game_keeps_the_screens_size_when_the_view_leaves_and_comes_back() {
++    let (mut f, id, surface) = playing(GAME, (900, 600));
++    f.state().exit_fullscreen();
++    assert_eq!(asked_size(&mut f, id, &surface), SCREEN);
++    // Around the middle of the window it was: 550, 350.
++    let kept = rect(&mut f, GAME);
++    assert_eq!(kept, (Point::from((-410, -190)), Size::from(SCREEN)));
++
++    for _ in 0..3 {
++        let window = window_by_app_id(&mut f, GAME).unwrap();
++        f.state().enter_fullscreen(&window, None);
++        assert_eq!(asked_size(&mut f, id, &surface), SCREEN);
++        f.state().exit_fullscreen();
++        assert_eq!(asked_size(&mut f, id, &surface), SCREEN);
++        assert_eq!(rect(&mut f, GAME), kept);
++    }
++}
++
++#[test]
++fn asking_for_it_gives_the_game_its_own_window_back() {
++    let (mut f, id, surface) = playing(GAME, (900, 600));
++    f.state().exit_fullscreen();
++    let window = window_by_app_id(&mut f, GAME).unwrap();
++    f.state().enter_fullscreen(&window, None);
++    f.state().execute_action(&Action::ToggleFullscreen);
++    assert_eq!(asked_size(&mut f, id, &surface), (900, 600));
++    adopt_last_configure(&mut f, id, &surface);
++    assert_eq!(
++        rect(&mut f, GAME),
++        (Point::from((100, 50)), Size::from((900, 600)))
++    );
++}
++
++#[test]
++fn a_game_that_leaves_fullscreen_by_itself_while_away_gets_its_own_size() {
++    let (mut f, id, surface) = playing(GAME, (900, 600));
++    f.state().exit_fullscreen();
++    f.client(id).window(&surface).unset_fullscreen();
++    f.double_roundtrip(id);
++    assert_eq!(asked_size(&mut f, id, &surface), (900, 600));
++    adopt_last_configure(&mut f, id, &surface);
++    assert_eq!(
++        rect(&mut f, GAME),
++        (Point::from((100, 50)), Size::from((900, 600)))
++    );
++    let before = configures(&mut f, id, &surface);
++    f.client(id).window(&surface).unset_fullscreen();
++    assert_eq!(configures(&mut f, id, &surface), before);
++}
++
++#[test]
++fn other_apps_shrink_back_as_before() {
++    let (mut f, id, surface) = playing("player", (900, 600));
++    f.state().exit_fullscreen();
++    assert_eq!(asked_size(&mut f, id, &surface), (900, 600));
++}
++
++#[test]
++fn a_game_opening_about_as_large_as_the_screen_opens_fullscreen() {
++    for (app_id, size, fullscreen) in [
++        (GAME, (1902, 1034), true),
++        (GAME, (1280, 720), false),
++        ("player", (1902, 1034), false),
++    ] {
++        let mut f = Fixture::new();
++        f.add_output(1, (1920, 1080));
++        let id = f.add_client();
++        map_window(&mut f, id, app_id, size);
++        let window = window_by_app_id(&mut f, app_id).unwrap();
++        let on = f
++            .state()
++            .find_fullscreen_output_for_surface(&server_surface(&window));
++        assert_eq!(on.is_some(), fullscreen, "{app_id} {size:?}");
++    }
++}
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+index 6263b30..945bcfa 100644
+--- a/src/tests/mod.rs
++++ b/src/tests/mod.rs
+@@ -77,6 +77,7 @@ mod fullscreen_centering;
+ mod fullscreen_dialogs;
+ mod fullscreen_exit_cost;
+ mod fullscreen_handoff;
++mod game_fullscreen;
+ mod gesture_move;
+ mod gesture_resize;
+ mod getting_started;

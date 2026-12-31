@@ -25,7 +25,7 @@ MODE="${1:-full}"
 if [ "$MODE" = select ]; then
   mkdir -p "$CACHE"
   FILE="$CACHE/screenshot-$(date +%Y%m%d-%H%M%S).png"
-  output=$(hyprctl -j activeworkspace | jq -r .monitor)
+  read -r output _ < <(system-manager output)
   grim -l 0 -o "$output" "$FILE"
   prune
   quickshell ipc call shot edit "$FILE" "$output" >/dev/null

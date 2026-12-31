@@ -16,6 +16,15 @@ layout(std140, binding = 0) uniform buf {
     vec4 paper;
     vec4 hole;
     float corner;
+    float fill;
+    float glow;
+    float check;
+    float bad;
+    float lead;
+    float soft;
+    vec4 full;
+    vec4 hot;
+    vec4 wrong;
 };
 
 const float TAU = 6.2831853;
@@ -29,6 +38,15 @@ float bayer8(vec2 a) {
     return bayer2(0.25 * a) * 0.0625 + bayer2(0.5 * a) * 0.25 + bayer2(a);
 }
 
+float typed(float x) {
+    return fill > 0.5 ? 1.0 - smoothstep(fill - soft, fill, x) : 0.0;
+}
+
+float tip(float x) {
+    float d = (x - max(fill - 0.35 * soft, lead)) / (0.5 * soft);
+    return exp(-d * d) * glow;
+}
+
 float field(vec2 c, out float k, out float dim) {
     vec2 pc = (c + 0.5) * cell;
     float unit = cell * 25.0;
@@ -36,6 +54,7 @@ float field(vec2 c, out float k, out float dim) {
     float t = time * TAU * 0.5;
     float swell = sin(clamp(burst, 0.0, 1.0) * 3.14159265);
     float amp = 1.0 + 0.6 * heat + swell;
+    float body = mix(0.4, 0.9, max(typed(pc.x), 0.8 * tip(pc.x)));
     float v = 0.0;
     k = 0.0;
     dim = 0.0;
@@ -54,7 +73,7 @@ float field(vec2 c, out float k, out float dim) {
         float part = lab.y + side * (ext.y + clear + 0.15 * (0.115 + 0.05 * f) * amp);
         float y = part * e + wave * (1.0 - e) + side * e * 0.07 * amp * (0.5 + 0.5 * sin(u.x * (2.0 + f * 0.5) + t * (0.8 + 0.3 * f) + f * 1.3));
         float d = (u.y - y) / max(thick, 0.01);
-        float sheet = exp(-d * d) * 0.4;
+        float sheet = exp(-d * d) * body;
         float line = exp(-pow((u.y - y - thick) * unit / (cell * 0.9), 2.0)) * 0.95;
         float here = max(sheet, line);
         if (here > v) {
@@ -92,5 +111,12 @@ void main() {
         on *= step(5.0, near);
     }
     vec3 tone = mix(ink.rgb * 0.5, min(ink.rgb * 1.3, vec3(ink.a)), k) * mix(1.0, 0.6, dim);
-    fragColor = mix(paper, vec4(tone, ink.a), on) * qt_Opacity;
+    float x = (c.x + 0.5) * cell;
+    float f = typed(x);
+    float t = tip(x);
+    float run = 0.5 + 0.5 * cos((x / (2.1 * soft) - time * 5.0) * TAU);
+    vec4 lamp = mix(full * mix(1.0, 0.72, dim), hot, clamp(max(t, check * run), 0.0, 1.0));
+    lamp = mix(lamp, wrong, bad);
+    vec4 shade = mix(vec4(tone, ink.a), lamp, clamp(max(f, t), 0.0, 1.0));
+    fragColor = mix(paper, shade, on) * qt_Opacity;
 }

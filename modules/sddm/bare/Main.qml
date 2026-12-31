@@ -8,6 +8,17 @@ BareFace {
     tag: "login"
     capsLock: keyboard.capsLock
 
+    session: sessionModel.lastIndex
+    sessions: {
+        const all = [];
+        for (let i = 0; i < found.count; i++)
+            if (found.objectAt(i))
+                all.push(found.objectAt(i));
+        const files = all.map(s => s.file.replace(/^.*\//, "").replace(/\.desktop$/, ""));
+        return all.map((s, i) => ({ index: s.index, name: files[i].replace(/-uwsm$/, "") }))
+            .filter((s, i) => !files.includes(files[i] + "-uwsm") && files[i] !== "steam");
+    }
+
     showPower: true
     canSuspend: sddm.canSuspend
     canReboot: sddm.canReboot
@@ -28,10 +39,38 @@ BareFace {
     size: parseInt(config.stringValue("size")) || 18
     small: parseInt(config.stringValue("sizeSmall")) || 16
 
+    decor: Ribbons {
+        id: wave
+        anchors.fill: parent
+        ink: face.alpha(face.accent, 0.5)
+        full: face.fg
+        hot: face.accent
+        wrong: config.stringValue("error") || "#ee7268"
+        lead: face.margin
+        soft: 200
+        length: face.length
+        busy: face.busy
+        fragmentShader: Qt.resolvedUrl("portal.frag.qsb")
+    }
+
     onSubmitted: password => {
         face.status = "";
         face.busy = true;
-        sddm.login(userModel.lastUser, password, sessionModel.lastIndex);
+        sddm.login(userModel.lastUser, password, face.session);
+    }
+
+    onSessionRequested: index => {
+        face.session = index;
+        face.focusField();
+    }
+
+    Instantiator {
+        id: found
+        model: sessionModel
+        delegate: QtObject {
+            required property int index
+            required property string file
+        }
     }
 
     onPowerRequested: action => {
@@ -49,6 +88,7 @@ BareFace {
         function onLoginFailed() {
             face.busy = false;
             face.clearField();
+            wave.reject();
             face.status = "wrong password";
             face.focusField();
         }

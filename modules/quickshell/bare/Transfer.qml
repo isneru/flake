@@ -9,10 +9,10 @@ PanelWindow {
     id: root
 
     readonly property int pad: 12
-    readonly property int tile: 96
+    readonly property int tile: Math.floor((card.width - Mode.inset * 2 - root.pad * 2 - 12 * (cols - 1)) / cols)
     readonly property int cols: 4
     readonly property int maxTiles: 8
-    property string hoverName: ""
+    readonly property int maxRows: 6
 
     TransferState {
         id: st
@@ -127,6 +127,13 @@ PanelWindow {
     WlrLayershell.namespace: "quickshell-bare-transfer"
     WlrLayershell.keyboardFocus: st.d > 0 ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
+    readonly property Region glass: Region {
+        item: card
+        radius: Mode.round
+        Component.onCompleted: if (Wm.canvas)
+            root.BackgroundEffect.blurRegion = this
+    }
+
     function press(key) {
         if (st.demo) {
             if (key === "Esc") {
@@ -145,19 +152,17 @@ PanelWindow {
         return true;
     }
 
-    Rectangle {
+    Frame {
         id: card
 
-        readonly property real target: col.implicitHeight + root.pad * 2
+        readonly property real target: col.implicitHeight + 12
         property real h: target
 
         onTargetChanged: if (target > root.room) root.room = target
 
         anchors.bottom: parent.bottom
-        width: 460
+        width: 520
         height: h
-        color: Mode.alpha(Theme.bgDim, 0.94)
-        border.width: 1
         border.color: st.ok ? Theme.edge : Theme.warning
         layer.enabled: st.d < 1
         layer.effect: Dither {
@@ -211,17 +216,31 @@ PanelWindow {
             Column {
                 id: col
 
-                x: root.pad
-                y: root.pad
-                width: card.width - root.pad * 2
+                x: Mode.inset
+                width: card.width - Mode.inset * 2
+                topPadding: 12
                 spacing: 10
 
-                Column {
-                    width: parent.width
-                    spacing: 3
+                Item {
+                    x: root.pad
+                    width: parent.width - root.pad * 2
+                    height: heading.height
 
                     Text {
-                        width: parent.width
+                        id: total
+                        readonly property bool shown: !st.isText && (st.mode === "ask" || (st.mode === "outcome" && st.ok))
+                        anchors.right: parent.right
+                        anchors.baseline: heading.baseline
+                        text: shown ? LocalSend.fmtSize(st.t?.total ?? 0) : ""
+                        color: Theme.number
+                        font.family: Theme.themeMono
+                        font.pixelSize: Theme.themeSize
+                        renderType: Text.NativeRendering
+                    }
+
+                    Text {
+                        id: heading
+                        width: parent.width - (total.text ? total.implicitWidth + 16 : 0)
                         text: st.title
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
@@ -234,203 +253,295 @@ PanelWindow {
 
                 }
 
-                Row {
-                    id: hero
-
-                    readonly property bool moving: st.mode === "receiving" || st.mode === "sending"
-                    readonly property string size: st.isText ? "" : st.mode === "ask" || (st.mode === "outcome" && st.ok) ? Shelf.fmtSize(st.t?.total ?? 0) : ""
-                    readonly property string num: moving ? st.pct : size.split(" ")[0]
-                    readonly property string unit: moving ? `${LocalSend.fmtSize(st.t?.sent ?? 0)} of ${LocalSend.fmtSize(st.t?.total ?? 0)}` : (size.split(" ")[1] ?? "")
-
-                    visible: num !== ""
-                    spacing: 10
-
-                    Text {
-                        id: big
-                        text: hero.num
-                        color: st.ok ? Theme.fg : Theme.warning
-                        font.family: Theme.themeMono
-                        font.pixelSize: Math.round(Theme.themeSize * 1.8)
-                        renderType: Text.NativeRendering
-                    }
-
-                    Text {
-                        anchors.baseline: big.baseline
-                        text: hero.unit
-                        color: Theme.fgMuted
-                        font.family: Theme.themeMono
-                        font.pixelSize: Theme.themeSize - 1
-                        renderType: Text.NativeRendering
-                    }
-                }
-
-                Item {
+                Inset {
                     width: parent.width
-                    height: 10
-                    visible: st.mode !== "outcome"
+                    height: inside.implicitHeight > 0 ? inside.implicitHeight + root.pad * 2 : 0
+                    opacity: height > 0 ? 1 : 0
 
-                    Led {
-                        id: fill
+                    Column {
+                        id: inside
+                        x: root.pad
+                        y: root.pad
+                        width: parent.width - root.pad * 2
+                        spacing: 10
 
-                        readonly property bool idle: st.mode === "ask" || st.mode === "waiting"
-                        property real pulse: 1
+                        Row {
+                            id: hero
 
-                        width: parent.width
-                        rows: 2
-                        outline: false
-                        interactive: false
-                        front: idle ? -1 : st.progress
-                        heat: idle ? 0 : 0.8
-                        segments: [{ start: 0, end: idle ? 1 : Math.max(0, Math.min(1, st.progress)), color: Theme.accent, density: 0.6, gain: idle ? 0.35 * pulse : 1 }]
+                            readonly property bool moving: st.mode === "receiving" || st.mode === "sending"
+                            readonly property string num: moving ? st.pct : ""
+                            readonly property string unit: `${LocalSend.fmtSize(st.t?.sent ?? 0)} of ${LocalSend.fmtSize(st.t?.total ?? 0)}`
 
-                        SequentialAnimation on pulse {
-                            running: fill.idle && fill.visible
-                            loops: Animation.Infinite
-                            onRunningChanged: if (!running) fill.pulse = 1
-                            NumberAnimation { to: 0.43; duration: 900; easing.type: Easing.InOutSine }
-                            NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
-                        }
-                    }
-                }
-
-                Text {
-                    width: parent.width
-                    visible: st.isText
-                    text: st.files[0]?.preview ?? ""
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 6
-                    elide: Text.ElideRight
-                    color: Theme.fg
-                    font.family: Theme.themeMono
-                    font.pixelSize: Theme.themeSize
-                    renderType: Text.NativeRendering
-                }
-
-                Flow {
-                    id: tiles
-
-                    readonly property int shown: st.files.length > root.maxTiles ? root.maxTiles - 1 : st.files.length
-
-                    width: parent.width
-                    visible: !st.isText && st.files.length > 0
-                    spacing: Math.floor((width - root.cols * root.tile) / (root.cols - 1))
-
-                    Repeater {
-                        model: st.files.slice(0, tiles.shown)
-
-                        Rectangle {
-                            id: cellBox
-
-                            required property var modelData
-                            required property int index
-                            readonly property bool image: (modelData.type ?? "").startsWith("image/")
-                            property real arrive: modelData.saved ? 1 : 0
-                            property real glow: 1
-                            property real rise: 0
-
-                            width: root.tile
-                            height: root.tile
-                            color: cellArea.containsMouse ? Theme.alpha(Theme.accent, 0.22) : Theme.bgAlt
-                            opacity: rise
-
-                            Component.onCompleted: riseIn.start()
-
-                            SequentialAnimation {
-                                id: riseIn
-                                PauseAnimation { duration: 80 }
-                                NumberAnimation { target: cellBox; property: "rise"; to: 1; duration: Motion.enter; easing.type: Motion.curve }
-                            }
-
-                            Behavior on arrive {
-                                NumberAnimation { duration: 420; easing.type: Easing.OutCubic }
-                            }
-
-                            SequentialAnimation on glow {
-                                running: cellBox.modelData.current ?? false
-                                loops: Animation.Infinite
-                                onRunningChanged: if (!running) cellBox.glow = 1
-                                NumberAnimation { to: 0.25; duration: 600; easing.type: Easing.InOutSine }
-                                NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
-                            }
+                            visible: num !== ""
+                            spacing: 10
 
                             Text {
-                                anchors.centerIn: parent
-                                visible: !cellBox.image || !cellBox.modelData.saved
-                                text: (cellBox.modelData.name.split(".").length > 1 ? cellBox.modelData.name.split(".").pop().toLowerCase() : "file").slice(0, 5)
-                                color: cellBox.modelData.saved ? Theme.fgMuted : Theme.border
+                                id: big
+                                text: hero.num
+                                color: st.ok ? Theme.number : Theme.warning
                                 font.family: Theme.themeMono
-                                font.pixelSize: Math.round(Theme.themeSize * 1.3)
+                                font.pixelSize: Math.round(Theme.themeSize * 1.8)
                                 renderType: Text.NativeRendering
                             }
 
-                            Image {
-                                anchors.fill: parent
-                                visible: cellBox.image && !!cellBox.modelData.saved
-                                source: visible ? Shelf.uri(cellBox.modelData.path) : ""
-                                sourceSize.width: 192
-                                sourceSize.height: 192
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                layer.enabled: cellBox.arrive < 1
-                                layer.effect: Dither {
-                                    progress: cellBox.arrive
-                                    origin: Qt.vector2d(0.5, 0.5)
-                                    cell: 3
-                                    soft: 1
+                            Text {
+                                anchors.baseline: big.baseline
+                                text: hero.unit
+                                color: Theme.fgMuted
+                                font.family: Theme.themeMono
+                                font.pixelSize: Theme.themeSize - 1
+                                renderType: Text.NativeRendering
+                            }
+                        }
+
+                        Item {
+                            width: parent.width
+                            height: 10
+                            visible: st.mode !== "outcome"
+
+                            Led {
+                                id: fill
+
+                                readonly property bool idle: st.mode === "ask" || st.mode === "waiting"
+                                property real pulse: 1
+
+                                width: parent.width
+                                rows: 2
+                                outline: false
+                                interactive: false
+                                front: idle ? -1 : st.progress
+                                heat: idle ? 0 : 0.8
+                                segments: [{ start: 0, end: idle ? 1 : Math.max(0, Math.min(1, st.progress)), color: Theme.accent, density: 0.6, gain: idle ? 0.35 * pulse : 1 }]
+
+                                SequentialAnimation on pulse {
+                                    running: fill.idle && fill.visible
+                                    loops: Animation.Infinite
+                                    onRunningChanged: if (!running) fill.pulse = 1
+                                    NumberAnimation { to: 0.43; duration: 900; easing.type: Easing.InOutSine }
+                                    NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
+                                }
+                            }
+                        }
+
+                        Text {
+                            width: parent.width
+                            visible: st.isText
+                            text: st.files[0]?.preview ?? ""
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 6
+                            elide: Text.ElideRight
+                            color: Theme.fg
+                            font.family: Theme.themeMono
+                            font.pixelSize: Theme.themeSize
+                            renderType: Text.NativeRendering
+                        }
+
+                        Flow {
+                            id: tiles
+
+                            readonly property int shown: st.files.length > root.maxTiles ? root.maxTiles - 1 : st.files.length
+
+                            width: parent.width
+                            visible: st.photos
+                            spacing: 12
+
+                            Repeater {
+                                model: tiles.visible ? st.files.slice(0, tiles.shown) : []
+
+                                Rectangle {
+                                    id: cellBox
+
+                                    required property var modelData
+                                    required property int index
+                                    readonly property bool image: (modelData.type ?? "").startsWith("image/")
+                                    property real arrive: modelData.saved ? 1 : 0
+                                    property real glow: 1
+                                    property real rise: 0
+
+                                    width: root.tile
+                                    height: root.tile
+                                    radius: Mode.roundRow
+                                    color: cellArea.containsMouse ? Theme.alpha(Theme.accent, 0.22) : Theme.bgAlt
+                                    opacity: rise
+
+                                    Component.onCompleted: riseIn.start()
+
+                                    SequentialAnimation {
+                                        id: riseIn
+                                        PauseAnimation { duration: 80 }
+                                        NumberAnimation { target: cellBox; property: "rise"; to: 1; duration: Motion.enter; easing.type: Motion.curve }
+                                    }
+
+                                    Behavior on arrive {
+                                        NumberAnimation { duration: 420; easing.type: Easing.OutCubic }
+                                    }
+
+                                    SequentialAnimation on glow {
+                                        running: cellBox.modelData.current ?? false
+                                        loops: Animation.Infinite
+                                        onRunningChanged: if (!running) cellBox.glow = 1
+                                        NumberAnimation { to: 0.25; duration: 600; easing.type: Easing.InOutSine }
+                                        NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+                                    }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        visible: !cellBox.image || !cellBox.modelData.saved
+                                        text: (cellBox.modelData.name.split(".").length > 1 ? cellBox.modelData.name.split(".").pop().toLowerCase() : "file").slice(0, 5)
+                                        color: !cellBox.modelData.saved ? Theme.border : /^(image|video|audio)\//.test(cellBox.modelData.type ?? "") ? Theme.named : Theme.kind
+                                        font.family: Theme.themeMono
+                                        font.pixelSize: Math.round(Theme.themeSize * 1.3)
+                                        renderType: Text.NativeRendering
+                                    }
+
+                                    Rounded {
+                                        anchors.fill: parent
+
+                                        Image {
+                                            anchors.fill: parent
+                                            visible: cellBox.image && !!cellBox.modelData.saved
+                                            source: visible ? Shelf.uri(cellBox.modelData.path) : ""
+                                            sourceSize.width: 192
+                                            sourceSize.height: 192
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            layer.enabled: cellBox.arrive < 1
+                                            layer.effect: Dither {
+                                                progress: cellBox.arrive
+                                                origin: Qt.vector2d(0.5, 0.5)
+                                                cell: 3
+                                                soft: 1
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            visible: cellBox.modelData.current ?? false
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            height: 2
+                                            color: Theme.alpha(Theme.accent, cellBox.glow)
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: cellArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: cellBox.modelData.saved && st.mode === "outcome" ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: if (cellBox.modelData.saved && st.mode === "outcome") LocalSend.openFile(cellBox.modelData.path)
+                                    }
                                 }
                             }
 
                             Rectangle {
-                                visible: cellBox.modelData.current ?? false
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.bottom: parent.bottom
-                                height: 2
-                                color: Theme.alpha(Theme.accent, cellBox.glow)
-                            }
+                                visible: tiles.shown < st.files.length
+                                width: root.tile
+                                height: root.tile
+                                radius: Mode.roundRow
+                                color: Theme.bgAlt
 
-                            MouseArea {
-                                id: cellArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: cellBox.modelData.saved && st.mode === "outcome" ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                onContainsMouseChanged: root.hoverName = containsMouse ? cellBox.modelData.name : ""
-                                onClicked: if (cellBox.modelData.saved && st.mode === "outcome") LocalSend.openFile(cellBox.modelData.path)
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: `+${st.files.length - tiles.shown}`
+                                    color: Theme.fgMuted
+                                    font.family: Theme.themeMono
+                                    font.pixelSize: Math.round(Theme.themeSize * 1.3)
+                                    renderType: Text.NativeRendering
+                                }
                             }
                         }
-                    }
 
-                    Rectangle {
-                        visible: tiles.shown < st.files.length
-                        width: root.tile
-                        height: root.tile
-                        color: Theme.bgAlt
+                        Column {
+                            width: parent.width
+                            visible: !st.isText && !st.photos && st.files.length > 0
 
-                        Text {
-                            anchors.centerIn: parent
-                            text: `+${st.files.length - tiles.shown}`
-                            color: Theme.fgMuted
-                            font.family: Theme.themeMono
-                            font.pixelSize: Math.round(Theme.themeSize * 1.3)
-                            renderType: Text.NativeRendering
+                            Repeater {
+                                model: tiles.visible ? [] : st.files.slice(0, root.maxRows)
+
+                                Rectangle {
+                                    id: file
+
+                                    required property var modelData
+                                    readonly property bool image: (modelData.type ?? "").startsWith("image/")
+                                    readonly property bool ready: !!modelData.saved && st.mode === "outcome"
+
+                                    x: -6
+                                    width: parent.width + 12
+                                    height: Math.round(Theme.themeSize * 2)
+                                    radius: Mode.roundRow
+                                    color: fileArea.containsMouse && file.ready ? Theme.bgAlt : "transparent"
+
+                                    Text {
+                                        id: ext
+                                        x: 6
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: Math.round(Theme.themeSize * 2.8)
+                                        text: st.extOf(file.modelData.name)
+                                        color: file.modelData.saved || st.mode === "ask" ? Theme.kind : Theme.border
+                                        font.family: Theme.themeMono
+                                        font.pixelSize: Theme.themeSizeSmall
+                                        renderType: Text.NativeRendering
+                                    }
+
+                                    Text {
+                                        anchors.left: ext.right
+                                        anchors.right: weight.left
+                                        anchors.rightMargin: 16
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: file.modelData.name.replace(/(.)\.[^.]{1,5}$/, "$1")
+                                        elide: Text.ElideMiddle
+                                        color: file.modelData.current ? Theme.accent : file.modelData.saved || st.mode === "ask" ? Theme.fg : Theme.fgMuted
+                                        font.family: Theme.themeMono
+                                        font.pixelSize: Theme.themeSize
+                                        renderType: Text.NativeRendering
+                                    }
+
+                                    Text {
+                                        id: weight
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 6
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: LocalSend.fmtSize(file.modelData.size ?? 0)
+                                        color: file.modelData.saved || st.mode === "ask" ? Theme.number : Theme.fgMuted
+                                        font.family: Theme.themeMono
+                                        font.pixelSize: Theme.themeSizeSmall
+                                        renderType: Text.NativeRendering
+                                    }
+
+                                    MouseArea {
+                                        id: fileArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: file.ready ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: if (file.ready) LocalSend.openFile(file.modelData.path)
+                                    }
+                                }
+                            }
+
+                            Text {
+                                visible: st.files.length > root.maxRows
+                                height: Math.round(Theme.themeSize * 2)
+                                verticalAlignment: Text.AlignVCenter
+                                text: `${st.files.length - root.maxRows} more`
+                                color: Theme.fgMuted
+                                font.family: Theme.themeMono
+                                font.pixelSize: Theme.themeSizeSmall
+                                renderType: Text.NativeRendering
+                            }
                         }
                     }
                 }
 
-                Text {
-                    width: parent.width
-                    visible: tiles.visible
-                    text: root.hoverName || (st.files.length === 1 ? st.files[0].name : `${st.files.length} files`)
-                    elide: Text.ElideMiddle
-                    color: Theme.fgDim
-                    font.family: Theme.themeMono
-                    font.pixelSize: Theme.themeSize - 2
-                    renderType: Text.NativeRendering
-                }
+                Grid {
+                    id: actions
 
-                Flow {
+                    readonly property bool many: st.acts.length > 3
+
                     width: parent.width
-                    spacing: 6
+                    columns: many ? 3 : st.acts.length
+                    columnSpacing: 6
+                    rowSpacing: 4
 
                     Repeater {
                         model: st.acts
@@ -439,6 +550,9 @@ PanelWindow {
                             required property var modelData
                             label: st.flashed === modelData.k ? modelData.done : modelData.label
                             primary: modelData.primary ?? false
+                            spread: actions.many
+                            width: actions.many ? Math.floor((actions.width - 12) / 3) : implicitWidth
+                            key: modelData.key
                             onClicked: root.press(modelData.key)
                         }
                     }

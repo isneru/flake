@@ -42,7 +42,7 @@ Rectangle {
         Icon {
             text: root.file ? Moodle.fileIcon(root.file.mime, root.file.name) : "file"
             size: 16
-            color: Style.muted
+            color: Theme.kind
         }
 
         Text {
@@ -58,7 +58,7 @@ Rectangle {
             text: root.file ? Moodle.size(root.file.size) : ""
             font.family: Style.monoFamily
             font.pixelSize: Style.tiny
-            color: Style.faint
+            color: Theme.number
         }
 
         IconButton {

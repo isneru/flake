@@ -23,6 +23,10 @@ Scope {
         return [{ key: "new:" + text, label: "new topic " + Menu.name(text) }];
     }
 
+    function busy(lv) {
+        return lv.key === "notes" ? booksProc.running : topicsProc.running;
+    }
+
     function emptyText(lv) {
         return lv.key === "notes" ? "no notebooks" : "no topics";
     }

@@ -36,7 +36,7 @@ Rectangle {
         width: Math.min(implicitWidth, pill.maxWidth - 20)
         text: pill.held
         elide: Text.ElideMiddle
-        color: Theme.fgDim
+        color: Theme.named
         font.family: Theme.mono
         font.pixelSize: Theme.sizeTiny
     }

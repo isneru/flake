@@ -1,5 +1,15 @@
 ;;; -*- lexical-binding: t -*-
 
+(setq initial-frame-alist (assq-delete-all 'visibility initial-frame-alist)
+      window-system-default-frame-alist (unless (daemonp) '((pgtk (minibuffer . child-frame))))
+      minibuffer-frame-alist '((width . 200) (height . 1) (left . -9000) (top . 0) (undecorated . t)
+                               (no-accept-focus . t) (no-other-frame . t) (alpha . 0)))
+(when (and (display-graphic-p) frame-initial-frame)
+  (let ((new (make-frame)))
+    (setq default-minibuffer-frame (window-frame (minibuffer-window new)))
+    (select-frame new)
+    (delete-frame frame-initial-frame t)
+    (setq frame-initial-frame nil)))
 (add-to-list 'load-path (expand-file-name "lisp" (file-name-directory load-file-name)))
 (defvar neru-helix (and (member "--helix" command-line-args) t))
 (setq command-line-args (delete "--helix" command-line-args))

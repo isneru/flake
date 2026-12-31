@@ -62,6 +62,12 @@ Window {
         return i < 0 ? undefined : tabs.get(i)[key];
     }
 
+    function toggleMute(uid) {
+        const page = pages[uid];
+        if (page && page.view)
+            page.view.audioMuted = !page.view.audioMuted;
+    }
+
     function syncTab(page) {
         const i = indexOf(page.uid);
         if (i < 0)
@@ -74,7 +80,8 @@ Window {
             loading: page.loading,
             progress: page.progress,
             audible: page.audible,
-            muted: page.muted
+            muted: page.muted,
+            asleep: page.asleep
         };
         for (const k in values)
             if (row[k] !== values[k])
@@ -99,7 +106,6 @@ Window {
             isPrivate: win.isPrivate,
             startUrl: url || "",
             lazy: !!opts.lazy,
-            zoom: opts.zoom || 1,
             restoredTitle: opts.title || "",
             requested: !!opts.requested
         });
@@ -145,7 +151,8 @@ Window {
             group: opts.group || "",
             split: "",
             audible: page.audible,
-            muted: page.muted
+            muted: page.muted,
+            asleep: page.asleep
         });
         page.keepRendering = opts.group === "claude";
         repairSplits();
@@ -219,12 +226,10 @@ Window {
                 title: page.title,
                 pinned: row.pinned,
                 group: row.group,
-                index: i,
-                zoom: page.zoom
+                index: i
             });
         if (tabs.count === 1) {
             page.load("");
-            page.zoom = 1;
             tabs.setProperty(0, "pinned", false);
             tabs.setProperty(0, "group", "");
             return;
@@ -647,8 +652,7 @@ Window {
                 url: page ? page.url : r.url,
                 title: page ? page.title : r.title,
                 pinned: r.pinned,
-                group: r.group,
-                zoom: page ? page.zoom : 1
+                group: r.group
             });
         }
         const sl = [];
@@ -672,15 +676,16 @@ Window {
         showTabs = state.showTabs !== false;
         const current = Math.max(0, state.current || 0);
         state.tabs.forEach((t, i) => {
-            openTab(t.url, {
+            const page = openTab(t.url, {
                 lazy: i !== current,
                 background: i !== current,
                 title: t.title,
                 pinned: t.pinned,
                 group: t.group,
-                zoom: t.zoom,
                 index: i
             });
+            if (t.zoom && t.zoom !== 1)
+                page.setZoom(t.zoom);
         });
         for (const sp of state.splits || [])
             if (sp.left >= 0 && sp.right >= 0 && sp.left < tabs.count && sp.right < tabs.count)
@@ -714,7 +719,7 @@ Window {
         if (!p)
             return;
         prompts = prompts.slice(1);
-        mode = "normal";
+        mode = overview.shown ? "overview" : "normal";
         focusPage();
         if (accepted && p.accept)
             p.accept(value);
@@ -734,8 +739,8 @@ Window {
     }
 
     function focusPage() {
-        if (currentPage && currentPage.view)
-            currentPage.view.forceActiveFocus();
+        if (currentPage && currentPage.front)
+            currentPage.front.forceActiveFocus();
         else
             pageHost.forceActiveFocus();
     }
@@ -747,11 +752,15 @@ Window {
             hintLayer.stop();
         if (mode === "command")
             commandBar.close();
+        overview.shown = false;
+        sitePanel.shown = false;
         if (m === "prompt" || m === "yesno") {
             enterPrompt();
             return;
         }
         mode = m;
+        if ((m === "insert" || m === "passthrough") && currentPage)
+            currentPage.typed = true;
         if (m !== "command")
             focusPage();
     }
@@ -779,6 +788,24 @@ Window {
             setFullscreen(false);
     }
 
+    function toggleOverview() {
+        if (overview.shown) {
+            setMode("normal");
+            return;
+        }
+        setMode("overview");
+        overview.open();
+    }
+
+    function toggleSite() {
+        if (sitePanel.shown || !currentPage || !currentPage.host) {
+            setMode("normal");
+            return;
+        }
+        setMode("site");
+        sitePanel.open(currentPage);
+    }
+
     function openCommand(text) {
         if (mode === "hint")
             hintLayer.stop();
@@ -804,6 +831,14 @@ Window {
     function press(key) {
         if (mode === "hint") {
             hintLayer.press(key);
+            return;
+        }
+        if (mode === "overview") {
+            overview.press(key);
+            return;
+        }
+        if (mode === "site") {
+            sitePanel.press(key);
             return;
         }
         const table = Core.bindings[mode] || {};
@@ -842,7 +877,7 @@ Window {
 
     function checkInsert() {
         const page = currentPage;
-        if (!page || !page.view || mode === "command" || mode === "prompt" || mode === "yesno" || mode === "hint" || mode === "passthrough")
+        if (!page || !page.front || mode === "command" || mode === "prompt" || mode === "yesno" || mode === "hint" || mode === "passthrough")
             return;
         page.call("focus", [], state => {
             if (state === "edit")
@@ -855,7 +890,7 @@ Window {
     }
 
     function checkFrames(page) {
-        const frame = page.view.mainFrame;
+        const frame = page.front.mainFrame;
         if (!frame || !frame.children)
             return;
         const code = "(" + page.js("focus") + ")()";
@@ -897,10 +932,7 @@ Window {
             mode = "hint";
             hintLayer.start(list, page.blank ? 1 : page.zoom, target, args, opts, page);
         };
-        if (page.blank)
-            begin(page.startTargets());
-        else
-            page.call("hints", [group], begin);
+        page.call("hints", [group], begin);
     }
 
     function hintCentre(hint, zoom) {
@@ -912,10 +944,6 @@ Window {
     function followHint(page, hint, index, target, args, opts) {
         const zoom = page.blank ? 1 : page.zoom;
         const href = hint.href || "";
-        if (page.blank && href && target !== "split") {
-            commands.open(href, target === "normal" ? "here" : target);
-            return;
-        }
         switch (target) {
         case "normal":
             if (hint.editable) {
@@ -1103,7 +1131,7 @@ Window {
         });
     }
 
-    function permission(page, perm) {
+    readonly property var permissionNames: {
         const P = WebEnginePermission;
         const names = {};
         names[P.PermissionType.Geolocation] = "Your location";
@@ -1116,6 +1144,11 @@ Window {
         names[P.PermissionType.Notifications] = "To show notifications";
         names[P.PermissionType.ClipboardReadWrite] = "Your clipboard";
         names[P.PermissionType.LocalFontsAccess] = "Your fonts";
+        return names;
+    }
+
+    function permission(page, perm) {
+        const P = WebEnginePermission;
         const type = perm.permissionType;
         if (type === P.PermissionType.ClipboardReadWrite || type === P.PermissionType.MouseLock) {
             perm.grant();
@@ -1123,9 +1156,14 @@ Window {
         }
         const origin = perm.origin.toString();
         const feature = String(type);
+        const grant = () => {
+            if (type === P.PermissionType.MediaAudioCapture || type === P.PermissionType.MediaVideoCapture || type === P.PermissionType.MediaAudioVideoCapture)
+                page.capturing = true;
+            perm.grant();
+        };
         const stored = Store.permission(origin, feature);
         if (stored === true) {
-            perm.grant();
+            grant();
             return;
         }
         if (stored === false) {
@@ -1136,14 +1174,14 @@ Window {
             kind: "yesno",
             permission: true,
             title: origin.replace(/^[a-z]+:\/\//i, "").replace(/\/$/, "") + " wants",
-            text: names[type] ?? "A permission",
+            text: permissionNames[type] ?? "A permission",
             accept: v => {
                 if (v === "always")
                     Store.remember(origin, feature, true);
                 if (v === "never")
                     Store.remember(origin, feature, false);
                 if (v === "yes" || v === "always")
-                    perm.grant();
+                    grant();
                 else
                     perm.deny();
             },
@@ -1165,6 +1203,7 @@ Window {
             text: "To share your screen",
             accept: v => {
                 if (v === "yes" || v === "always") {
+                    page.capturing = true;
                     if (screens > 0)
                         request.selectScreen(request.screensModel.index(0, 0));
                     else
@@ -1483,11 +1522,25 @@ Window {
             maxWidth: paneWidth * 0.6
         }
 
+        Overview {
+            id: overview
+            anchors.fill: parent
+            win: win
+        }
+
+        SitePanel {
+            id: sitePanel
+            win: win
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 16
+            width: Math.min(440, parent.width - 32)
+        }
+
         Notices {
             id: notices
             browser: win.browser
             anchors.horizontalCenter: parent.horizontalCenter
-            y: commandBar.shown ? commandBar.y + commandBar.height + 8 : win.prompt ? promptCard.y + promptCard.height + 8 : 16
+            y: commandBar.shown ? commandBar.y + commandBar.height + 8 : sitePanel.shown ? sitePanel.y + sitePanel.height + 8 : win.prompt ? promptCard.y + promptCard.height + 8 : 16
             width: Math.min(560, parent.width - 32)
 
             Behavior on y {

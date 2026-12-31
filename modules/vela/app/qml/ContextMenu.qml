@@ -23,7 +23,7 @@ Item {
 
     function show(p, request) {
         page = p;
-        const view = p.view;
+        const view = p.front;
         const A = WebEngineView;
         const link = request.linkUrl.toString();
         const media = request.mediaUrl.toString();
@@ -96,10 +96,18 @@ Item {
             if (p.canForward)
                 act("Forward", () => view.goForward());
             act("Reload", () => view.reload());
+            if (p.blank) {
+                act("Edit start page", () => Sys.edit(Start.index));
+                act("Inspect", () => win.browser.devtools(view));
+                place(e, request);
+                return;
+            }
             act(Store.bookmarks[p.url] !== undefined ? "Remove bookmark" : "Bookmark", () => win.commands.run("bookmark-add", 0));
             act("Reader", () => win.reader(p));
             act("Save page", () => view.triggerWebAction(A.SavePage));
             act(p.light ? "Darken this site" : "Keep this site light", () => win.commands.run("darkmode-site", 0));
+            if (p.host)
+                act("Site settings", () => win.toggleSite());
             act("View source", () => win.commands.run("view-source", 0));
             sep();
         }
@@ -107,11 +115,15 @@ Item {
             win.browser.devtools(view);
             view.triggerWebAction(A.InspectElement);
         });
+        place(e, request);
+    }
+
+    function place(e, request) {
         entries = e;
         const w = 260;
         const h = list.implicitHeight + 12;
-        card.x = Math.max(4, Math.min(width - w - 4, request.position.x * p.zoom + p.x));
-        card.y = Math.max(4, Math.min(height - h - 4, request.position.y * p.zoom));
+        card.x = Math.max(4, Math.min(width - w - 4, request.position.x * (page.blank ? 1 : page.zoom) + page.x));
+        card.y = Math.max(4, Math.min(height - h - 4, request.position.y * (page.blank ? 1 : page.zoom)));
         shown = true;
     }
 

@@ -42,3 +42,17 @@ test('draws a typst block as an image', async ($: any, on: any) => {
   })
   expect(JSON.stringify(await ui.drawn())).toContain('"Image"')
 })
+
+test('draws a sketch block as an image', async ($: any, on: any) => {
+  on('env.get', () => ({ value: '/home/test' }))
+  on('fs.exists', () => ({ value: true }))
+  on('fs.read', () => ({ value: JSON.stringify({ w: 200, h: 60 }) }))
+  const ui = await $.ui.mount({
+    plugin: 'readable',
+    surface: 'terminal',
+    component: 'AssistantMessage',
+    viewport: { columns: 100, rows: 40 },
+    props: { text: '```sketch\nbox a 0,0 A\n```', isFirstOfReply: true },
+  })
+  expect(JSON.stringify(await ui.drawn())).toContain('"Image"')
+})

@@ -8,8 +8,8 @@ Rectangle {
 
     color: Style.chrome
 
-    readonly property Item page: Cal.view === "day" ? dayView : Cal.view === "week" ? weekView : Cal.view === "month" ? monthView : agendaView
-    readonly property Flickable list: root.page.list ?? null
+    readonly property Item page: Cal.view === "day" ? dayView : Cal.view === "week" ? weekView : Cal.view === "month" ? null : agendaView
+    readonly property Flickable list: root.page?.list ?? null
 
     Keys.onPressed: event => {
         event.accepted = root.command(event);
@@ -261,10 +261,11 @@ Rectangle {
                         visible: Cal.view === "week"
                     }
 
-                    MonthView {
-                        id: monthView
+                    Loader {
                         anchors.fill: parent
-                        visible: Cal.view === "month"
+                        active: Cal.view === "month"
+
+                        sourceComponent: MonthView {}
                     }
 
                     AgendaView {

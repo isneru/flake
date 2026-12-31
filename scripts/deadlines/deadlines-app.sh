@@ -1,5 +1,3 @@
-if hyprctl -j clients | grep -q '"class": "deadlines",'; then
-  hyprctl dispatch 'hl.dsp.focus({ window = "class:^(deadlines)$" })'
-else
+if ! system-manager focus deadlines; then
   quickshell -c deadlines -d
 fi

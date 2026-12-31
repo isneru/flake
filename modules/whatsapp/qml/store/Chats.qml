@@ -21,6 +21,7 @@ Singleton {
     property bool sidebar: true
     property string error: ""
     property var loading: ({})
+    property bool threadReady: false
     property var outbox: []
     property var reply: null
     property var attachments: []
@@ -146,6 +147,7 @@ Singleton {
                 const detail = JSON.parse(text());
                 if (detail.jid === root.jid) {
                     const first = root.thread.count === 0;
+                    root.threadReady = true;
                     root.members = detail.members ?? [];
                     root.sync(detail.messages ?? []);
                     if (first)
@@ -155,6 +157,7 @@ Singleton {
                 }
             } catch (e) {}
         }
+        onLoadFailed: root.threadReady = true
     }
 
     function flat(m): var {
@@ -209,6 +212,7 @@ Singleton {
         if (jid === root.jid)
             return;
         root.typing(false);
+        root.threadReady = false;
         root.thread.clear();
         root.reply = null;
         root.editing = null;

@@ -276,7 +276,7 @@ private fun Home.mouseButton(pointer: Pointer, label: String, button: String) =
         gravity = Gravity.CENTER
         background = frame()
         minimumHeight = dp(84)
-        addView(text(15f, "fg", say(label)))
+        addView(text(15f, "fg", label))
         setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -300,8 +300,8 @@ fun Home.touchpadScreen(): Screen {
         "unreachable" to "The PC is out of reach.",
         "ready" to "",
     )
-    val pointer = Pointer(applicationContext) { state -> hint.post { hint.text = say(words.getValue(state)) } }
-    hint = text(13f, "fgMuted", say(words.getValue("connecting"))).apply {
+    val pointer = Pointer(applicationContext) { state -> hint.post { hint.text = words.getValue(state) } }
+    hint = text(13f, "fgMuted", words.getValue("connecting")).apply {
         gravity = Gravity.CENTER
         setPadding(dp(24), 0, dp(24), 0)
     }
@@ -315,5 +315,5 @@ fun Home.touchpadScreen(): Screen {
         addView(mouseButton(pointer, "Right", "right"), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
     }
-    return Screen("touchpad", surface(heading(say("Touchpad")), column(pad, buttons), large = false).apply { keepScreenOn = true })
+    return Screen("touchpad", surface(heading("Touchpad"), column(pad, buttons), large = false).apply { keepScreenOn = true })
 }

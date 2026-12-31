@@ -3,7 +3,7 @@
   flake.modules.nixos.bluetooth = {
     hardware.bluetooth = {
       enable = true;
-      powerOnBoot = false;
+      powerOnBoot = true;
     };
   };
 
@@ -52,6 +52,8 @@
           ExecStart = "${agent}/bin/bare-bt-agent";
           Restart = "on-failure";
           RestartSec = 3;
+          RestartSteps = 5;
+          RestartMaxDelaySec = 300;
         };
         Install.WantedBy = [ "graphical-session.target" ];
       };

@@ -33,6 +33,7 @@ singleton Weather 1.0 Weather.qml
 singleton LocalSend 1.0 LocalSend.qml
 singleton Bt 1.0 Bt.qml
 singleton Discord 1.0 Discord.qml
+singleton Calls 1.0 Calls.qml
 singleton PaletteState 1.0 PaletteState.qml
 singleton PaletteSources 1.0 PaletteSources.qml
 singleton Motion 1.0 Motion.qml
@@ -42,3 +43,4 @@ singleton Peripherals 1.0 Peripherals.qml
 singleton Shot 1.0 Shot.qml
 singleton Desktop 1.0 Desktop.qml
 singleton Rebuild 1.0 Rebuild.qml
+singleton Wm 1.0 Wm.qml

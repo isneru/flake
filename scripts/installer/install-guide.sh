@@ -16,6 +16,7 @@ steps=$(awk '
 
 steps=${steps//<user>/alice}
 steps=${steps//<host>/example}
+steps=${steps//<full name>/Alice Example}
 steps=${steps//git rm -r/rm -r}
 steps=${steps//git mv/mv}
 bash -euo pipefail -c "$steps"
@@ -28,7 +29,13 @@ for dir in scripts/*/; do
   }
 done
 
-left=$(grep -rnwE --exclude=install-guide.sh 'victus|users\.neru|"neru"|/home/neru|neru@' flake.nix hosts modules scripts |
+left=$(grep -rnE 'Diogo|hp-wmi' hosts || true)
+if [ -n "$left" ]; then
+  printf 'the README install steps leave this laptop or its owner behind:\n%s\n' "$left" >&2
+  exit 1
+fi
+
+left=$(grep -rnwE --exclude-dir=installer 'victus|users\.neru|"neru"|/home/neru|neru@' flake.nix hosts modules scripts |
   grep -vF 'require("neru")' || true)
 if [ -n "$left" ]; then
   printf 'the README install steps leave the old user or host behind:\n%s\n' "$left" >&2

@@ -1,0 +1,171 @@
+:root {
+  --card: color-mix(in srgb, var(--bgAlt) 60%, var(--bg));
+  --lift: color-mix(in srgb, var(--fg) 5%, var(--card));
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[module],
+.tile {
+  border-radius: 14px;
+  background: var(--card);
+}
+
+[module] {
+  padding: 20px 24px;
+}
+
+[module="search"],
+[module="sites"] {
+  padding: 0;
+}
+
+[module="sites"] {
+  background: none;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  align-content: safe center;
+  background: var(--bg);
+  color: var(--fg);
+  font: var(--size) var(--sans);
+}
+
+main {
+  width: min(1240px, 100% - 96px);
+  margin: 40px auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 760px) {
+  main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+[hidden] {
+  display: none !important;
+}
+
+h1 {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 600;
+}
+
+h2 {
+  margin: 0 0 8px;
+  color: var(--kind);
+  font-size: var(--small);
+  font-weight: 500;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--accent);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  column-gap: 16px;
+}
+
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: calc(var(--size) + 12px);
+}
+
+.entry > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  color: var(--fgMuted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.icon.on {
+  color: transparent;
+}
+
+.icon img {
+  position: absolute;
+  inset: 0;
+  width: 16px;
+  height: 16px;
+}
+
+@media (pointer: coarse) {
+  body {
+    align-content: start;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
+  main {
+    width: calc(100% - 24px);
+    margin: 28px auto;
+    gap: 12px;
+  }
+
+  h1 {
+    padding: 0 12px;
+  }
+
+  [module]:not([module="search"]) {
+    padding: 16px;
+  }
+
+  [module="sites"] {
+    background: var(--card);
+  }
+
+  a:hover {
+    color: inherit;
+  }
+
+  a:active {
+    opacity: 0.6;
+  }
+
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+
+  .entry {
+    height: 48px;
+  }
+
+  .icon,
+  .icon img {
+    width: 20px;
+    height: 20px;
+  }
+}

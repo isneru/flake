@@ -12,10 +12,15 @@ from pathlib import Path
 BOARD = sys.argv[1]
 SKIP = ("com.whatsapp", "com.discord", "com.termux")
 KEYWORD = re.compile(
-    r"code|c[oó]digo|otp|verifica|2fa|pin|passcode|token|autentica|one.time|login|sign.in",
+    r"\b(?:codes?|c[oó]digos?|otp|2fa|pin|passcode|token)\b"
+    r"|verifica|autentica|one.time|login|sign.in",
     re.IGNORECASE,
 )
-CODE = re.compile(r"(?<![\d.,])(\d{3}[- ]\d{3}|\d{4,8})(?![\d.,])")
+CODE = re.compile(
+    r"(?<!\d)(?<!\d[-/.,:])"
+    r"(?:(?<!\d )\d{3}[- ]\d{3}(?! \d)|\d{4,8})"
+    r"(?!\d|[-/.,:]\d)"
+)
 APPROVE = Path("/run/phone-approve")
 REQUEST = re.compile(r"[0-9a-f]{64}")
 IMAGE = re.compile(r"image/[a-z0-9.+-]+")
@@ -121,11 +126,21 @@ def toast(env, app, title, body, icon=None):
 
 
 def code(title, text):
-    words = f"{title} {text}"
-    if not KEYWORD.search(words):
-        return None
-    found = CODE.search(words)
-    return re.sub(r"[- ]", "", found.group(1)) if found else None
+    """The digits nearest to a word like "code", from the text before the title."""
+    for words, hints in ((text, f"{title} {text}"), (title, title)):
+        found = list(CODE.finditer(words))
+        if not found or not KEYWORD.search(hints):
+            continue
+        near = [(k.start(), k.end()) for k in KEYWORD.finditer(words)]
+        best = min(
+            found,
+            key=lambda m: min(
+                (max(m.start() - end, start - m.end()) for start, end in near),
+                default=0,
+            ),
+        )
+        return re.sub(r"[- ]", "", best.group())
+    return None
 
 
 def notify():
@@ -140,20 +155,12 @@ def notify():
     app = clean(note.get("app"), 60) or "Phone"
     title = clean(note.get("title"), 200)
     text = clean(note.get("text"), 1000)
-    if not title and not text:
-        print("ok")
-        return
-    if locked():
-        print("ok")
-        return
-    env = session()
-    icon = mask(env, note.get("icon"))
     found = code(title, text)
-    if found:
+    if found and not locked():
+        env = session()
         copy(env, found)
+        icon = mask(env, note.get("icon"))
         toast(env, f"{app} (phone)", f"Code {found} copied", title, icon)
-    else:
-        toast(env, f"{app} (phone)", title or text, text if title else "", icon)
     print("ok")
 
 

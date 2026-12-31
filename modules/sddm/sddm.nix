@@ -14,12 +14,14 @@
           cp ${./bare/Main.qml} $d/Main.qml
           cp ${./bare/metadata.desktop} $d/metadata.desktop
           cp ${../quickshell/lock/BareFace.qml} $d/BareFace.qml
+          cp ${../quickshell/bare/Ribbons.qml} $d/Ribbons.qml
+          ${pkgs.lib.getExe' pkgs.qt6.qtshadertools "qsb"} --qt6 -o $d/portal.frag.qsb ${../quickshell/shaders/portal.frag}
           ln -sf /var/lib/sddm-theme/theme.conf $d/theme.conf
         '';
       };
     in
     {
-      services.displayManager.defaultSession = "hyprland-uwsm";
+      services.displayManager.defaultSession = "driftwm";
       services.displayManager.autoLogin = {
         enable = true;
         user = "neru";

@@ -79,6 +79,9 @@
         postPatch = (old.postPatch or "") + ''
           substituteInPlace src/main/vencordFilesDir.ts \
             --replace-fail 'State.store.vencordDir || ' ""
+          substituteInPlace src/preload/index.ts \
+            --replace-fail 'Promise.all([checkDiscordStartup()' \
+              'if (location.protocol !== "chrome-error:") Promise.all([checkDiscordStartup()'
         '';
 
         nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.makeWrapper ];
@@ -176,6 +179,7 @@
             MarkdownPreview.enabled = true;
             MessageLogger.enabled = true;
             NotchVoice.enabled = true;
+            PhoneDeafen.enabled = true;
             ShikiCodeblocks.enabled = true;
             ShowHiddenChannels.enabled = true;
             SupportHelper.dismissedOutdatedVesktopWarning = true;

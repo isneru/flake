@@ -1,0 +1,12 @@
+:root {
+    color-scheme: var(--color-scheme);
+}
+
+[data-error]::after {
+    content: attr(data-error);
+    display: block;
+    color: var(--error);
+    font: var(--small) var(--mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

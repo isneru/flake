@@ -1,5 +1,3 @@
-if hyprctl -j clients | grep -q '"class": "calendar",'; then
-  hyprctl dispatch 'hl.dsp.focus({ window = "class:^(calendar)$" })'
-else
+if ! system-manager focus calendar; then
   quickshell -c calendar -d
 fi

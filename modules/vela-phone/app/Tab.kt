@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.Bundle
 import android.os.Message
+import android.os.SystemClock
 import android.view.View
 import android.webkit.HttpAuthHandler
 import android.webkit.CookieManager
@@ -30,10 +32,11 @@ interface Host {
     val store: Store
     val look: Look
     fun changed(tab: Tab)
+    fun icon(url: String, image: Bitmap)
     fun popup(parent: Tab, message: Message)
     fun close(tab: Tab)
     fun files(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean
-    fun permission(request: PermissionRequest)
+    fun permission(tab: Tab, request: PermissionRequest)
     fun location(origin: String, callback: GeolocationPermissions.Callback)
     fun fullscreen(view: View?, callback: WebChromeClient.CustomViewCallback?)
     fun download(url: String, agent: String, disposition: String, mime: String)
@@ -55,6 +58,11 @@ private const val COLLECT = """(() => {
   return [...c].join(' ') + '\n' + [...i].join(' ');
 })()"""
 
+private const val TYPED = """(() => {
+  const changed = e => e.type === 'checkbox' || e.type === 'radio' ? e.checked !== e.defaultChecked : e.value !== e.defaultValue;
+  return [...document.querySelectorAll('input:not([type=hidden]),textarea')].some(changed) || !!document.activeElement?.isContentEditable;
+})()"""
+
 class Tab(private val host: Host, var url: String, var title: String = "") {
     var view: WebView? = null
         private set
@@ -62,6 +70,11 @@ class Tab(private val host: Host, var url: String, var title: String = "") {
     var progress = 100
     var parent: Tab? = null
     var desktop = false
+    var capturing = false
+    var seen = SystemClock.elapsedRealtime()
+    private var state: Bundle? = null
+    private var waking = false
+    private var scale = 100
     @Volatile private var page = url
     private var scripts: ScriptHandler? = null
     private var scriptVersion = -1
@@ -70,7 +83,7 @@ class Tab(private val host: Host, var url: String, var title: String = "") {
     private var sitesVersion = -1
     private var loginAt = 0L
 
-    val live get() = view != null
+    val asleep get() = view == null && url.isNotEmpty()
 
     fun json(): JSONObject = JSONObject().put("url", view?.url ?: url).put("title", title)
 
@@ -95,6 +108,7 @@ class Tab(private val host: Host, var url: String, var title: String = "") {
             allowFileAccess = false
             setGeolocationEnabled(true)
         }
+        scale = web.settings.textZoom
         agent(web)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.webViewClient = Client()
@@ -104,8 +118,30 @@ class Tab(private val host: Host, var url: String, var title: String = "") {
         web.setOnLongClickListener { host.context(this) }
         inject()
         darken()
-        if (url.isNotEmpty()) web.loadUrl(url)
+        val saved = state
+        state = null
+        waking = saved != null && web.restoreState(saved) != null
+        zoom()
+        if (!waking && url.isNotEmpty()) web.loadUrl(url)
         return web
+    }
+
+    fun sleep(stay: () -> Boolean, done: () -> Unit) {
+        val web = view ?: return
+        if (capturing || progress < 100) return
+        web.evaluateJavascript(TYPED) { typed ->
+            if (typed != "false" || view !== web || stay()) return@evaluateJavascript
+            val bundle = Bundle()
+            web.saveState(bundle)
+            url = web.url ?: url
+            destroy()
+            state = bundle
+            done()
+        }
+    }
+
+    fun zoom() {
+        view?.settings?.textZoom = scale * host.store.zoom(Adblock.host(page)) / 100
     }
 
     private fun agent(web: WebView) {
@@ -159,7 +195,7 @@ class Tab(private val host: Host, var url: String, var title: String = "") {
         scripts = WebViewCompat.addDocumentStartJavaScript(web, "if (!$skip.includes(location.hostname)) {\n${Adblock.scriptlets}\n}", setOf("*"))
     }
 
-    private fun darken() {
+    fun darken() {
         val web = view ?: return
         val light = Adblock.host(page) in host.store.light
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
@@ -171,6 +207,7 @@ class Tab(private val host: Host, var url: String, var title: String = "") {
     fun load(target: String) {
         url = target
         page = target
+        state = null
         val web = view
         if (web == null) return
         darken()
@@ -247,14 +284,16 @@ class Tab(private val host: Host, var url: String, var title: String = "") {
             url = address
             page = address
             icon = favicon
+            capturing = false
             darken()
+            zoom()
             host.changed(this@Tab)
         }
 
         override fun doUpdateVisitedHistory(web: WebView, address: String, reload: Boolean) {
             url = address
             page = address
-            if (!reload) host.store.visit(address, "")
+            if (!reload && !waking) host.store.visit(address, "")
             host.changed(this@Tab)
         }
 
@@ -262,6 +301,7 @@ class Tab(private val host: Host, var url: String, var title: String = "") {
 
         override fun onPageFinished(web: WebView, address: String) {
             title = web.title.orEmpty()
+            waking = false
             host.store.title(address, title)
             hide(web, address)
             autologin(web, address)
@@ -293,6 +333,7 @@ class Tab(private val host: Host, var url: String, var title: String = "") {
 
         override fun onReceivedIcon(web: WebView, value: Bitmap?) {
             icon = value
+            if (value != null) host.icon(web.url ?: url, value)
             host.changed(this@Tab)
         }
 
@@ -306,7 +347,7 @@ class Tab(private val host: Host, var url: String, var title: String = "") {
 
         override fun onShowFileChooser(web: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams) = host.files(callback, params)
 
-        override fun onPermissionRequest(request: PermissionRequest) = host.permission(request)
+        override fun onPermissionRequest(request: PermissionRequest) = host.permission(this@Tab, request)
 
         override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) = host.location(origin, callback)
 

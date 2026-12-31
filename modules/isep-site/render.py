@@ -1,5 +1,6 @@
 import hashlib
 import html
+import json
 import os
 import re
 import shutil
@@ -14,6 +15,7 @@ for stale in CACHE.parent.iterdir():
         shutil.rmtree(stale, ignore_errors=True)
 NOTES = Path(os.environ["NOTES"])
 THEME = Path(os.environ["THEME"])
+SKETCH = Path(os.environ["SKETCH"]).read_text()
 COMMANDS = {
     "plantuml": [os.environ["PLANTUML"], "-pipe", "-tsvg", "-charset", "UTF-8"],
     "dot": [os.environ["DOT"], "-Tsvg"],
@@ -28,12 +30,14 @@ COMMANDS = {
         "-",
     ],
 }
+COMMANDS["sketch"] = COMMANDS["typst"]
 KINDS = {
     "plantuml": "plantuml",
     "puml": "plantuml",
     "dot": "dot",
     "graphviz": "dot",
     "typst": "typst",
+    "sketch": "sketch",
 }
 INKS = ["fg", "muted", "accent", "red", "green", "yellow", "blue", "magenta", "cyan"]
 SKIP = {"node_modules", "archive"}
@@ -98,11 +102,16 @@ def themed(kind, source, theme):
         c.get("muted", "#888888"),
     )
     raise_, line = c.get("raise", "#333333"), c.get("line", "#555555")
+    page = "#set page(width: auto, height: auto, margin: 2pt, fill: none)\n"
+    if kind == "sketch":
+        inks = ", ".join(f'{k}: rgb("{c.get(k, fg)}")' for k in INKS)
+        text = json.dumps(source, ensure_ascii=False)
+        return f'{SKETCH}\n{page}#set text(font: "{font}")\n#draw({text}, ({inks}))\n'
     if kind == "typst":
         inks = "".join(f'#let {k} = rgb("{c[k]}")\n' for k in INKS if k in c)
         return (
-            "#set page(width: auto, height: auto, margin: 2pt, fill: none)\n"
-            f'#set text(fill: rgb("{fg}"), font: "{font}", size: 11.25pt)\n'
+            page
+            + f'#set text(fill: rgb("{fg}"), font: "{font}", size: 11.25pt)\n'
             + inks
             + source
         )
@@ -172,7 +181,9 @@ def draw(kind, source, theme):
         return failure("render timed out")
     if b"<svg" in done.stdout[:4096]:
         return done.stdout
-    return failure(done.stderr.decode(errors="replace") or "render failed")
+    error = done.stderr.decode(errors="replace")
+    panic = re.match(r"error: panicked with: (.*)", error)
+    return failure(panic.group(1) if panic else error or "render failed")
 
 
 def sync(theme):

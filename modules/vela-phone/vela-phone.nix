@@ -85,6 +85,10 @@ in
             platform=${sdk}/platforms/android-36
             mkdir -p assets/scripts dex libs lib/arm64-v8a
             cp ${../vela/sites.js.tmpl} assets/scripts/site-theme.js
+            cp ${../vela/app/bindings.json} assets/bindings.json
+            cp -r ${../vela/app/start} assets/start
+            cp ${../vela/app/js/start.js} assets/start.js
+            cp ${../vela/app/js/start.css} assets/start.css
             cp ${../vela/greasemonkey/x-fixup.js} assets/scripts/x-fixup.js
             cp ${../vela/app/js/quirks/youtube.js} assets/scripts/quirk-youtube.js
             cp ${../vela/app/js/quirks/webauthn.js} assets/scripts/quirk-webauthn.js
@@ -96,7 +100,7 @@ in
               chmod u+w libs/$(stripHash $jar)
               zip -q -d libs/$(stripHash $jar) 'META-INF/versions/*' 'module-info.class' || true
             done
-            kotlinc -no-reflect -include-runtime -cp $platform/android.jar:libs/webkit.jar:libs/jsch-2.28.9.jar -d classes.jar $src/*.kt ${../phone/launcher/Icons.kt}
+            kotlinc -no-reflect -include-runtime -cp $platform/android.jar:libs/webkit.jar:libs/jsch-2.28.9.jar -d classes.jar $src/*.kt ${../phone/launcher/Icons.kt} ${../phone/launcher/Side.kt}
             $tools/d8 --lib $platform/android.jar --min-api 34 --output dex classes.jar libs/*.jar
             $tools/aapt2 compile --dir $src/res -o res.zip
             $tools/aapt2 link -o base.apk -I $platform/android.jar --manifest $src/AndroidManifest.xml res.zip \

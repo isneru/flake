@@ -99,7 +99,7 @@ Column {
             anchors.verticalCenter: parent.verticalCenter
             text: box.glyph
             size: 16
-            color: box.active ? Theme.accent : Style.muted
+            color: box.active ? Theme.accent : Theme.time
         }
 
         Text {
@@ -242,7 +242,7 @@ Column {
                         text: modelData
                         font.family: Style.family
                         font.pixelSize: Style.tiny
-                        color: Style.faint
+                        color: Theme.kind
                     }
                 }
             }

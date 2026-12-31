@@ -2,12 +2,15 @@ ask() {
   id=$1
   what=approve
   file=$(mktemp)
-  python3 - "$id" "${XDG_RUNTIME_DIR}/polkit-request" >"$file" <<'EOF'
+  python3 - "$id" "/run/phone-approve/$id.req" "${XDG_RUNTIME_DIR}/polkit-request" >"$file" <<'EOF'
 import json, sys
-try:
-    request = json.load(open(sys.argv[2]))
-except (OSError, ValueError):
-    request = {}
+request = {}
+for source in sys.argv[2:]:
+    try:
+        request = json.load(open(source))
+        break
+    except (OSError, ValueError):
+        pass
 print(json.dumps({"id": sys.argv[1], "message": request.get("message", ""), "action": request.get("action", "")}))
 EOF
   for host in $(ip -4 route show default | awk '$2 == "via" { print $3 }'); do

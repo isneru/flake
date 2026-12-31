@@ -23,7 +23,8 @@ sink="$(node_name @DEFAULT_AUDIO_SINK@)"
 mic="$(node_name @DEFAULT_AUDIO_SOURCE@)"
 
 if [[ $target == screen ]]; then
-  where=(-o "$(hyprctl -j activeworkspace | jq -r .monitor)")
+  read -r output _ < <(system-manager output)
+  where=(-o "$output")
 else
   region="$(slurp -w 2 -b '#00000066' -c '#FFFFFFFF' -s '#FFFFFF26')" || exit 0
   sleep 0.2

@@ -18,7 +18,7 @@ if [ -f "$vesktop/theme-looks/$look.css" ]; then
   install -m 644 "$vesktop/theme-looks/$look.css" "$vesktop/themes/look.css"
 fi
 
-hyprctl reload >/dev/null
+hyprctl reload >/dev/null 2>&1 || true
 
 system-manager zathura reload >/dev/null 2>&1 || true
 

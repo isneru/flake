@@ -762,6 +762,10 @@ def dirs():
     return [{"path": home(d), "full": d} for d in found]
 
 
+def on_canvas(env):
+    return env.get("XDG_CURRENT_DESKTOP") == "driftwm"
+
+
 def desktop():
     try:
         lines = subprocess.run(
@@ -774,7 +778,7 @@ def desktop():
         return None
     env = dict(os.environ)
     env.update(line.split("=", 1) for line in lines if "=" in line)
-    return env if env.get("HYPRLAND_INSTANCE_SIGNATURE") else None
+    return env if env.get("HYPRLAND_INSTANCE_SIGNATURE") or on_canvas(env) else None
 
 
 def spare(env):
@@ -808,10 +812,18 @@ def start(cwd, text, sid=None):
     command = ["zsh", "-ic", 'claude "$@"', "zsh"] + args
     env = desktop()
     if env:
-        line = "kitty --directory " + shlex.quote(cwd) + " " + shlex.join(command)
-        lua = f'hl.dsp.exec_cmd({json.dumps(line, ensure_ascii=False)}, {{ workspace = "{spare(env)} silent" }})'
+        quiet = "--class kitty-phone " if on_canvas(env) else ""
+        line = (
+            f"kitty {quiet}--directory " + shlex.quote(cwd) + " " + shlex.join(command)
+        )
         done = subprocess.run(
-            ["hyprctl", "dispatch", lua],
+            ["driftwm", "msg", "action", "spawn " + line]
+            if on_canvas(env)
+            else [
+                "hyprctl",
+                "dispatch",
+                f'hl.dsp.exec_cmd({json.dumps(line, ensure_ascii=False)}, {{ workspace = "{spare(env)} silent" }})',
+            ],
             env=env,
             capture_output=True,
             text=True,

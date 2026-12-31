@@ -1,0 +1,45 @@
+<style>
+  a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: calc(var(--size) + 38px);
+    padding: 0 24px;
+    border-radius: 14px;
+    color: var(--fgMuted);
+    transition: background 0.15s;
+  }
+
+  a:hover {
+    background: var(--lift);
+    color: var(--fgMuted);
+  }
+
+  svg {
+    width: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  kbd {
+    margin-left: auto;
+    padding: 1px 7px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--fg) 10%, transparent);
+    font: var(--tiny) var(--mono);
+  }
+
+  @media (pointer: coarse) {
+    kbd {
+      display: none;
+    }
+  }
+</style>
+
+<a href="/do/search">
+  <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+  Search or type a URL
+  <kbd>o</kbd>
+</a>

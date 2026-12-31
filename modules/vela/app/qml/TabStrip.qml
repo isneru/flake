@@ -228,8 +228,10 @@ Item {
             required property string group
             required property bool audible
             required property bool muted
+            required property bool asleep
 
             readonly property bool current: uid === strip.win.currentUid
+            readonly property string soundIcon: muted ? "\ue1ac" : audible ? "\ue1ab" : ""
             readonly property var groupState: group ? strip.win.groups[group] : null
             readonly property bool collapsed: groupState ? groupState.collapsed : false
             readonly property bool leads: group !== "" && (index === 0 || strip.win.tabs.get(index - 1).group !== group)
@@ -397,6 +399,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 16
                     height: 16
+                    opacity: cell.asleep ? 0.45 : 1
 
                     Image {
                         id: favicon
@@ -464,14 +467,32 @@ Item {
                     id: flags
 
                     visible: !cell.pinned
-                    anchors.right: close.visible ? close.left : parent.right
-                    anchors.rightMargin: close.visible ? 2 : 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: text && chip.width > 110 || close.visible ? 30 : 10
                     anchors.verticalCenter: parent.verticalCenter
                     width: text ? implicitWidth : 0
-                    text: cell.muted ? "Muted" : cell.audible ? "Audio" : ""
-                    color: cell.muted ? Theme.fgMuted : Theme.accent
-                    font.family: Theme.sans
-                    font.pixelSize: Theme.sizeTiny
+                    text: cell.soundIcon
+                    color: soundMouse.containsMouse ? Theme.fg : cell.muted ? Theme.fgMuted : Theme.accent
+                    font.family: Theme.icons
+                    font.pixelSize: 14
+                }
+
+                Rectangle {
+                    visible: cell.pinned && cell.soundIcon !== ""
+                    x: badge.x + 9
+                    y: badge.y - 5
+                    width: 14
+                    height: 14
+                    radius: 7
+                    color: cell.baseColor
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: cell.soundIcon
+                        color: cell.muted ? Theme.fgMuted : Theme.accent
+                        font.family: Theme.icons
+                        font.pixelSize: 10
+                    }
                 }
 
                 Rectangle {
@@ -538,6 +559,16 @@ Item {
                             return;
                         strip.win.shiftTab(cell.uid, dx > 0 ? 1 : -1);
                     }
+                }
+
+                MouseArea {
+                    id: soundMouse
+                    anchors.centerIn: flags
+                    width: 20
+                    height: 20
+                    visible: flags.visible && flags.text !== ""
+                    hoverEnabled: true
+                    onClicked: strip.win.toggleMute(cell.uid)
                 }
             }
         }
@@ -615,7 +646,7 @@ Item {
             id: privateText
             anchors.centerIn: parent
             text: "Private"
-            color: Theme.info
+            color: Theme.kind
             font.family: Theme.sans
             font.pixelSize: Theme.sizeTiny
             font.weight: Font.Medium

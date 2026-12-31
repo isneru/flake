@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import "root:/singletons"
 import "root:/components"
 import "root:/store"
@@ -151,7 +152,10 @@ Item {
             Layout.fillHeight: true
             clip: true
             spacing: 2
-            model: Moodle.shown
+            model: ScriptModel {
+                values: Moodle.shown
+                objectProp: "id"
+            }
             boundsBehavior: Flickable.StopAtBounds
             currentIndex: Moodle.shown.findIndex(c => c.id === Moodle.courseId)
             onCurrentIndexChanged: if (currentIndex >= 0)
@@ -269,7 +273,7 @@ Item {
                                 font.family: Style.monoFamily
                                 font.pixelSize: Style.tiny
                                 font.letterSpacing: 0.6
-                                color: entry.active ? Theme.accent : Style.muted
+                                color: entry.active ? Theme.accent : Theme.named
                             }
 
                             Icon {

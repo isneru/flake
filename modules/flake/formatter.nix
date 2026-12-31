@@ -1,11 +1,11 @@
 {
   perSystem =
-    { pkgs, ... }:
+    { inputs', pkgs, ... }:
     {
       formatter = pkgs.nixfmt-tree.override {
         runtimeInputs = with pkgs; [
           keep-sorted
-          deadnix
+          inputs'.nib.packages.default
           nixfmt
           ruff
           shfmt
@@ -17,14 +17,19 @@
           excludes = [ "secrets/*" ];
 
           formatter = {
-            deadnix = {
-              command = "deadnix";
-              options = [ "--edit" ];
-              includes = [ "*.nix" ];
-            };
             keep-sorted = {
               command = "keep-sorted";
               includes = [ "*" ];
+            };
+            nib = {
+              command = "nib";
+              options = [
+                "check"
+                "--only=unused-binding,unused-named-parameter,unused-parameter,unused-alias,unused-with,unused-rec"
+                "--fix"
+                "--unsafe-fixes"
+              ];
+              includes = [ "*.nix" ];
             };
             nixfmt = {
               command = "nixfmt";

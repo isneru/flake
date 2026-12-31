@@ -80,10 +80,16 @@ in
           general = {
             lock_cmd = "quickshell ipc call lock lock";
             before_sleep_cmd = "quickshell ipc call lock snap";
-            after_sleep_cmd = "hyprctl dispatch dpms on";
+            after_sleep_cmd = "system-manager screens on";
             ignore_dbus_inhibit = false;
           };
           listener = [
+            {
+              timeout = 300;
+              ignore_inhibit = true;
+              on-timeout = "touch $XDG_RUNTIME_DIR/headset-mute/idle";
+              on-resume = "rm -f $XDG_RUNTIME_DIR/headset-mute/idle";
+            }
             {
               timeout = 590;
               on-timeout = "quickshell ipc call lock dim";
@@ -95,8 +101,8 @@ in
             }
             {
               timeout = 900;
-              on-timeout = "hyprctl dispatch dpms off";
-              on-resume = "hyprctl dispatch dpms on";
+              on-timeout = "system-manager screens off";
+              on-resume = "system-manager screens on";
             }
           ];
         };

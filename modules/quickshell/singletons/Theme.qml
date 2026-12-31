@@ -42,6 +42,27 @@ Singleton {
     readonly property color ansiBrightCyan: colors.brightCyan ?? "#7fdfec"
     readonly property color ansiBrightWhite: colors.brightWhite ?? "#ffffff"
 
+    readonly property color number: readable(ansiCyan)
+    readonly property color time: readable(fgDim)
+    readonly property color named: readable(ansiBlue)
+    readonly property color kind: readable(ansiGreen)
+
+    function luminance(c) {
+        const f = v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    }
+
+    function readable(c) {
+        const paper = luminance(bg);
+        for (let t = 0; t < 1; t += 0.1) {
+            const out = Qt.tint(c, alpha(fg, t));
+            const ink = luminance(out);
+            if ((Math.max(ink, paper) + 0.05) / (Math.min(ink, paper) + 0.05) >= 4.5)
+                return out;
+        }
+        return fg;
+    }
+
     readonly property string themeMono: colors.mono || "monospace"
     readonly property string themeSans: colors.sans || "sans-serif"
     readonly property string themeIcons: /Nerd Font/.test(root.themeMono) ? root.themeMono.replace(/Nerd Font( Mono| Propo)?$/, "Nerd Font Propo") : root.themeMono

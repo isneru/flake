@@ -1,0 +1,98 @@
+diff --git a/src/state/map_pending.rs b/src/state/map_pending.rs
+index 8112569..6f3efe0 100644
+--- a/src/state/map_pending.rs
++++ b/src/state/map_pending.rs
+@@ -722,7 +722,14 @@ fn send_map_configure(
+         }
+     }
+ 
+-    toplevel.send_configure();
++    // A client may commit without ever attaching a buffer, and acknowledges
++    // each configure with another such commit: answering every one with a fresh
++    // configure is a loop as fast as both ends can run.
++    if size.w > 0 && size.h > 0 {
++        toplevel.send_configure();
++    } else {
++        toplevel.send_pending_configure();
++    }
+ }
+ 
+ impl DriftWm {
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+index 5893486..6abfb3b 100644
+--- a/src/tests/mod.rs
++++ b/src/tests/mod.rs
+@@ -160,6 +160,7 @@ mod trackpad_send_events;
+ mod translation;
+ mod translucent_fullscreen;
+ mod typed_limits;
++mod unpainted_window;
+ mod user_moved;
+ mod veil;
+ mod view_velocity;
+diff --git a/src/tests/unpainted_window.rs b/src/tests/unpainted_window.rs
+new file mode 100644
+index 0000000..48517d9
+--- /dev/null
++++ b/src/tests/unpainted_window.rs
+@@ -0,0 +1,60 @@
++//! A window that never draws: Wine maps such helpers beside a game.
++
++use wayland_client::protocol::wl_surface::WlSurface;
++
++use super::client::ClientId;
++use super::{Fixture, map_window, window_by_app_id};
++
++/// Answer each new configure with a commit that attaches nothing, `rounds`
++/// times at most.
++fn acknowledge(f: &mut Fixture, client: ClientId, surface: &WlSurface, rounds: usize) {
++    let mut answered = 0;
++    for _ in 0..rounds {
++        let window = f.client(client).window(surface);
++        if window.configures_received.len() == answered {
++            return;
++        }
++        answered = window.configures_received.len();
++        window.ack_last_and_commit();
++        f.double_roundtrip(client);
++    }
++}
++
++#[test]
++fn a_window_that_never_attaches_a_buffer_is_not_configured_over_and_over() {
++    let mut f = Fixture::new();
++    f.add_output(1, (1920, 1080));
++    let client = f.add_client();
++    let window = f.client(client).create_window();
++    let surface = window.surface.clone();
++    window.set_app_id("steam_app_250900");
++    window.commit();
++    f.double_roundtrip(client);
++    acknowledge(&mut f, client, &surface, 20);
++    let sent = f.client(client).window(&surface).configures_received.len();
++    assert!(
++        sent <= 3,
++        "{sent} configures for a window that changed nothing"
++    );
++}
++
++#[test]
++fn a_window_that_draws_late_is_still_placed() {
++    let mut f = Fixture::new();
++    f.add_output(1, (1920, 1080));
++    let client = f.add_client();
++    let window = f.client(client).create_window();
++    let surface = window.surface.clone();
++    window.set_app_id("late");
++    window.commit();
++    f.double_roundtrip(client);
++    acknowledge(&mut f, client, &surface, 3);
++    let window = f.client(client).window(&surface);
++    window.set_size(400, 300);
++    window.attach_new_buffer();
++    window.commit();
++    f.double_roundtrip(client);
++    assert!(window_by_app_id(&mut f, "late").is_some());
++    assert!(f.state().map_pending.is_empty());
++    map_window(&mut f, client, "next", (400, 300));
++}

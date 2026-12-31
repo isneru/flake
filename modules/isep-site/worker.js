@@ -68,8 +68,10 @@ async function offline(request, env) {
     if (download) return missing(request, env, decoded)
   }
 
+  if (!download && /^\/[^/]+\/.+\/index\.md$/.test(path) && (await asset(request, env, key, false)))
+    return Response.redirect(new URL(path.replace(/index\.md$/, ""), request.url), 308)
   const page = await asset(request, env, `/_page${key.replace(/\/+$/, "")}/index.html`)
-  if (page && !path.endsWith("/") && !path.endsWith(".md") && (await asset(request, env, `${key}/index.md`, false)))
-    return Response.redirect(new URL(`${path}/`, request.url), 308)
+  if (page && !path.endsWith("/") && !path.endsWith(".md"))
+    return Response.redirect(new URL(`${path}/${new URL(request.url).search}`, request.url), 308)
   return page ? respond(page, { "Content-Security-Policy": csp }) : missing(request, env, decoded)
 }

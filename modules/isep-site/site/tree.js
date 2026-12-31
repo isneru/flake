@@ -1,10 +1,20 @@
 const side = document.getElementById("side")
-if (matchMedia("(max-width: 50rem)").matches) side.open = false
 const filter = document.getElementById("filter")
 const tree = document.getElementById("tree")
 const items = [...tree.querySelectorAll("li")].reverse()
 const folders = [...tree.querySelectorAll("details")]
 const initial = folders.map((d) => d.open)
+const current = tree.querySelector("[aria-current]")
+const narrow = matchMedia("(max-width: 50rem)")
+const fit = () => {
+  side.open = !narrow.matches
+  if (!current || narrow.matches) return
+  const pane = side.parentElement
+  const row = current.getBoundingClientRect()
+  if (row.bottom > pane.clientHeight) pane.scrollTop += row.top - pane.clientHeight / 2
+}
+narrow.addEventListener("change", fit)
+fit()
 addEventListener("keydown", (e) => {
   if (e.key !== "/" || e.target.matches("input, textarea")) return
   e.preventDefault()

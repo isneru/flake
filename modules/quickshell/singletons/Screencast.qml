@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 import "root:/singletons"
 
 Singleton {
@@ -60,11 +59,11 @@ Singleton {
 
     function toplevelFor(w) {
         const hex = Number(w.address).toString(16);
-        for (const t of Hyprland.toplevels.values) {
+        for (const t of Wm.api.toplevels.values) {
             if (hex !== "0" && (t.address ?? "").replace(/^0x/, "").toLowerCase() === hex)
                 return t.wayland;
         }
-        for (const t of Hyprland.toplevels.values) {
+        for (const t of Wm.api.toplevels.values) {
             if ((t.lastIpcObject?.class ?? "") === w.appId && (t.title ?? "") === w.title)
                 return t.wayland;
         }

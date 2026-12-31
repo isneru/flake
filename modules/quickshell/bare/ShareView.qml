@@ -5,13 +5,21 @@ Item {
     id: root
 
     readonly property var group: PaletteSources.of("share")
-    readonly property int cols: group.cols.share
     readonly property int gap: 10
-    readonly property int tile: Math.floor((width - (cols - 1) * gap) / cols)
-    readonly property var cur: PaletteState.current
-    readonly property string wellsKey: JSON.stringify(LocalSend.targets.map(d => ({ key: d.fingerprint, label: d.alias, visible: d.visible })))
-    readonly property var wells: JSON.parse(wellsKey).concat([{ key: ":other", label: "another device", visible: true, other: true }])
-    readonly property int perRow: Math.min(3, wells.length)
+    readonly property int rowH: Mode.barFont + 14
+    readonly property int maxRows: 8
+    readonly property var all: PaletteState.items.map((m, i) => Object.assign({ i: i }, m))
+    readonly property var files: all.filter(m => !m.action && !m.device)
+    readonly property var acts: all.filter(m => m.action)
+    readonly property var devs: all.filter(m => m.device)
+    readonly property int perRow: Math.max(1, Math.min(3, devs.length))
+    readonly property bool marking: group.marked.length > 0
+    readonly property var what: {
+        PaletteState.current;
+        root.group.aim;
+        root.group.marked;
+        return root.group.chosen();
+    }
     property bool dragging: false
     property bool dropped: false
     property var held: null
@@ -21,22 +29,21 @@ Item {
 
     implicitHeight: col.implicitHeight
 
-    function ext(name) {
-        const i = name.lastIndexOf(".");
-        return i > 0 ? name.slice(i + 1).toLowerCase().slice(0, 5) : "file";
+    function aimAt() {
+        if (PaletteState.current?.args?.what)
+            root.group.aim = PaletteState.current;
     }
 
-    function info(m) {
-        if (!m || m.action)
-            return Shelf.count ? "" : "drop files on the bar to keep them here";
-        if (m.kind === "message")
-            return "a message, " + m.body.length + " characters";
-        const parts = [m.label, m.dir];
-        if (m.kind === "missing")
-            parts.push("missing");
-        else if (m.size)
-            parts.push(m.size);
-        return parts.join("   ");
+    Component.onCompleted: aimAt()
+
+    Connections {
+        target: PaletteState
+        function onCurrentChanged() {
+            root.aimAt();
+            const n = root.files.findIndex(m => m.i === PaletteState.sel);
+            if (n >= 0)
+                list.positionViewAtIndex(n, ListView.Contain);
+        }
     }
 
     function lift(cell, x, y) {
@@ -61,18 +68,18 @@ Item {
             fade.restart();
     }
 
-    function land(well, x, y) {
+    function land(well) {
         root.dropped = true;
         const w = root.held;
-        if (well.modelData.other) {
+        if (well.m.other) {
             fade.restart();
             return root.group.pickPeer(w);
         }
-        if (!root.group.deliver(well.modelData.key, w)) {
+        if (!root.group.deliver(well.m.fp, w)) {
             fade.restart();
             return;
         }
-        root.holdKey = well.modelData.key;
+        root.holdKey = well.m.key;
         const c = well.mapToItem(root, well.width / 2, well.height / 2);
         root.chipTo = Qt.point(c.x, c.y);
         well.rush();
@@ -87,128 +94,104 @@ Item {
         elide: Text.ElideRight
     }
 
-    component Heading: Label {
-        color: Theme.fgMuted
-        font.pixelSize: Math.round(Mode.barFont * 0.8)
-        font.letterSpacing: 1
+    TextMetrics {
+        id: leadSize
+        font.family: Theme.themeMono
+        font.pixelSize: Math.round(Mode.barFont * 0.85)
+        text: "text"
     }
 
     Column {
         id: col
         width: parent.width
-        spacing: 10
+        spacing: 12
 
-        Heading {
+        ListView {
+            id: list
+            visible: root.files.length > 0
             width: parent.width
-            text: "SHELF" + (Shelf.count ? "  " + Shelf.count : "") + (root.group.marked.length ? "   " + root.group.marked.length + " MARKED" : "")
-        }
-
-        GridView {
-            id: grid
-            width: parent.width + root.gap
-            cellWidth: root.tile + root.gap
-            cellHeight: root.tile + root.gap
-            height: Math.max(1, Math.min(Math.ceil(count / root.cols), 3)) * cellHeight - root.gap
+            height: Math.min(root.files.length, root.maxRows) * root.rowH
             clip: true
             interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
-            model: PaletteState.rows
-            currentIndex: PaletteState.sel
-            onCurrentIndexChanged: positionViewAtIndex(currentIndex, GridView.Contain)
+            model: root.files
 
-            delegate: Item {
+            delegate: Rectangle {
                 id: cell
 
-                required property string json
-                required property int index
-                readonly property var m: JSON.parse(cell.json)
-                readonly property bool picked: index === PaletteState.sel && PaletteState.head < 0
-                readonly property bool armed: PaletteState.armed !== "" && PaletteState.armed === m.key
+                required property var modelData
+                readonly property var m: modelData
+                readonly property bool picked: m.i === PaletteState.sel && PaletteState.head < 0
                 readonly property bool lifted: root.dragging && root.heldKeys.includes(m.key)
-                property real rise: 1
+                readonly property color ink: picked ? Theme.bg : Theme.fg
+                readonly property color dim: picked ? Theme.alpha(Theme.bg, 0.75) : Theme.fgMuted
 
-                width: root.tile
-                height: root.tile
-                opacity: rise * (lifted ? 0.35 : 1)
+                width: ListView.view.width
+                height: root.rowH
+                radius: Mode.roundRow
+                opacity: lifted ? 0.35 : 1
+                color: picked ? Theme.accent : "transparent"
 
-                Component.onCompleted: if (Date.now() - PaletteState.movedAt < Motion.enter) {
-                    rise = 0;
-                    cellIn.start();
+                Behavior on color {
+                    ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
                 }
 
-                SequentialAnimation {
-                    id: cellIn
-                    NumberAnimation { target: cell; property: "rise"; to: 1; duration: Motion.enter; easing.type: Motion.curve }
-                }
-
-                Rectangle {
-                    anchors.fill: parent
-                    color: cell.armed ? Theme.alpha(Theme.error, 0.25) : cell.picked ? Theme.alpha(Theme.accent, 0.22) : cell.m.action ? "transparent" : Theme.bgAlt
-
-                    Behavior on color {
-                        ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
-                    }
-
-                    Image {
-                        anchors.fill: parent
-                        visible: !!cell.m.image
-                        source: visible ? Shelf.uri(cell.m.path) : ""
-                        sourceSize.width: root.tile * 2
-                        sourceSize.height: root.tile * 2
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                    }
-
-                    Label {
-                        visible: !cell.m.image && !cell.m.action && cell.m.kind !== "message"
-                        anchors.centerIn: parent
-                        anchors.verticalCenterOffset: -Math.round(Mode.barFont * 0.5)
-                        text: cell.m.kind === "dir" ? "folder" : cell.m.kind === "missing" ? "gone" : root.ext(cell.m.label ?? "")
-                        color: cell.m.kind === "missing" ? Theme.warning : Theme.fgMuted
-                        font.pixelSize: Math.round(Mode.barFont * 1.3)
-                    }
-
-                    Label {
-                        visible: !cell.m.image && !cell.m.action && cell.m.kind !== "message"
-                        x: 8
-                        width: parent.width - 16
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 8
-                        horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideMiddle
-                        text: cell.m.label ?? ""
-                        color: cell.picked ? Theme.fg : Theme.fgDim
-                        font.pixelSize: Math.round(Mode.barFont * 0.8)
-                    }
-
-                    Label {
-                        visible: !!cell.m.action || cell.m.kind === "message"
-                        anchors.fill: parent
-                        anchors.margins: 10
-                        text: cell.armed ? "enter again to clear" : cell.m.kind === "message" ? cell.m.body : (cell.m.label ?? "").replace(/ (\S+)$/, "\u00a0$1")
-                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                        maximumLineCount: Math.max(1, Math.floor(height / (font.pixelSize * 1.35)))
-                        horizontalAlignment: cell.m.action ? Text.AlignHCenter : Text.AlignLeft
-                        verticalAlignment: cell.m.action ? Text.AlignVCenter : Text.AlignTop
-                        color: cell.armed ? Theme.error : cell.picked ? Theme.fg : Theme.fgDim
-                        font.pixelSize: cell.m.action ? Mode.barFont : Math.round(Mode.barFont * 0.85)
-                    }
+                Row {
+                    id: lead
+                    x: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 10
 
                     Check {
-                        visible: !!cell.m.on
-                        x: 6
-                        y: 6
-                        checked: true
+                        visible: root.marking
+                        anchors.verticalCenter: parent.verticalCenter
+                        checked: !!cell.m.on
+                        inverted: cell.picked
                     }
 
-                    Rectangle {
-                        visible: cell.picked || cell.armed
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        height: 2
-                        color: cell.armed ? Theme.error : Theme.accent
+                    Item {
+                        width: Math.max(34, Math.ceil(leadSize.width))
+                        height: 20
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        Image {
+                            id: thumb
+                            anchors.fill: parent
+                            visible: !!cell.m.image && status === Image.Ready
+                            source: cell.m.image ? Shelf.uri(cell.m.path) : ""
+                            sourceSize: Qt.size(68, 40)
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                        }
+
+                        Label {
+                            visible: !thumb.visible
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width
+                            text: cell.m.ext ?? ""
+                            color: cell.picked ? cell.dim : cell.m.kind === "missing" ? Theme.warning : Theme.kind
+                            font.pixelSize: leadSize.font.pixelSize
+                        }
                     }
+
+                    Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(0, Math.min(implicitWidth, cell.width - lead.x - x - 12 - (right.implicitWidth > 0 ? Math.min(right.implicitWidth, cell.width * 0.4) + 16 : 0)))
+                        text: cell.m.label ?? ""
+                        elide: Text.ElideMiddle
+                        color: cell.ink
+                    }
+                }
+
+                Label {
+                    id: right
+                    anchors.right: parent.right
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, cell.width * 0.4)
+                    elide: Text.ElideLeft
+                    text: cell.m.right ?? ""
+                    color: cell.picked ? cell.dim : cell.m.kind === "missing" ? Theme.warning : Theme.number
                 }
 
                 MouseArea {
@@ -226,120 +209,161 @@ Item {
                         if (drag.active)
                             root.dragging = true;
                         else
-                            PaletteState.hover(cell.index, mapToItem(null, mouse.x, mouse.y));
+                            PaletteState.hover(cell.m.i, mapToItem(null, mouse.x, mouse.y));
                     }
                     onReleased: root.release()
                     onClicked: mouse => {
                         if (mouse.modifiers & Qt.ControlModifier) {
-                            PaletteState.select(cell.index);
+                            PaletteState.select(cell.m.i);
                             root.group.mark(PaletteState.level, cell.m);
                         } else {
-                            PaletteState.click(cell.index, false);
+                            PaletteState.click(cell.m.i, false);
                         }
                     }
                 }
             }
         }
 
-        Label {
-            width: parent.width
-            visible: text !== ""
-            text: root.info(root.cur)
-            elide: Text.ElideMiddle
-            color: Theme.fgDim
-            font.pixelSize: Math.round(Mode.barFont * 0.9)
-        }
-
-        Item {
-            width: 1
-            height: 4
-        }
-
-        Heading {
-            width: parent.width
-            text: "SEND TO"
-        }
-
-        Label {
-            visible: !LocalSend.alive
-            width: parent.width
-            text: "LocalSend is not running"
-            color: Theme.warning
-        }
-
         Flow {
-            visible: LocalSend.alive
+            id: actions
+            visible: root.acts.length > 0
             width: parent.width
-            spacing: root.gap
+            spacing: 6
 
             Repeater {
-                model: root.wells
+                model: root.acts
 
-                Rectangle {
-                    id: well
-
+                TextButton {
                     required property var modelData
-                    readonly property bool dead: !modelData.visible
-                    readonly property bool over: drop.containsDrag
-                    readonly property bool hot: over || area.containsMouse || (pull.running && root.holdKey === modelData.key)
+                    readonly property bool picked: modelData.i === PaletteState.sel && PaletteState.head < 0
+                    readonly property bool armed: PaletteState.armed !== "" && PaletteState.armed === modelData.key
+                    label: armed ? "enter again to clear" : modelData.label
+                    primary: picked || armed
+                    color: armed ? Theme.error : picked ? Theme.accent : hovered ? Theme.bgAlt : "transparent"
+                    width: Math.min(implicitWidth, actions.width)
+                    onClicked: PaletteState.click(modelData.i, false)
+                }
+            }
+        }
 
-                    function rush() {
-                        pool.pop();
-                    }
+        Column {
+            visible: root.devs.length > 0 || !LocalSend.alive
+            width: parent.width
+            spacing: 8
 
-                    width: Math.floor((parent.width - (root.perRow - 1) * root.gap) / root.perRow)
-                    height: 100
-                    color: well.modelData.other && well.hot ? Theme.alpha(Theme.accent, 0.22) : Theme.bgAlt
+            Label {
+                visible: !LocalSend.alive
+                width: parent.width
+                text: "LocalSend is not running"
+                color: Theme.warning
+            }
 
-                    Portal {
-                        id: pool
-                        visible: !well.modelData.other
-                        anchors.fill: parent
-                        ink: Theme.alpha(well.dead ? Theme.fgMuted : Theme.accent, well.hot ? 0.9 : root.dragging ? 0.45 : 0.25)
-                        heat: well.hot ? 1 : root.dragging ? 0.4 : 0
-                        paper: Theme.bgAlt
-                        hole: Qt.vector4d(width / 2, height / 2, wellLabel.width / 2 + 4, wellLabel.height / 2)
+            Row {
+                visible: root.devs.length > 0
+                width: parent.width
+                spacing: Math.round(Mode.barFont * 0.6)
 
-                        Behavior on ink {
-                            ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
-                        }
-                    }
+                Label {
+                    text: "send"
+                    color: Theme.fgMuted
+                }
+
+                Label {
+                    width: Math.min(implicitWidth, parent.width - x - toWord.implicitWidth - parent.spacing)
+                    elide: Text.ElideMiddle
+                    text: root.what?.label ?? "the selected file"
+                    color: root.what ? Theme.fg : Theme.fgMuted
+                }
+
+                Label {
+                    id: toWord
+                    text: "to"
+                    color: Theme.fgMuted
+                }
+            }
+
+            Flow {
+                visible: root.devs.length > 0
+                width: parent.width
+                spacing: root.gap
+
+                Repeater {
+                    model: root.devs
 
                     Rectangle {
-                        anchors.centerIn: parent
-                        width: Math.min(wellLabel.implicitWidth, well.width - 24) + 12
-                        height: wellLabel.implicitHeight + 10
-                        color: "transparent"
+                        id: well
 
-                        Label {
-                            id: wellLabel
+                        required property var modelData
+                        readonly property var m: modelData
+                        readonly property bool picked: m.i === PaletteState.sel && PaletteState.head < 0
+                        readonly property bool dead: !m.visible
+                        readonly property bool over: drop.containsDrag
+                        readonly property bool hot: over || (pull.running && root.holdKey === m.key)
+
+                        function rush() {
+                            pool.pop();
+                        }
+
+                        width: Math.floor((parent.width - (root.perRow - 1) * root.gap) / root.perRow)
+                        height: Math.round(Mode.barFont * 3.2)
+                        radius: Mode.roundCard
+                        color: well.picked ? Theme.accent : Theme.bgAlt
+
+                        Behavior on color {
+                            ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
+                        }
+
+                        Portal {
+                            id: pool
+                            visible: !well.m.other && !well.picked && (root.dragging || well.hot || pull.running)
+                            anchors.fill: parent
+                            ink: Theme.alpha(well.dead ? Theme.fgMuted : Theme.accent, well.hot ? 0.9 : 0.45)
+                            heat: well.hot ? 1 : 0.4
+                            paper: Theme.bgAlt
+                            corner: Mode.roundCard
+                            hole: Qt.vector4d(width / 2, height / 2, wellText.width / 2 + 8, wellText.height / 2 + 2)
+
+                            Behavior on ink {
+                                ColorAnimation { duration: Motion.glide; easing.type: Motion.curve }
+                            }
+                        }
+
+                        Column {
+                            id: wellText
                             anchors.centerIn: parent
-                            width: Math.min(implicitWidth, well.width - 24)
-                            text: well.modelData.label
-                            color: well.dead ? Theme.fgMuted : Theme.fg
-                        }
-                    }
 
-                    MouseArea {
-                        id: area
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (well.modelData.other)
-                                return root.group.pickPeer(root.group.chosen());
-                            if (root.group.sendChosen(well.modelData.key))
-                                PaletteState.close();
-                        }
-                    }
+                            Label {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: Math.min(implicitWidth, well.width - 24)
+                                text: well.m.label
+                                color: well.picked ? Theme.bg : well.dead ? Theme.fgMuted : Theme.fg
+                            }
 
-                    DropArea {
-                        id: drop
-                        anchors.fill: parent
-                        keys: ["share"]
-                        onDropped: d => {
-                            d.accept();
-                            root.land(well, d.x, d.y);
+                            Label {
+                                visible: well.dead
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: "not visible"
+                                color: well.picked ? Theme.alpha(Theme.bg, 0.75) : Theme.fgMuted
+                                font.pixelSize: Math.round(Mode.barFont * 0.85)
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onPositionChanged: mouse => PaletteState.hover(well.m.i, mapToItem(null, mouse.x, mouse.y))
+                            onClicked: PaletteState.click(well.m.i, false)
+                        }
+
+                        DropArea {
+                            id: drop
+                            anchors.fill: parent
+                            keys: ["share"]
+                            onDropped: d => {
+                                d.accept();
+                                root.land(well);
+                            }
                         }
                     }
                 }
@@ -355,6 +379,7 @@ Item {
         visible: root.dragging || pull.running || fade.running
         width: Math.min(chipLabel.implicitWidth + 16, 220)
         height: chipLabel.implicitHeight + 8
+        radius: Mode.roundRow
         color: Theme.bg
         border.width: 1
         border.color: Theme.edge

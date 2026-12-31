@@ -29,18 +29,30 @@
         text = ''exec python3 ${./outlook.py} "$@"'';
       };
 
+      mcp = pkgs.writeShellApplication {
+        name = "outlook-mcp";
+        runtimeInputs = [
+          cli
+          (pkgs.python3.withPackages (p: [ p.mcp ]))
+        ];
+        text = ''exec python3 ${../../scripts/outlook/outlook_mcp.py} "$@"'';
+      };
+
       app = pkgs.writeShellApplication {
         name = "outlook-app";
         runtimeInputs = [
           # keep-sorted start
           cli
-          pkgs.hyprland
           pkgs.wl-clipboard
           pkgs.xdg-user-dirs
           pkgs.xdg-utils
           quickshell
           # keep-sorted end
         ];
+        runtimeEnv = {
+          __EGL_VENDOR_LIBRARY_FILENAMES = "/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json";
+          VK_DRIVER_FILES = "/run/opengl-driver/share/vulkan/icd.d/intel_icd.x86_64.json";
+        };
         text = builtins.readFile ../../scripts/outlook/outlook-app.sh;
       };
     in
@@ -49,6 +61,19 @@
         package = cli;
         desc = "ISEP mail login, sync and send";
       };
+
+      system-manager.commands."outlook mcp" = {
+        package = mcp;
+        desc = "MCP server that lets Claude Code read ISEP mail and save drafts";
+      };
+
+      driftwm.binds = [
+        {
+          key = "mod+shift+i";
+          action = "spawn ${app}/bin/outlook-app";
+          desc = "ISEP mail";
+        }
+      ];
 
       xdg.configFile = {
         "hypr/extra.lua".text = ''

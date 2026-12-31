@@ -28,6 +28,9 @@
 
       programs.steam = {
         enable = true;
+        package = pkgs.steam.override {
+          extraArgs = ''$([[ "$*" == *steam://run* ]] && echo -silent)'';
+        };
         gamescopeSession.enable = true;
         remotePlay.openFirewall = true;
         extraCompatPackages = [ pkgs.proton-ge-bin ];

@@ -232,6 +232,7 @@ def load_theme(name: str) -> dict[str, str]:
     tokens["theme"] = name
     tokens["scheme"] = "light" if _luminance(tokens["bg"]) > 0.5 else "dark"
     tokens["dimOpacity"] = _dim_opacity(tokens)
+    tokens["blurBrightness"] = "1.0" if tokens["scheme"] == "light" else "0.5"
     tokens["escape"] = tokens["brightYellow"]
     for name, key in (("heading", "accent"), ("code", "green")):
         softer = _mix(tokens[key], tokens["fg"], 0.25)
@@ -241,6 +242,7 @@ def load_theme(name: str) -> dict[str, str]:
     tokens["sizeLarge"] = str(round(float(tokens["size"]) * 1.2))
     tokens["sizeTitle"] = str(round(float(tokens["size"]) * 1.6))
     tokens["line"] = _mix(tokens["bg"], tokens["border"], 0.5)
+    tokens["accentLine"] = _mix(tokens["bg"], tokens["accent"], 0.35)
     for suffix, derived in _color_variants(tokens["line"][1:]).items():
         tokens["line" + suffix] = derived
     return tokens

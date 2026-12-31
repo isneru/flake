@@ -6,15 +6,9 @@ const KITTY = { XDG_RUNTIME_DIR: '/run/user/1000', KITTY_PID: '4242', KITTY_WIND
 const engine = (
   on: On,
   writes: { path: string; text: string }[] = [],
-  files: Record<string, string> = {},
   env: Record<string, string> = KITTY,
 ) => {
   mock.env(on, env)
-  on('fs.read', (_$, e) => {
-    const text = files[e.path]
-    if (text === undefined) throw new Error(`ENOENT ${e.path}`)
-    return { value: text }
-  })
   on('session.id', () => ({ value: 's1' }))
   on('fs.write', (_$, e) => {
     writes.push(e)
@@ -27,10 +21,10 @@ const engine = (
 }
 
 const USAGE = { input_tokens: 10, output_tokens: 1200, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
-const MUG = 0xe9e1d3
-const GLASS = 0xcfe8f7
-const PAPER = 0xede8dc
-const SPARKLE = 0xffd24a
+const TEA = 'tea'
+const GLASS = 'glass'
+const PAPER = 'paper'
+const SPARKLE = 'lit'
 
 describe('claude-mascot bar', () => {
   test('acts out the turn in the bar file', async ($, on) => {
@@ -54,7 +48,7 @@ describe('claude-mascot bar', () => {
     await clock.advance(300)
     expect(published()).toMatchObject({ width: 20, height: 8, kitty: { pid: 4242, window: 7 } })
     expect(published().pixels).toHaveLength(20 * 8)
-    expect(published().pixels).toContain(MUG)
+    expect(published().pixels).toContain(TEA)
 
     await $.turn.start({ text: 'fix it', turnId: 't1' })
     const read = $.tool.call({ tool: 'Read', file_path: '/repo/src/app.ts' })
@@ -77,7 +71,7 @@ describe('claude-mascot bar', () => {
     expect(published().pixels).toContain(SPARKLE)
 
     await clock.advance(5000)
-    expect(published().pixels).toContain(MUG)
+    expect(published().pixels).toContain(TEA)
   })
 
   test('tells the bar the session ended, and only on a real exit', async ($, on) => {
@@ -98,25 +92,9 @@ describe('claude-mascot bar', () => {
     expect(writes).toHaveLength(count)
   })
 
-  test('wears the colour the bar gave its session', async ($, on) => {
-    const writes: { path: string; text: string }[] = []
-    const files: Record<string, string> = {}
-    engine(on, writes, files)
-    const clock = mock.clock(on, { now: 1_000_000 })
-    await $.session.start(SESSION)
-    await clock.advance(300)
-    const id = writes.at(-1)!.path.split('/').at(-1)!.replace(/\.json$/, '')
-    files['/run/user/1000/claude-mascot/.tints'] = JSON.stringify({ [id]: { body: '#7fa8f5', shade: '#58749f' } })
-    await clock.advance(1200)
-
-    const pixels: number[] = JSON.parse(writes.at(-1)!.text).pixels
-    expect(pixels).toContain(0x7fa8f5)
-    expect(pixels).not.toContain(0xd97757)
-  })
-
   test('names no kitty window outside kitty', async ($, on) => {
     const writes: { path: string; text: string }[] = []
-    engine(on, writes, {}, { XDG_RUNTIME_DIR: '/run/user/1000' })
+    engine(on, writes, { XDG_RUNTIME_DIR: '/run/user/1000' })
     const clock = mock.clock(on, { now: 1_000_000 })
     await $.session.start(SESSION)
     await clock.advance(300)

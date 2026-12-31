@@ -132,6 +132,8 @@
     "gB": "cmd-set-text -s :bookmark-load -t",
     "sh": "open -t vela://history",
     "sk": "open -t vela://bindings",
+    "ss": "site",
+    "<Tab>": "overview",
     "i": "mode-enter insert",
     "<Ctrl-v>": "mode-enter passthrough",
     "<Escape>": "clear",
@@ -165,5 +167,15 @@
     "N": "prompt-accept never",
     "<Return>": "prompt-accept",
     "<Escape>": "mode-leave"
+  },
+  "search": {
+    "gh": "GitHub https://github.com/search?type=repositories&q=",
+    "nix": "Nix packages https://search.nixos.org/packages?query=",
+    "no": "NixOS options https://search.nixos.org/options?query=",
+    "hm": "Home Manager options https://home-manager-options.extranix.com/?query=",
+    "ng": "Noogle https://noogle.dev/q?term=",
+    "aw": "Arch Wiki https://wiki.archlinux.org/index.php?search=",
+    "yt": "YouTube https://www.youtube.com/results?search_query=",
+    "wiki": "Wikipedia https://en.wikipedia.org/w/index.php?search="
   }
 }

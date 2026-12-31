@@ -79,7 +79,7 @@ Scope {
         if (!d)
             return "no such device";
         if (what === "pair")
-            d.pair();
+            Bt.pair(d);
         else if (what === "cancel")
             d.cancelPair();
         else if (what === "connect")
@@ -111,7 +111,7 @@ Scope {
             return [{ key: "info", label: "bluetooth is off", info: true }];
         const all = Bluetooth.devices.values;
         const rows = all.filter(d => d.paired || d.bonded).map(d => ({ key: "dev:" + d.address, label: root.name(d), cat: "", box: "check", on: d.connected,
-            detail: d.batteryAvailable ? Math.round((d.battery ?? 0) * 100) + "%" : "", menu: "device", args: { addr: d.address }, flip: "dev:" + d.address }));
+            tint: { right: (d.battery ?? 1) <= 0.15 ? "error" : "number" }, right: d.batteryAvailable ? Math.round((d.battery ?? 0) * 100) + "%" : "", menu: "device", args: { addr: d.address }, flip: "dev:" + d.address }));
         for (const d of all.filter(d => !(d.paired || d.bonded)))
             rows.push({ key: "bt:" + d.address, label: (d.pairing ? "pairing " : "pair ") + Menu.name(root.name(d)), cat: "" });
         rows.push({ key: "btscan", label: a.discovering ? "stop scanning" : "scan for devices", cat: "" });
@@ -128,7 +128,7 @@ Scope {
         if (!d)
             return "no such device";
         if (!(d.paired || d.bonded)) {
-            d.pair();
+            Bt.pair(d);
             return "pairing";
         }
         if (d.connected)

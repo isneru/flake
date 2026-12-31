@@ -20,7 +20,7 @@ Item {
 
     Column {
         id: headCol
-        x: 12
+        x: 10
         anchors.verticalCenter: parent.verticalCenter
         spacing: 4
 
@@ -30,7 +30,7 @@ Item {
             Flow {
                 id: ctlRow
                 required property var modelData
-                width: root.width - 24
+                width: root.width - 20
                 spacing: modelData[0].type === "btn" ? 0 : 20
 
                 Repeater {
@@ -43,25 +43,25 @@ Item {
                         readonly property bool btn: modelData.type === "btn"
                         width: btn ? Math.floor(ctlRow.width / ctlRow.modelData.length) : inner.implicitWidth + 12
                         height: btn ? root.rowH + 8 : root.rowH + 4
-                        color: btn && modelData.on ? Theme.accent : "transparent"
+                        radius: Mode.roundRow
+                        color: btn && focused ? Theme.alpha(Theme.accent, 0.22) : "transparent"
 
                         Icon {
                             visible: ctl.btn
                             anchors.centerIn: parent
                             size: Mode.barFont * 1.6
                             text: ctl.modelData.glyph ?? ""
-                            color: ctl.modelData.on ? Theme.bg : ctl.focused ? Theme.accent : Theme.fg
+                            color: ctl.modelData.on ? Theme.accent : Theme.fg
                         }
 
                         Rectangle {
-                            visible: ctl.focused && ctl.modelData.type !== "seg"
-                            anchors.horizontalCenter: ctl.btn ? parent.horizontalCenter : undefined
-                            x: ctl.btn ? 0 : inner.x
+                            visible: ctl.focused && ctl.modelData.type === "check"
+                            x: inner.x
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: 2
-                            width: ctl.btn ? Math.round(Mode.barFont * 1.4) : inner.width
+                            width: inner.width
                             height: 2
-                            color: ctl.btn && ctl.modelData.on ? Theme.bg : Theme.accent
+                            color: Theme.accent
                         }
 
                         Row {
@@ -78,6 +78,7 @@ Item {
                             }
 
                             Label {
+                                anchors.verticalCenter: parent.verticalCenter
                                 width: Math.min(implicitWidth, root.width - 80)
                                 elide: Text.ElideRight
                                 text: PaletteState.styled(ctl.modelData.label ?? "", [], Theme.fgMuted, Theme.fg, "")
@@ -100,6 +101,7 @@ Item {
                                         readonly property bool picked: index === ctl.modelData.value
                                         width: optText.implicitWidth + 16
                                         height: root.rowH - 4
+                                        radius: Mode.roundRow
                                         color: picked ? Theme.accent : "transparent"
 
                                         Label {
@@ -112,7 +114,7 @@ Item {
                                         MouseArea {
                                             anchors.fill: parent
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: PaletteSources.of("power").setProfile(opt.index)
+                                            onClicked: PaletteSources.setSeg(PaletteState.level, ctl.modelData, opt.index)
                                         }
                                     }
                                 }

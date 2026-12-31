@@ -2,13 +2,12 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 import Quickshell.Services.Pipewire
 
 Singleton {
     id: root
 
-    readonly property var tops: Hyprland.toplevels.values
+    readonly property var tops: Wm.api.toplevels.values
     readonly property var streams: Pipewire.nodes.values.filter(n => n.isStream && n.audio)
     property var ppids: ({})
 

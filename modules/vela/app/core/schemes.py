@@ -81,6 +81,7 @@ class Handler(QWebEngineUrlSchemeHandler):
         self._store = store
         self._articles = {}
         self._next = 0
+        self._icons = set()
         self.engine = None
 
     def _page(self, title, body):
@@ -170,8 +171,14 @@ class Handler(QWebEngineUrlSchemeHandler):
 
     def _favicon(self, job, query):
         target = urllib.parse.parse_qs(query).get("u", [""])[0]
+        if job.initiator().scheme() == "vela":
+            self.icon(job, target)
+        else:
+            job.fail(job.Error.UrlNotFound)
+
+    def icon(self, job, target):
         provider = self.engine and self.engine.imageProvider("favicondb")
-        if job.initiator().scheme() != "vela" or not target or provider is None:
+        if not target or provider is None:
             job.fail(job.Error.UrlNotFound)
             return
         parts = urllib.parse.urlsplit(target)
@@ -181,9 +188,13 @@ class Handler(QWebEngineUrlSchemeHandler):
         def attempt():
             response = provider.requestImageResponse(tries.pop(0), QSize(32, 32))
             sip.transferto(response, None)
-            response.finished.connect(lambda: done(response))
+            entry = (response, lambda: done(entry))
+            self._icons.add(entry)
+            response.finished.connect(entry[1])
 
-        def done(response):
+        def done(entry):
+            self._icons.discard(entry)
+            response = entry[0]
             texture = response.textureFactory()
             image = texture.image() if texture else QImage()
             response.deleteLater()

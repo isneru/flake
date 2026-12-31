@@ -27,6 +27,7 @@ Scope {
             out.push(...(st.error ?? []).filter(l => l.trim()).map((l, i) => info(i, "error", { label: l.trim() })));
         out.push(...(st.changes ?? []).map((c, i) => info(i, "changes", {
             label: c.name,
+            tint: { right: c.kind === "added" ? "success" : c.kind === "removed" ? "error" : "number" },
             right: (c.kind === "added" ? `new ${c.to}` : c.kind === "removed" ? `removed ${c.from}` : `${c.from} → ${c.to}`).trim() + (c.size ? `, ${c.size}` : "")
         })));
         out.push(...(st.steps ?? []).map((s, i) => info(i, "activation", { label: s.label, detail: s.detail, muted: !s.bad && !s.detail })));

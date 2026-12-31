@@ -9,6 +9,29 @@ QtObject {
     property var lastWindow: null
     property var closedTabs: []
     property var trustedHosts: ({})
+    readonly property var startTheme: ({
+            bg: Theme.bg.toString(),
+            bgDim: Theme.bgDim.toString(),
+            bgAlt: Theme.bgAlt.toString(),
+            edge: Theme.edge.toString(),
+            fg: Theme.fg.toString(),
+            fgDim: Theme.fgDim.toString(),
+            fgMuted: Theme.fgMuted.toString(),
+            accent: Theme.accent.toString(),
+            error: Theme.readable(Theme.error).toString(),
+            warning: Theme.readable(Theme.warning).toString(),
+            success: Theme.readable(Theme.success).toString(),
+            number: Theme.number.toString(),
+            named: Theme.named.toString(),
+            kind: Theme.kind.toString(),
+            time: Theme.time.toString(),
+            sans: JSON.stringify(Theme.sans),
+            mono: JSON.stringify(Theme.mono),
+            size: Theme.size + "px",
+            small: Theme.sizeSmall + "px",
+            tiny: Theme.sizeTiny + "px",
+            "color-scheme": Theme.dark ? "dark" : "light"
+        })
     property bool quitting: false
     property bool ready: false
     property var downloadObjects: ({})
@@ -179,7 +202,8 @@ QtObject {
         const active = windows.filter(w => !w.isPrivate).indexOf(lastWindow);
         Store.saveSession(JSON.stringify({
             windows: list,
-            active: Math.max(active, 0)
+            active: Math.max(active, 0),
+            closed: closedTabs
         }));
     }
 
@@ -187,6 +211,7 @@ QtObject {
         const s = Store.loadSession();
         if (!s || !s.windows || !s.windows.length)
             return false;
+        closedTabs = s.closed || [];
         for (const state of s.windows)
             if (state.tabs && state.tabs.length)
                 newWindow({
@@ -202,6 +227,7 @@ QtObject {
 
     function pushClosed(entry) {
         closedTabs = closedTabs.concat([entry]).slice(-50);
+        sessionChanged();
     }
 
     function undo(win) {
@@ -209,13 +235,16 @@ QtObject {
             win.message("warning", "Nothing to undo");
             return;
         }
-        const e = closedTabs[closedTabs.length - 1];
-        closedTabs = closedTabs.slice(0, -1);
+        reopen(win, closedTabs.length - 1);
+    }
+
+    function reopen(win, at) {
+        const e = closedTabs[at];
+        closedTabs = closedTabs.filter((_, i) => i !== at);
         win.openTab(e.url, {
             index: e.index,
             pinned: e.pinned,
             group: e.group,
-            zoom: e.zoom,
             title: e.title
         });
     }
@@ -229,6 +258,7 @@ QtObject {
                     uid: t.uid,
                     title: t.title,
                     url: t.url,
+                    private: w.isPrivate,
                     window: wi,
                     label: (wi + 1) + "/" + (i + 1)
                 });
@@ -257,10 +287,14 @@ QtObject {
             from.message("error", "No tab matches " + text);
             return;
         }
-        found[0].select(found[1]);
-        if (found[0] !== from) {
-            found[0].raise();
-            found[0].requestActivate();
+        showTab(from, found[0], found[1]);
+    }
+
+    function showTab(from, w, uid) {
+        w.select(uid);
+        if (w !== from) {
+            w.raise();
+            w.requestActivate();
         }
     }
 
@@ -710,7 +744,14 @@ QtObject {
         }
     }
 
+    onStartThemeChanged: Start.setTheme(startTheme)
+    onClosedTabsChanged: Start.setClosed(closedTabs.map(t => ({
+                    title: t.title || "",
+                    url: t.url
+                })))
+
     Component.onCompleted: {
+        Start.setTheme(startTheme);
         syncScripts();
         const args = Core.startArgs.filter(a => a !== ":open -w");
         restoreSession();

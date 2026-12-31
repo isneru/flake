@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.UPower
@@ -10,19 +9,20 @@ Scope {
     id: root
     required property var modelData
 
-    readonly property var mon: Hyprland.monitorFor(root.modelData)
+    readonly property var mon: Wm.api.monitorFor(root.modelData)
     readonly property int activeWs: mon?.activeWorkspace?.id ?? 0
 
-    readonly property var spaces: Hyprland.workspaces.values
+    readonly property var spaces: Wm.api.workspaces.values
         .filter(w => w.id > 0 && w.monitor === root.mon)
         .sort((a, b) => a.id - b.id)
 
-    readonly property var focused: Hyprland.activeToplevel
+    readonly property var focused: Wm.api.activeToplevel
     readonly property string title: root.activeHere ? Menu.short(focused?.wayland?.appId ?? "") : ""
     readonly property bool qute: root.activeHere && Qute.running && focused?.wayland?.appId === Qute.appId
     readonly property bool nvim: root.activeHere && Nvim.running
     readonly property bool nvimStatus: root.nvim && Nvim.row === null
     readonly property bool emacs: root.activeHere && Emacs.running
+    readonly property bool emacsStatus: root.emacs && Emacs.message === ""
     readonly property bool yazi: root.activeHere && Yazi.running && !root.nvim
     readonly property string monName: root.mon?.name ?? ""
     property string special: root.mon?.lastIpcObject?.specialWorkspace?.name ?? ""
@@ -40,7 +40,7 @@ Scope {
             return [];
         const left = m.x, right = m.x + m.width / (m.scale || 1);
         const byX = {};
-        for (const t of Hyprland.toplevels.values) {
+        for (const t of Wm.api.toplevels.values) {
             const o = t.lastIpcObject;
             if (!o?.at || o.floating || o.workspace?.id !== root.activeWs)
                 continue;
@@ -67,7 +67,7 @@ Scope {
         if (ids.length < 2)
             return [];
         const by = {};
-        for (const t of Hyprland.toplevels.values)
+        for (const t of Wm.api.toplevels.values)
             if (t.lastIpcObject?.address)
                 by[t.lastIpcObject.address] = t.lastIpcObject;
         const wins = ids.map(a => by[a]).filter(o => o);
@@ -84,7 +84,7 @@ Scope {
     Timer {
         id: relayout
         interval: 60
-        onTriggered: Hyprland.refreshToplevels()
+        onTriggered: Wm.api.refreshToplevels()
     }
 
     readonly property var battery: BareState.battery
@@ -103,7 +103,6 @@ Scope {
         return Theme.fg;
     }
 
-    property string uptimeText: ""
     property string popKind: ""
     readonly property bool popOpen: pop.open
 
@@ -126,8 +125,6 @@ Scope {
     }
 
     function refreshPop() {
-        if (root.popKind === "clock")
-            return;
         pop.image = "";
         pop.lines = root.linesFor(root.popKind);
     }
@@ -151,7 +148,7 @@ Scope {
 
     Timer {
         interval: 1000
-        running: root.popOpen && root.popKind !== "clock"
+        running: root.popOpen
         repeat: true
         onTriggered: root.refreshPop()
     }
@@ -170,35 +167,13 @@ Scope {
         function onPopRequested(kind): void {
             if (kind === "")
                 pop.close();
-            else if ((Hyprland.focusedMonitor?.name ?? "") === root.monName)
+            else if ((Wm.api.focusedMonitor?.name ?? "") === root.monName)
                 root.openPop(kind, bar.width / 2, false);
         }
     }
 
-    function agenda(): void {
-        const d = new Date();
-        pop.anchor = clock.mapToItem(null, clock.width / 2, 0).x;
-        pop.lines = [
-            Qt.formatDateTime(d, "dddd d MMMM yyyy"),
-            Qt.formatDateTime(d, "HH:mm:ss"),
-            root.uptimeText
-        ].filter(l => l !== "");
-    }
-
-    Process {
-        id: uptime
-        command: ["uptime", "-p"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                root.uptimeText = text.trim();
-                if (root.popKind === "clock")
-                    root.agenda();
-            }
-        }
-    }
-
     Connections {
-        target: Hyprland
+        target: Wm.api
         function onRawEvent(event): void {
             if (["activewindowv2", "openwindow", "closewindow", "movewindowv2", "changefloatingmode", "workspacev2", "fullscreen", "togglegroup", "moveintogroup", "moveoutofgroup", "windowtitlev2", "renameworkspace"].includes(event.name))
                 relayout.restart();
@@ -233,8 +208,14 @@ Scope {
         id: bar
 
         screen: root.modelData
-        color: Mode.alpha(Theme.bgDim, 0.80)
+        property real shown: Lock.veiled ? 0 : 1
+        color: Theme.alpha(Mode.alpha(Theme.bgDim, 0.80), Mode.alpha(Theme.bgDim, 0.80).a * bar.shown)
+        contentItem.opacity: bar.shown
         implicitHeight: Mode.barHeight
+
+        Behavior on shown {
+            NumberAnimation { duration: 400; easing.type: Easing.OutCubic }
+        }
 
         anchors.bottom: true
         anchors.left: true
@@ -291,6 +272,7 @@ Scope {
 
             Item {
                 id: picker
+                visible: !Wm.canvas
                 readonly property int cap: 3
                 readonly property int mid: Math.floor(cap / 2)
                 readonly property real cellW: Math.round(barCell.advanceWidth * 3) + 16
@@ -335,7 +317,7 @@ Scope {
                         visible: opacity > 0
                         text: ` ${modelData.id} `
                         fg: here ? Theme.accent : (modelData.toplevels.values.length ? Theme.fg : Theme.fgMuted)
-                        onClicked: Hyprland.dispatch(`hl.dsp.focus{ workspace = ${modelData.id} }`)
+                        onClicked: Wm.api.dispatch(`hl.dsp.focus{ workspace = ${modelData.id} }`)
                     }
                 }
             }
@@ -348,7 +330,7 @@ Scope {
                     animated: false
                     text: modelData.label
                     fg: modelData.here ? Theme.accent : Theme.fgDim
-                    onClicked: Hyprland.dispatch(`hl.dsp.focus{ window = "address:${modelData.addr}" }`)
+                    onClicked: Wm.focusWindow(modelData.addr)
                 }
             }
 
@@ -579,7 +561,7 @@ Scope {
 
             Seg {
                 animated: false
-                shown: root.emacs && Emacs.mode !== ""
+                shown: root.emacsStatus && Emacs.mode !== ""
                 richText: true
                 text: `<b>${Emacs.mode}</b>`
                 fg: Emacs.modeColor
@@ -589,14 +571,14 @@ Scope {
 
             Seg {
                 animated: false
-                shown: root.emacs && (Emacs.state.file ?? "") !== ""
+                shown: root.emacsStatus && (Emacs.state.file ?? "") !== ""
                 text: Qute.elide(Emacs.state.file ?? "", 64)
                 interactive: false
             }
 
             Seg {
                 animated: false
-                shown: root.emacs && (Emacs.state.branch ?? "") !== ""
+                shown: root.emacsStatus && (Emacs.state.branch ?? "") !== ""
                 text: Emacs.state.branch ?? ""
                 fg: Theme.accent
                 interactive: false
@@ -604,7 +586,7 @@ Scope {
 
             Seg {
                 animated: false
-                shown: root.emacs && (Emacs.state.diagnostics ?? "") !== ""
+                shown: root.emacsStatus && (Emacs.state.diagnostics ?? "") !== ""
                 text: Emacs.state.diagnostics ?? ""
                 fg: Theme.accent
                 buttons: Qt.LeftButton | Qt.RightButton
@@ -613,7 +595,7 @@ Scope {
 
             Seg {
                 animated: false
-                shown: root.emacs && (Emacs.state.search ?? "") !== ""
+                shown: root.emacsStatus && (Emacs.state.search ?? "") !== ""
                 text: Emacs.state.search ?? ""
                 fg: Theme.fgDim
                 interactive: false
@@ -621,7 +603,7 @@ Scope {
 
             Seg {
                 animated: false
-                shown: root.emacs
+                shown: root.emacsStatus
                 minChars: 11 + String(Emacs.state.lines ?? 0).length
                 text: Emacs.state.position ?? ""
                 fg: Theme.fgDim
@@ -633,11 +615,28 @@ Scope {
                 Seg {
                     animated: false
                     required property string modelData
-                    shown: root.emacs && (Emacs.state[modelData] ?? "") !== ""
+                    shown: root.emacsStatus && (Emacs.state[modelData] ?? "") !== ""
                     text: Emacs.state[modelData] ?? ""
                     fg: Theme.fgDim
                     interactive: false
                 }
+            }
+
+            Seg {
+                id: emacsHint
+                animated: false
+                shown: root.emacsStatus && Emacs.hint !== ""
+                text: Qute.elide(Emacs.hint, Math.max(8, Math.floor((bar.width - status.width - 16 - emacsHint.x - emacsHint.pad * 2) / barCell.advanceWidth)))
+                fg: Theme.fgDim
+                interactive: false
+            }
+
+            Seg {
+                id: emacsRow
+                animated: false
+                shown: root.emacs && Emacs.message !== ""
+                text: Qute.elide(Emacs.message, Math.max(8, Math.floor((bar.width - status.width - 16 - emacsRow.x - emacsRow.pad * 2) / barCell.advanceWidth)))
+                interactive: false
             }
         }
 
@@ -745,10 +744,17 @@ Scope {
             }
 
             Seg {
+                shown: Calls.busy
+                text: Calls.ringing ? "incoming call" : Calls.active ? `call ${Calls.elapsed}${Calls.muted ? " muted" : ""}` : "calling"
+                fg: Calls.muted ? Theme.warning : Theme.accent
+                onClicked: Calls.hidden = !Calls.hidden
+            }
+
+            Seg {
                 shown: Discord.call
                 text: "vc"
                 fg: Discord.speaking ? Theme.accent : Theme.fgMuted
-                onClicked: Hyprland.dispatch(`hl.dsp.workspace.toggle_special("pad")`)
+                onClicked: Wm.togglePad()
             }
 
             Seg {
@@ -845,8 +851,8 @@ Scope {
             }
 
             Seg {
-                shown: !(root.pct >= 99 && root.battery?.state !== UPowerDeviceState.Discharging)
-                text: root.pct < 0 ? "no battery" : `battery ${root.charging ? "+" : ""}${root.pct}%`
+                shown: root.pct >= 0 && !(root.pct >= 99 && root.battery?.state !== UPowerDeviceState.Discharging)
+                text: `battery ${root.charging ? "+" : ""}${root.pct}%`
                 fg: root.batteryFg
                 onClicked: root.pick("power")
             }
@@ -859,27 +865,12 @@ Scope {
 
             Seg {
                 id: clock
-                keepsPop: true
+                interactive: false
                 property string now: ""
                 text: now
-                fg: root.popOpen && root.popKind === "clock" ? Theme.accent : Theme.fg
-
-                onHoveredChanged: {
-                    if (!hovered) {
-                        if (root.popKind === "clock")
-                            pop.close();
-                        return;
-                    }
-                    root.popKind = "clock";
-                    pop.image = "";
-                    uptime.running = false;
-                    uptime.running = true;
-                }
 
                 function tick() {
                     clock.now = Qt.formatDateTime(new Date(), "dd/MM HH:mm");
-                    if (root.popOpen && root.popKind === "clock")
-                        root.agenda();
                 }
                 Component.onCompleted: tick()
                 Timer {

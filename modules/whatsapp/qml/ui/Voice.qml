@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtMultimedia
+import Quickshell
 import "root:/singletons"
 import "root:/store"
 import "root:/components"
@@ -15,9 +16,11 @@ RowLayout {
 
     readonly property bool mine: Chats.playing === root.key
     readonly property bool loading: !root.file && !!Chats.loading[root.key]
-    readonly property bool running: root.mine && player.playbackState === MediaPlayer.PlayingState
-    readonly property real length: player.duration > 0 ? player.duration / 1000 : root.secs
-    readonly property real progress: root.mine && root.length > 0 ? player.position / 1000 / root.length : 0
+    readonly property var player: deck.item
+    property real rate: 1
+    readonly property bool running: root.player?.playbackState === MediaPlayer.PlayingState
+    readonly property real length: root.player?.duration > 0 ? root.player.duration / 1000 : root.secs
+    readonly property real progress: root.player && root.length > 0 ? root.player.position / 1000 / root.length : 0
     readonly property var samples: {
         const v = root.wave ? root.wave.split(",").map(Number) : [];
         return v.length ? v : Array(32).fill(30);
@@ -31,25 +34,32 @@ RowLayout {
             if (!root.file)
                 Chats.load(root.key);
             else
-                Qt.callLater(player.play);
+                Qt.callLater(root.play);
         } else if (root.running) {
-            player.pause();
+            root.player.pause();
         } else {
-            player.play();
+            root.player.play();
         }
     }
 
-    onMineChanged: if (!root.mine)
-        player.stop()
-    onFileChanged: if (root.mine && root.file)
-        Qt.callLater(player.play)
+    function play(): void {
+        root.player?.play();
+    }
 
-    MediaPlayer {
-        id: player
-        source: root.mine && root.file ? `file://${root.file}` : ""
-        audioOutput: AudioOutput {}
-        onMediaStatusChanged: if (mediaStatus === MediaPlayer.EndOfMedia && root.mine)
-            Chats.playing = ""
+    onFileChanged: if (root.mine && root.file)
+        Qt.callLater(root.play)
+
+    LazyLoader {
+        id: deck
+        active: root.mine
+
+        MediaPlayer {
+            source: root.file ? `file://${root.file}` : ""
+            playbackRate: root.rate
+            audioOutput: AudioOutput {}
+            onMediaStatusChanged: if (mediaStatus === MediaPlayer.EndOfMedia)
+                Chats.playing = ""
+        }
     }
 
     Rectangle {
@@ -115,8 +125,8 @@ RowLayout {
         TapHandler {
             gesturePolicy: TapHandler.ReleaseWithinBounds
             onTapped: point => {
-                if (root.mine && player.duration > 0)
-                    player.position = point.position.x / parent.width * player.duration;
+                if (root.player?.duration > 0)
+                    root.player.position = point.position.x / parent.width * root.player.duration;
                 else
                     root.toggle();
             }
@@ -127,15 +137,15 @@ RowLayout {
         spacing: 1
 
         Text {
-            text: root.mine ? Style.duration(player.position / 1000) : Style.duration(root.length)
+            text: root.mine ? Style.duration((root.player?.position ?? 0) / 1000) : Style.duration(root.length)
             font.family: Style.monoFamily
             font.pixelSize: Style.tiny
-            color: Style.muted
+            color: Theme.time
         }
 
         Text {
             visible: root.mine
-            text: `${player.playbackRate}×`
+            text: `${root.rate}×`
             font.family: Style.monoFamily
             font.pixelSize: Style.tiny
             color: rateHover.hovered ? Theme.accent : Style.muted
@@ -146,7 +156,7 @@ RowLayout {
             }
 
             TapHandler {
-                onTapped: player.playbackRate = player.playbackRate >= 2 ? 1 : player.playbackRate + 0.5
+                onTapped: root.rate = root.rate >= 2 ? 1 : root.rate + 0.5
             }
         }
     }

@@ -1,0 +1,10 @@
+<h2>Recently closed</h2>
+<div class="list"></div>
+
+<script>
+  await vela.live(async () => {
+    const tabs = (await vela.data("closed")).slice(0, root.getAttribute("count") || 6);
+    root.hidden = tabs.length === 0;
+    root.querySelector(".list").innerHTML = html`${tabs.map(t => html`<a class="entry" href="/do/reopen/${t.at}" data-remove="closed:${t.at}">${vela.icon(t.url)}<span>${t.title || t.url}</span></a>`)}`;
+  });
+</script>
