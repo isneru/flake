@@ -49,7 +49,14 @@ personal = [
   "wireguard",
 ]
 
-hardware = ["gaming", "secureboot"]
+hardware = ["nvidia", "secureboot"]
+
+[[module]]
+name = "gaming"
+group = "Games"
+label = "Gaming"
+desc = "Steam, Proton, Prism Launcher and game mode"
+default = false
 
 [[module]]
 name = "vela"

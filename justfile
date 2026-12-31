@@ -57,5 +57,14 @@ repair:
   nix-store --verify --check-contents --repair
 
 [group('utils')]
+release-installer tag:
+  nix build "git+file://{{ flake }}?rev=$(git -C {{ flake }} rev-parse HEAD)#installer" --out-link /tmp/flake-installer
+  gh release create {{ tag }} /tmp/flake-installer/iso/flake-installer.iso \
+    --target "$(git -C {{ flake }} rev-parse HEAD)" \
+    --prerelease \
+    --title "Installer {{ tag }}" \
+    --notes "USB installer. How to use it: https://github.com/isneru/flake#the-installer"
+
+[group('utils')]
 fmt:
   nix fmt

@@ -8,8 +8,10 @@ hwmon() {
   return 1
 }
 
-fan=$(hwmon hp)/pwm1_enable
-temp=$(hwmon coretemp)/temp1_input
+fan=$(hwmon hp) || exit 0
+temp=$(hwmon coretemp) || exit 0
+fan=$fan/pwm1_enable
+temp=$temp/temp1_input
 
 on=85000
 off=75000

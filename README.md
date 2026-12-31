@@ -60,7 +60,7 @@ modules/                                       # one directory per aspect: <name
                                                # lock screen's PAM service and hypridle
   bare/                                        # neru look (flat / solid), neru note,
                                                # the palette's wallpaper thumbnails
-  gaming/                                      # RTX 3050 Ti under PRIME offload, Steam
+  gaming/                                      # Steam, gamescope, game mode, any graphics card
                                                # and gamescope, the gamerun wrapper
   calendar/                                    # Google Calendar sync (neru cal + timer)
                                                # feeding the agenda, and course deadlines
@@ -208,29 +208,45 @@ and does the rest.
 | ![Choosing a theme, shown as you move](assets/installer/theme.png) | ![Checking the answers](assets/installer/summary.png) |
 | ![Installing](assets/installer/progress.png) | ![The installed system](assets/installer/desktop.png) |
 
-```sh
-nix build github:isneru/flake#installer
-sudo dd if=result/iso/flake-installer.iso of=/dev/<usb drive> bs=4M status=progress oflag=sync
-```
+From Windows, macOS or any Linux, without Nix:
+
+1. Download `flake-installer.iso` from the newest
+   [release](https://github.com/isneru/flake/releases). It is a pre-release until someone
+   has installed it on a real PC.
+2. Write it to a USB drive of 4 GB or more with [balenaEtcher](https://etcher.balena.io).
+   This erases the drive.
+3. On the computer you are installing on, turn Secure Boot off in the firmware settings
+   (the drive is not signed by Microsoft) and start from the USB drive. If that computer has
+   Windows with BitLocker, save its recovery key first, because Windows can ask for it after
+   this change.
+
+It runs on PCs with an Intel or AMD processor, not on Macs with an Apple chip.
+
+With Nix, build the image yourself: `nix build github:isneru/flake#installer`, then write
+`result/iso/flake-installer.iso` to the drive.
 
 - **On the disk** it takes free space, one partition or the whole disk, with or without
   encryption. It never shrinks a partition, so to keep Windows, make 31 GB or more of
   free space in Windows first. Windows and most Linux systems on the same disk show up in the
   boot menu (tried with Debian 13).
-- **Beside Windows, back up first.** It was tested next to a copy of Windows' disk layout,
-  whose files stayed byte for byte the same, not next to a real Windows. If Windows uses
-  BitLocker, have its recovery key at hand.
+- **Beside Windows, back up first.** It was tested in a virtual machine with a real Windows 11
+  and BitLocker: the Windows partitions stayed byte for byte the same, and both systems start.
+  Not on a real PC yet.
+- **BitLocker asks for its recovery key** the first time Windows starts after the install, and
+  then unlocks by itself again. It asks once more each time you change how you start it, so
+  always start Windows from the same menu, either this system's or the firmware's.
 - **Before touching the disk** it builds the configuration in memory and evaluates it, so
   a mistake there costs nothing.
 - **Secure Boot** is offered when the firmware is in setup mode (its Secure Boot keys
   cleared). With it, the new system gets a boot partition of its own, and Windows starts
-  from the firmware's boot menu.
+  from the firmware's boot menu. If the firmware still says Secure Boot is off after the
+  install, turn it on there.
 - **What it leaves out** is everything that belongs to one person here (`personal` in
   `modules/installer/catalogue.toml`), and every module you do not pick.
 - **The result is yours**: `~/flake` on the new computer is a new git repository with
   your names in it and no link to this one.
-- **It needs** UEFI, 4 GB of memory, 31 GB of disk and the internet. Games are offered only on laptops
-  with both an NVIDIA card and an Intel or AMD one.
+- **It needs** UEFI, 4 GB of memory, 31 GB of disk and the internet. The NVIDIA
+  driver is added by itself for a GTX 16 or newer, and was not tested on a real card.
 
 ## Installing on a new machine
 
@@ -251,7 +267,8 @@ sense here.
    git rm -r modules/{assistant,calendar,deadlines,isep-site,phone,moodle,sc,sessions,vela-phone,mic,wireguard} modules/packages/personal.nix scripts/{assistant,calendar,deadlines,isep-site,phone,moodle,sc,sessions,vela-phone,mic,packages} hosts/victus/hp-wmi.nix
    ```
    and, unless you set them up, `modules/secureboot` (needs `sbctl create-keys` and the
-   keys enrolled in firmware) and `modules/gaming` (needs NVIDIA hybrid graphics).
+   keys enrolled in firmware) and `modules/nvidia` (the driver, for laptops with
+   an NVIDIA card beside an Intel or AMD one). `modules/gaming` works without it.
    Without `calendar`, `isep-site` and `sc` nothing reads `secrets/`, so no sops key is needed.
    `modules/whatsapp` (a WhatsApp client you link to your own account) and
    `modules/claude` (Claude Code skills) are optional - delete them if you do not use them.

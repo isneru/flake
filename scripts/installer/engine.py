@@ -117,12 +117,15 @@ def bus_id(slot):
 
 
 def graphics(listing=None):
-    """Bus IDs of the graphics cards by maker, from `lspci -Dn`."""
+    """Bus IDs of the graphics cards by maker, from `lspci -Dn`, without NVIDIA cards older than Turing."""
     makers = {"10de": "nvidia", "8086": "intel", "1002": "amdgpu"}
     found = {}
     for line in (listing or run("lspci", "-Dn")).splitlines():
         slot, kind, ident = line.split()[:3]
-        maker = makers.get(ident.split(":")[0])
+        vendor, device = ident.split(":")
+        maker = makers.get(vendor)
+        if maker == "nvidia" and int(device, 16) < 0x1E00:
+            continue
         if kind.startswith("03") and maker:
             found.setdefault(maker, bus_id(slot))
     return found
@@ -371,14 +374,14 @@ def host_config(answers, cards, shared):
             '  boot.loader.systemd-boot.xbootldrMountPoint = "/boot";',
             "",
         ]
-    if "gaming" in answers["modules"]:
+    if hybrid(cards):
         lines.append("  hardware.nvidia.prime = {")
         lines += [
             f"    {maker}BusId = {quote(ident)};"
             for maker, ident in sorted(cards.items())
         ]
         lines += ["  };", ""]
-    elif "nvidia" in cards and not hybrid(cards):
+    elif "nvidia" in cards:
         lines += [
             '  services.xserver.videoDrivers = [ "nvidia" ];',
             "  hardware.nvidia.open = true;",
@@ -438,6 +441,7 @@ def personalise(tree, listing, answers, cards):
     """Turns a copy of the flake into the one that belongs to the new user."""
     optional = [m["name"] for m in listing["module"]] + listing["hardware"]
     kept = [*answers["modules"], *(["secureboot"] if answers["secure_boot"] else [])]
+    kept += ["nvidia"] if hybrid(cards) else []
     for name in [
         *listing["personal"],
         *(m for m in optional if m not in kept),
@@ -594,4 +598,7 @@ def steps(source, listing, answers, step):
     finish(answers)
     if answers["secure_boot"]:
         add_to_firmware(answers["disk"], boot)
+        old = Path("/sys/firmware/efi/efivars")
+        for path in [*old.glob("PK-*"), *old.glob("KEK-*"), *old.glob("db-*")]:
+            run("chattr", "-i", path)
         run("sbctl", "enroll-keys", "--microsoft")

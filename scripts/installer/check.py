@@ -54,5 +54,9 @@ cards = "0000:00:02.0 0300: 8086:46a6\n0000:01:00.0 0302: 10de:25a0\n0000:00:1f.
 if engine.graphics(cards) != {"intel": "PCI:0:2:0", "nvidia": "PCI:1:0:0"}:
     problems.append(f"wrong graphics cards: {engine.graphics(cards)}")
 
+old = "0000:00:02.0 0300: 8086:3e9b\n0000:01:00.0 0300: 10de:1c8d\n"
+if engine.graphics(old) != {"intel": "PCI:0:2:0"}:
+    problems.append(f"an NVIDIA card too old for the driver: {engine.graphics(old)}")
+
 if problems:
     sys.exit("\n".join(problems))

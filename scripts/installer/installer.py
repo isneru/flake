@@ -43,6 +43,9 @@ def load_theme(name):
     )["colors"]
 
 
+BITLOCKER = "Have your BitLocker recovery key ready, Windows can ask for it once."
+
+
 class Screen:
     """Draws one question at a time, centred, in the colours of the chosen theme."""
 
@@ -487,12 +490,7 @@ class Wizard:
         ]
         notes = []
         if self.answers["windows"]:
-            notes = [
-                (
-                    "Have your BitLocker recovery key ready, Windows can ask for it once.",
-                    WARNING,
-                )
-            ]
+            notes = [(BITLOCKER, WARNING)]
         start = int(self.answers["secure_boot"])
         picked = self.screen.choose("Secure Boot", rows, notes, start=start)
         if picked is None:
@@ -508,8 +506,6 @@ class Wizard:
                 group = module["group"]
                 rows.append((None, group, ""))
             rows.append((module["name"], module["label"], module["desc"]))
-        if engine.hybrid(self.cards):
-            rows.append(("gaming", "Gaming", "Steam, and games on the NVIDIA card"))
         chosen = self.screen.pick("What to install", rows, self.answers["modules"])
         if chosen is None:
             return False
@@ -528,9 +524,7 @@ class Wizard:
 
     def summary(self):
         answers = self.answers
-        labels = {m["name"]: m["label"] for m in self.listing["module"]} | {
-            "gaming": "Gaming"
-        }
+        labels = {m["name"]: m["label"] for m in self.listing["module"]}
         place = {
             "erase": "Everything on it is erased",
             "gap": "Only the free space is used",
@@ -552,7 +546,8 @@ class Wizard:
         ]
         keys = [("i", "install"), ("esc", "back")]
         while True:
-            top = self.screen.begin("Ready to install", keys=keys)
+            notes = [(BITLOCKER, WARNING)] if answers["windows"] else []
+            top = self.screen.begin("Ready to install", notes, keys)
             for row, (name, value) in enumerate(facts):
                 self.screen.text(top + row, 0, name, MUTED)
                 self.screen.text(
@@ -628,6 +623,10 @@ def interactive(window):
         error = progress(screen, wizard.listing, answers)
         if not error:
             lines = [("Remove the USB drive when the screen goes dark.", BASE)]
+            if answers["secure_boot"]:
+                lines += [
+                    ("Then turn Secure Boot on in the firmware settings.", BASE),
+                ]
             screen.tell("Your system is ready", lines, [("enter", "restart")])
             return "reboot"
         lines = [
