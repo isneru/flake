@@ -1,0 +1,7 @@
+{
+  "name": "flake-site",
+  "compatibility_date": "2026-09-01",
+  "workers_dev": false,
+  "routes": [{ "pattern": "flake.neru.sh", "custom_domain": true }],
+  "assets": { "directory": "./public", "not_found_handling": "single-page-application" }
+}

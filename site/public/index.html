@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flake: a Linux desktop with no workspaces</title>
+<meta name="description" content="Install the desktop from the videos on your own PC, step by step.">
+<meta property="og:title" content="A Linux desktop with no workspaces">
+<meta property="og:description" content="Install it on your own PC, step by step.">
+<meta property="og:image" content="https://flake.neru.sh/canvas.jpg">
+<meta name="theme-color" content="#282828">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="outfit-semibold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>One infinite canvas instead of workspaces</h1>
+  <p>This is the Linux desktop from the videos. You can install it from a USB drive, without knowing Linux first.</p>
+  <a class="button" href="#install">Install it</a>
+  <a href="https://github.com/isneru/flake">See the code on GitHub</a>
+</header>
+<figure class="hero"><img src="canvas.jpg" width="1080" height="1350" alt="Fourteen windows on one canvas, seen from above"></figure>
+
+<main id="install">
+  <h2>Install it in six steps</h2>
+  <p class="note"><strong>Back up your files first.</strong> The installer passed its tests in virtual machines, also beside Windows 11, but nobody has tried it on a real PC yet.</p>
+  <ol>
+    <li>
+      <h3>Check what you need</h3>
+      <ul>
+        <li>A PC with an Intel or AMD processor, 4 GB of memory and 31 GB of free disk space. Macs with an Apple chip do not work.</li>
+        <li>A USB drive of 4 GB or more. Everything on it gets erased.</li>
+        <li>An internet connection.</li>
+      </ul>
+      <p>To keep Windows, first make 31 GB of free space with its Disk Management app.</p>
+    </li>
+    <li>
+      <h3>Download the installer</h3>
+      <p>It is one file of 1.8 GB.</p>
+      <a class="button" href="https://github.com/isneru/flake/releases/download/v1/flake-installer.iso">Download flake-installer.iso</a>
+    </li>
+    <li>
+      <h3>Write it to the USB drive</h3>
+      <p>Open <a href="https://etcher.balena.io">balenaEtcher</a>, choose the file, choose the drive and press Flash. It runs on Windows, macOS and Linux.</p>
+    </li>
+    <li>
+      <h3>Start the PC from the drive</h3>
+      <p>Restart and press the key for the firmware settings, usually F2 or Delete. Turn Secure Boot off, then pick the USB drive in the boot menu, usually F12, F9 or Esc.</p>
+      <p>If Windows uses BitLocker, save its recovery key before this step. Windows can ask for it once.</p>
+    </li>
+    <li>
+      <h3>Answer the questions</h3>
+      <p>Your name, where on the disk, which apps and which theme. Nothing on the disk changes until you confirm the last page.</p>
+      <div>
+        <img src="modules.webp" width="1272" height="792" loading="lazy" alt="The installer page for choosing apps">
+        <img src="theme.webp" width="1272" height="792" loading="lazy" alt="The installer page for choosing a theme">
+      </div>
+    </li>
+    <li>
+      <h3>Restart and look around</h3>
+      <p>Take the drive out. On the new desktop, three shortcuts are enough to start:</p>
+      <dl>
+        <div><dt><kbd>Super</kbd> <kbd>Space</kbd></dt><dd>Apps and every menu</dd></div>
+        <div><dt><kbd>Super</kbd> <kbd>Enter</kbd></dt><dd>Terminal</dd></div>
+        <div><dt><kbd>Super</kbd> <kbd>?</kbd></dt><dd>All the other shortcuts</dd></div>
+      </dl>
+    </li>
+  </ol>
+</main>
+
+<footer>
+  <h2>The rest is on GitHub</h2>
+  <p>How it works, how to change it, and where to report a problem. A few apps in the videos belong to the author's own accounts and phone, so the installer leaves them out. Their code is there too.</p>
+  <a class="button" href="https://github.com/isneru/flake">Open isneru/flake</a>
+</footer>
+</body>
+</html>

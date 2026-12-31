@@ -66,5 +66,9 @@ release-installer tag:
     --notes "USB installer. How to use it: https://github.com/isneru/flake#the-installer"
 
 [group('utils')]
+site:
+  nix shell nixpkgs#wrangler -c wrangler deploy --config {{ flake }}/site/wrangler.json
+
+[group('utils')]
 fmt:
   nix fmt
