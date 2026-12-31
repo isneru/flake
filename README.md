@@ -1,15 +1,22 @@
 # flake
 
-NixOS + Home Manager configuration for `victus`, structured as a **dendritic
-flake-parts tree**: every `.nix` file under `modules/` is a self-contained,
-self-registering module, auto-discovered by `import-tree` - there's no manual
-`imports = [ ... ]` list anywhere in `modules/`. A feature that spans both
-layers (e.g. Hyprland: compositor enable at the NixOS level, config +
-theme registration at the Home Manager level) declares both in one file
-instead of being split across a system/user directory boundary.
+A complete Linux desktop that you can install from a USB stick. All your windows
+sit on one endless canvas that you zoom in and out of, one command recolours
+everything, and one search box opens the rest.
 
-[driftwm](https://github.com/malbiruk/driftwm), an infinite canvas with zoom
-instead of workspaces, as the default session, with Hyprland under UWSM as the
+**[Install it step by step at flake.neru.sh](https://flake.neru.sh)**
+
+<a href="https://flake.neru.sh"><img src="site/public/canvas.jpg" width="480" alt="The whole canvas zoomed out: calendar, chat, browser, mail, terminals and a whiteboard side by side"></a>
+
+It runs on NixOS, a Linux system described entirely by the files in this
+repository. The installer asks who you are, which apps you want and which theme
+you like, then writes a copy of these files that belongs to you. So far it has
+only been tested in virtual machines, so back up anything you care about first.
+
+## The desktop
+
+The default session is [driftwm](https://github.com/malbiruk/driftwm), an
+infinite canvas with zoom instead of workspaces, with Hyprland under UWSM as the
 fallback on the login screen. Both run the same desktop: SDDM wearing the same
 face as the lock screen, and a Quickshell shell that owns the desktop's
 notifications, lock screen, polkit prompts, credential prompts, screen-share
@@ -21,6 +28,14 @@ opaque, animated layers). Colours are runtime, not build-time: `neru theme
 <name>` repaints almost everything without a rebuild.
 
 ## Structure
+
+NixOS + Home Manager configuration for `victus`, structured as a **dendritic
+flake-parts tree**: every `.nix` file under `modules/` is a self-contained,
+self-registering module, auto-discovered by `import-tree` - there's no manual
+`imports = [ ... ]` list anywhere in `modules/`. A feature that spans both
+layers (e.g. Hyprland: compositor enable at the NixOS level, config +
+theme registration at the Home Manager level) declares both in one file
+instead of being split across a system/user directory boundary.
 
 ```
 flake.nix                                      # entry point: inputs + flake-parts + import-tree ./modules
